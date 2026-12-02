@@ -366,6 +366,38 @@ function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
+/**
+ * Renews the session now, so its token carries the firms, branches and roles the user
+ * holds at this moment rather than those they held at sign-in. False when it could not
+ * be renewed, which signs the session out as an expired one would.
+ */
+export function renewSession(): Promise<boolean> {
+  return refreshSession();
+}
+
+/** The firms and branches a renewal was already tried for, so one is not tried again. */
+const renewedFor = new Set<string>();
+
+/**
+ * Renews the session once when the user holds a firm or branch the token does not
+ * carry yet: one granted to them since they signed in. The server reads the firm and
+ * branch from the token, so until it is renewed the new one cannot be switched to.
+ * True when the session was renewed.
+ */
+export async function renewForGrants(
+  held: readonly string[],
+  granted: readonly string[],
+): Promise<boolean> {
+  const missing = held.filter((id) => !granted.includes(id));
+  if (missing.length === 0 || !accessToken) return false;
+
+  const key = [...missing].sort().join(',');
+  if (renewedFor.has(key)) return false;
+  renewedFor.add(key);
+
+  return refreshSession();
+}
+
 /** Issues a request, renewing the access token once if it has expired. */
 export async function request<TResponse>(
   path: string,

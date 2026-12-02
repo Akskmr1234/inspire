@@ -7,6 +7,7 @@ import {
   type ApiError,
 } from '@/lib/api';
 import { listMyBranches, type BranchSummary } from '@/lib/branches';
+import { useSessionGrants } from '@/lib/useSessionGrants';
 
 /**
  * The branch the session works in, in the top bar, for someone who may work in more
@@ -24,9 +25,12 @@ export function BranchSwitcher(): React.JSX.Element | null {
     staleTime: 5 * 60_000,
   });
 
-  // Only the branches this sign-in carries: one granted since is offered once the
-  // session renews, when the server will accept it too.
-  const granted = sessionBranchIds();
+  // Only the branches the session carries, as the server accepts no other; one granted
+  // since sign-in renews the session first, and is offered once it has.
+  const granted = useSessionGrants(
+    branches.data?.map((branch) => branch.branchId),
+    sessionBranchIds,
+  );
   const usable = (branches.data ?? []).filter((branch) =>
     granted.includes(branch.branchId),
   );
