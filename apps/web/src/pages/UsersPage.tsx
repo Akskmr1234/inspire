@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PageHeading } from '@/components/PageHeading';
@@ -6,7 +6,13 @@ import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
 import { CheckField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
-import type { ApiError } from '@/lib/api';
+import { IconEye, IconEyeOff } from '@/components/icons';
+import {
+  currentUserId,
+  getStoredTenantCode,
+  renewSession,
+  type ApiError,
+} from '@/lib/api';
 import {
   createUser,
   listRoles,
@@ -382,14 +388,7 @@ function UserDialog({
     user?.branchIds ?? null,
   );
   const branches = firms?.flatMap((firm) => firm.branches);
-  const [viewFirm, setViewFirm] = useState(
-    () =>
-      firms?.find((firm) =>
-        firm.branches.some((branch) => user?.branchIds.includes(branch.branchId)),
-      )?.firmId ??
-      firms?.[0]?.firmId ??
-      '',
-  );
+  const queryClient = useQueryClient();
   const chosenBranches =
     branchIds ??
     (firms ?? [])
@@ -414,10 +413,29 @@ function UserDialog({
 
       return user ? updateUser(user.userId, body) : createUser(body);
     },
-    onSuccess: (saved) =>
+    onSuccess: async (saved) => {
+      // Your own account: the session renews at once, so the firms, branches and
+      // menus it changed are there now, not at the next sign-in.
+      if (saved.userId === currentUserId() && (await renewSession())) {
+        for (const key of ['menu', 'my-firms', 'my-branches']) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+      }
+
+      if (user) {
+        onSaved(t('users.updatedNotice', { name: saved.userName }));
+        return;
+      }
+
+      // What they sign in with, to pass on: the company code is the one this device
+      // signed in to, and can be left blank where there is only the one company.
+      const company = getStoredTenantCode();
       onSaved(
-        t(user ? 'users.updatedNotice' : 'users.createdNotice', { name: saved.userName }),
-      ),
+        company
+          ? t('users.createdSignIn', { name: saved.userName, company })
+          : t('users.createdNotice', { name: saved.userName }),
+      );
+    },
   });
 
   const toggleRole = (id: string): void =>
@@ -433,6 +451,16 @@ function UserDialog({
         ? chosenBranches.filter((candidate) => candidate !== id)
         : [...chosenBranches, id],
     );
+
+  /** Every branch of a firm, or none of them. */
+  const setFirm = (firm: FirmSummary, all: boolean): void => {
+    const ids = firm.branches.map((branch) => branch.branchId);
+    setBranchIds(
+      all
+        ? [...new Set([...chosenBranches, ...ids])]
+        : chosenBranches.filter((id) => !ids.includes(id)),
+    );
+  };
 
   return (
     <Modal
@@ -472,18 +500,12 @@ function UserDialog({
           maxLength={30}
         />
         {!user && (
-          <label className="field sm:col-span-2">
-            <span className="field-label">{t('users.password')}</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              maxLength={12}
-              onChange={(event) => setPassword(event.target.value)}
-              className="field-input"
-            />
-            <span className="field-hint">{t('users.passwordHint')}</span>
-          </label>
+          <StartingPassword
+            label={t('users.password')}
+            value={password}
+            onChange={setPassword}
+            className="sm:col-span-2"
+          />
         )}
       </div>
 
@@ -511,32 +533,44 @@ function UserDialog({
       {firms && branches && branches.length > 0 && (
         <fieldset className="space-y-1.5">
           <legend className="field-label">{t('users.branches')}</legend>
-          {/* Choosing a firm narrows the list to its branches; ticks elsewhere stay. */}
-          {firms.length > 1 && (
-            <select
-              aria-label={t('users.firm')}
-              value={viewFirm}
-              onChange={(event) => setViewFirm(event.target.value)}
-              className="field-input-sm w-full sm:w-64"
-            >
-              {firms.map((firm) => {
-                const held = firm.branches.filter((branch) =>
-                  chosenBranches.includes(branch.branchId),
-                ).length;
-                return (
-                  <option key={firm.firmId} value={firm.firmId}>
-                    {firm.name}
-                    {held > 0 ? ` (${held})` : ''}
-                    {!firm.isActive ? ` · ${t('branches.inactive')}` : ''}
-                  </option>
-                );
-              })}
-            </select>
-          )}
-          {firms
-            .filter((firm) => firms.length < 2 || firm.firmId === viewFirm)
-            .map((firm) => (
-              <div key={firm.firmId} className="space-y-1">
+          {/*
+            Every firm's branches at once, under the firm's name. A tick in a firm out
+            of sight would stay on unseen - and a new user starts in every branch of
+            every firm - so nothing the user holds is ever hidden.
+          */}
+          {firms.map((firm) => {
+            const held = firm.branches.filter((branch) =>
+              chosenBranches.includes(branch.branchId),
+            ).length;
+            const all = held === firm.branches.length;
+
+            return (
+              <div
+                key={firm.firmId}
+                data-firm={firm.firmId}
+                className={firms.length > 1 ? 'space-y-1.5 rounded-xl border border-line p-2.5' : 'space-y-1'}
+              >
+                {firms.length > 1 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-semibold text-ink">
+                      {firm.name}
+                      <span className="ms-1.5 text-xs font-normal text-ink-muted">
+                        {t('users.branchesHeld', { held, count: firm.branches.length })}
+                        {!firm.isActive ? ` · ${t('branches.inactive')}` : ''}
+                      </span>
+                    </span>
+                    {firm.branches.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFirm(firm, !all)}
+                        aria-label={t(all ? 'users.noneOf' : 'users.allOf', { firm: firm.name })}
+                        className="shrink-0 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
+                      >
+                        {t(all ? 'users.none' : 'users.all')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {firm.branches.map((branch) => (
                     <label key={branch.branchId} className="field-check items-start">
@@ -557,7 +591,8 @@ function UserDialog({
                   ))}
                 </div>
               </div>
-            ))}
+            );
+          })}
           <span className="field-hint">{t('users.branchesHint')}</span>
         </fieldset>
       )}
@@ -614,19 +649,12 @@ function ResetPasswordDialog({
       size="form"
       onClose={onClose}
     >
-      <label className="field">
-        <span className="field-label">{t('users.newPassword')}</span>
-        <input
-          type="password"
-          autoComplete="new-password"
-          autoFocus
-          value={password}
-          maxLength={12}
-          onChange={(event) => setPassword(event.target.value)}
-          className="field-input"
-        />
-        <span className="field-hint">{t('users.passwordHint')}</span>
-      </label>
+      <StartingPassword
+        label={t('users.newPassword')}
+        value={password}
+        onChange={setPassword}
+        autoFocus
+      />
 
       {reset.isError && (
         <p className="alert-error">{reset.error.detail || reset.error.code}</p>
@@ -643,5 +671,61 @@ function ResetPasswordDialog({
         </ModalButton>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * A starting password, with a button to show it: typed on a phone, where a slip of
+ * the thumb goes unseen behind the dots, a new user would otherwise be handed a
+ * password nobody knows.
+ */
+function StartingPassword({
+  label,
+  value,
+  onChange,
+  autoFocus = false,
+  className = '',
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly autoFocus?: boolean;
+  readonly className?: string;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const id = useId();
+  const [shown, setShown] = useState(false);
+
+  return (
+    <div className={`field ${className}`}>
+      <label htmlFor={id} className="field-label">
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={shown ? 'text' : 'password'}
+          autoComplete="new-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoFocus={autoFocus}
+          value={value}
+          maxLength={12}
+          onChange={(event) => onChange(event.target.value)}
+          className="field-input w-full pe-10"
+        />
+        <button
+          type="button"
+          onClick={() => setShown((current) => !current)}
+          aria-label={t(shown ? 'users.hidePassword' : 'users.showPassword')}
+          title={t(shown ? 'users.hidePassword' : 'users.showPassword')}
+          className="absolute inset-y-0 end-2 my-auto grid size-7 place-items-center rounded text-ink-subtle transition hover:text-ink"
+        >
+          {shown ? <IconEyeOff className="size-4" /> : <IconEye className="size-4" />}
+        </button>
+      </div>
+      <span className="field-hint">{t('users.passwordHint')}</span>
+    </div>
   );
 }

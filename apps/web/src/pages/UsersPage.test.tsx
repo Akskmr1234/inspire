@@ -1,0 +1,213 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@/i18n';
+import { renderPage } from '@/test/renderPage';
+import { UsersPage } from '@/pages/UsersPage';
+import type { BranchSummary } from '@/lib/branches';
+import type { FirmSummary } from '@/lib/firms';
+import type { RoleSummary, SaveUser, UserSummary } from '@/lib/users';
+
+/*
+  A user's branches can lie in several firms. Each firm's are listed at once, under
+  its name: a tick left on in a firm out of sight is a branch the user keeps without
+  anybody having seen it - and a new user starts in every branch of every firm.
+*/
+
+const createUser = vi.fn<(body: SaveUser) => Promise<UserSummary>>();
+const updateUser = vi.fn<(id: string, body: SaveUser) => Promise<UserSummary>>();
+const renewSession = vi.fn<() => Promise<boolean>>();
+let users: UserSummary[] = [];
+
+vi.mock('@/lib/users', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/users')>('@/lib/users');
+  return {
+    ...actual,
+    listUsers: vi.fn(async () => users),
+    listRoles: vi.fn(async () => roles),
+    createUser: (body: SaveUser) => createUser(body),
+    updateUser: (id: string, body: SaveUser) => updateUser(id, body),
+  };
+});
+
+vi.mock('@/lib/firms', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/firms')>('@/lib/firms');
+  return { ...actual, listFirms: vi.fn(async () => firms) };
+});
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    currentUserId: () => 'me',
+    getStoredTenantCode: () => 'inspire',
+    renewSession: () => renewSession(),
+  };
+});
+
+const branch = (branchId: string, name: string): BranchSummary => ({
+  branchId,
+  code: branchId.toUpperCase(),
+  name,
+  nameArabic: null,
+  isHeadOffice: name === 'Head Office',
+  isActive: true,
+  address: null,
+  phone: null,
+  email: null,
+  userCount: 0,
+});
+
+const firm = (firmId: string, name: string, branches: BranchSummary[]): FirmSummary => ({
+  firmId,
+  code: firmId.toUpperCase(),
+  name,
+  nameArabic: null,
+  baseCurrency: 'QAR',
+  taxRegistrationNumber: null,
+  isActive: true,
+  userCount: 0,
+  branches,
+});
+
+const firms: FirmSummary[] = [
+  firm('inspire', 'Inspire Trading', [branch('ho1', 'Head Office')]),
+  firm('marasim', 'Marasim', [branch('ho2', 'Head Office'), branch('mar', 'Marasim')]),
+  firm('startech', 'Startech', [branch('st', 'Startech')]),
+];
+
+const role = (roleId: string, name: string): RoleSummary => ({
+  roleId,
+  name,
+  description: '',
+  isSystemRole: true,
+  grantsAllPermissions: false,
+  permissionCodes: [],
+  restrictsMenu: false,
+  menuCodes: [],
+  userCount: 0,
+});
+
+const roles = [role('fa', 'Firm Administrator'), role('se', 'Sales Executive')];
+
+const user = (userId: string, branchIds: string[], roleIds: string[]): UserSummary => ({
+  userId,
+  userName: `${userId}@startech`,
+  email: `${userId}@example.com`,
+  displayName: userId,
+  mobileNumber: null,
+  isActive: true,
+  mustChangePassword: false,
+  isLockedOut: false,
+  lastLoginAtUtc: null,
+  roleIds,
+  branchIds,
+});
+
+const echo = (body: SaveUser, userId = 'new'): UserSummary =>
+  user(userId, [...(body.branchIds ?? [])], [...body.roleIds]);
+
+beforeEach(() => {
+  users = [];
+  createUser.mockReset().mockImplementation(async (body) => echo(body));
+  updateUser.mockReset().mockImplementation(async (id, body) => echo(body, id));
+  renewSession.mockReset().mockResolvedValue(true);
+});
+
+const dialog = (): HTMLElement => screen.getByRole('dialog');
+const firmGroup = (firmId: string): HTMLElement => {
+  const group = dialog().querySelector<HTMLElement>(`[data-firm="${firmId}"]`);
+  if (!group) throw new Error(`no branches of ${firmId}`);
+  return group;
+};
+
+describe('UsersPage', () => {
+  it('lists every firm’s branches at once, and sends only those left ticked', async () => {
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
+
+    // No firm to choose first: all three are there, every branch ticked.
+    for (const firmId of ['inspire', 'marasim', 'startech']) {
+      for (const box of within(firmGroup(firmId)).getAllByRole('checkbox')) {
+        expect((box as HTMLInputElement).checked).toBe(true);
+      }
+    }
+    expect(within(dialog()).queryByRole('combobox')).toBeNull();
+
+    // Startech only: the other two firms emptied, each with one press.
+    await userEvents.click(within(firmGroup('inspire')).getByRole('button', { name: /No branch of Inspire Trading/ }));
+    await userEvents.click(within(firmGroup('marasim')).getByRole('button', { name: /No branch of Marasim/ }));
+    expect(within(firmGroup('marasim')).getByText('0 of 2')).toBeTruthy();
+
+    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^User name/ }), 'shajeer@startech');
+    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^Name/ }), 'Shajeer');
+    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^Email/ }), 'shajeer@example.com');
+    await userEvents.type(within(dialog()).getByLabelText('Starting password'), 'Start123');
+    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }));
+    await userEvents.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(createUser).toHaveBeenCalledTimes(1));
+    expect(createUser.mock.calls[0]?.[0]).toMatchObject({
+      userName: 'shajeer@startech',
+      password: 'Start123',
+      roleIds: ['fa'],
+      branchIds: ['st'],
+    });
+
+    // What to pass on: the company code they sign in to, not only the user name.
+    expect(await screen.findByText(/They sign in with company code inspire, user name/),
+    ).toBeTruthy();
+    // Somebody else's account: this session is left as it is.
+    expect(renewSession).not.toHaveBeenCalled();
+  });
+
+  it('gives a firm all its branches back with one press, and keeps other firms’ ticks', async () => {
+    users = [user('shajeer', ['ho1', 'st'], ['fa'])];
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+
+    expect(within(firmGroup('marasim')).getByText('0 of 2')).toBeTruthy();
+    await userEvents.click(within(firmGroup('marasim')).getByRole('button', { name: /Every branch of Marasim/ }));
+    await userEvents.click(within(firmGroup('startech')).getByRole('checkbox'));
+    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }));
+    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Sales Executive/ }));
+    await userEvents.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    const [id, body] = updateUser.mock.calls[0]!;
+    expect(id).toBe('shajeer');
+    expect([...(body.branchIds ?? [])].sort()).toEqual(['ho1', 'ho2', 'mar']);
+    expect(body.roleIds).toEqual(['se']);
+  });
+
+  it('renews the session when you save your own account, so its changes apply at once', async () => {
+    users = [user('me', ['ho1'], ['fa'])];
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+    await userEvents.click(within(firmGroup('startech')).getByRole('checkbox'));
+    await userEvents.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(renewSession).toHaveBeenCalledTimes(1));
+    expect(updateUser.mock.calls[0]?.[1].branchIds).toEqual(['ho1', 'st']);
+  });
+
+  it('shows the starting password on request, to check what was typed', async () => {
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
+    const password = within(dialog()).getByLabelText('Starting password');
+    await userEvents.type(password, 'Start123');
+    expect(password.getAttribute('type')).toBe('password');
+
+    await userEvents.click(within(dialog()).getByRole('button', { name: 'Show password' }));
+    expect(password.getAttribute('type')).toBe('text');
+    expect((password as HTMLInputElement).value).toBe('Start123');
+  });
+});

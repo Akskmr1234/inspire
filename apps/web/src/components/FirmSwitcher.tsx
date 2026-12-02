@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { chooseFirm, currentFirmId, sessionFirmIds, type ApiError } from '@/lib/api';
 import { listMyFirms, type FirmSummary } from '@/lib/firms';
+import { useSessionGrants } from '@/lib/useSessionGrants';
 
 /**
  * The firm the session works in, in the top bar, for someone who may work in more
@@ -19,9 +20,12 @@ export function FirmSwitcher(): React.JSX.Element | null {
     staleTime: 5 * 60_000,
   });
 
-  // Only the firms this sign-in carries: one granted since is offered once the
-  // session renews, when the server will accept it too.
-  const granted = sessionFirmIds();
+  // Only the firms the session carries, as the server accepts no other; one granted
+  // since sign-in renews the session first, and is offered once it has.
+  const granted = useSessionGrants(
+    firms.data?.map((firm) => firm.firmId),
+    sessionFirmIds,
+  );
   const usable = (firms.data ?? []).filter((firm) => granted.includes(firm.firmId));
 
   if (usable.length < 2) return null;
