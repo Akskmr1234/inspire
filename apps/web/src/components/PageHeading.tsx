@@ -67,6 +67,28 @@ export function useHeadingSlot(): {
 }
 
 /**
+ * Whether the screen is a phone's. Below 640px the bar is taken up by the menu, the
+ * search and the firm and branch switches, and a heading sent there is cut off - its
+ * buttons with it - so on a phone the heading stays at the top of the page.
+ */
+const PHONE = '(max-width: 639px)';
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const onChange = (event: MediaQueryListEvent): void => setPhone(event.matches);
+
+    setPhone(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  return phone;
+}
+
+/**
  * One screen's heading.
  *
  * Rendered into the application bar where there is one, and in place where there is
@@ -85,6 +107,7 @@ export function PageHeading({
   readonly actions?: React.ReactNode;
 }): React.JSX.Element {
   const slot = useContext(HeadingSlotContext);
+  const phone = usePhone();
   const element = slot?.element ?? null;
   const occupy = slot?.occupy;
 
@@ -96,7 +119,10 @@ export function PageHeading({
     return occupy();
   }, [element, occupy]);
 
-  const inBar = element !== null;
+  // On a phone the heading - and the buttons beside it, such as New user - stays in
+  // the page, where there is room for it; the bar still counts as taken, so the
+  // shell does not put its wordmark back in the space the switches need.
+  const inBar = element !== null && !phone;
   const hasSubtitle = subtitle !== undefined && subtitle !== '';
 
   const heading = (

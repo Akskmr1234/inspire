@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import {
   HeadingSlotProvider,
   PageHeading,
   useHeadingSlot,
 } from '@/components/PageHeading';
+import { setMatchingMedia } from '@/test/setup';
 
 /*
   The heading moved out of the page and into the application bar to give the list
@@ -108,5 +109,25 @@ describe('outside the shell', () => {
     expect(header?.hasAttribute('hidden')).toBe(false);
     expect(screen.getByRole('heading', { name: 'Products' })).toBeTruthy();
     expect(screen.getByText('42 items')).toBeTruthy();
+  });
+});
+
+describe('on a phone', () => {
+  afterEach(() => setMatchingMedia());
+
+  it('keeps the heading and its buttons in the page, where the bar has no room', () => {
+    setMatchingMedia('(max-width: 639px)');
+
+    render(
+      <Shell>
+        <PageHeading title="Users" actions={<button type="button">New user</button>} />
+      </Shell>,
+    );
+
+    const body = screen.getByTestId('body');
+
+    expect(body.contains(screen.getByRole('button', { name: 'New user' }))).toBe(true);
+    expect(body.textContent).toContain('Users');
+    expect(screen.getByTestId('slot').textContent).toBe('');
   });
 });
