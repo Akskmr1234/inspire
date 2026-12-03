@@ -135,7 +135,11 @@ export function Modal({
   // first, then goes through as it would have.
   const onSubmitCapture = (event: React.FormEvent<HTMLDivElement>): void => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.hasAttribute('data-no-confirm'))
+    if (
+      !(form instanceof HTMLFormElement) ||
+      form.hasAttribute('data-no-confirm') ||
+      !ownsEvent(content.current, form)
+    )
       return;
     if (confirmedForm.current === form) {
       confirmedForm.current = null;
@@ -162,6 +166,7 @@ export function Modal({
     const button = (event.target as HTMLElement).closest('button');
     if (
       !button ||
+      !ownsEvent(content.current, button) ||
       button.hasAttribute('data-modal-cancel') ||
       !button.closest('.form-actions') ||
       button.textContent?.trim() !== t('common.cancel')
@@ -327,6 +332,19 @@ export function Modal({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+/**
+ * Whether an element is this window's own, rather than a window opened from it.
+ *
+ * A window opened from inside another - a new category from the product being
+ * entered - is drawn elsewhere in the page, but React still passes its events up
+ * through the window it was opened from. Without this the product would take the
+ * category's Add for its own Save and its Cancel for its own, and ask about them
+ * behind the category window, where nobody can see the question or answer it.
+ */
+function ownsEvent(content: HTMLElement | null, element: Element): boolean {
+  return content !== null && content.contains(element);
 }
 
 /** A button in a dialog's own row of actions. */
