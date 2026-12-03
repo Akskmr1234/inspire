@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import i18next from '@/i18n';
 import { fetchMenu, labelFor, type Menu, type MenuEntry } from '@/lib/menu';
@@ -77,6 +77,32 @@ function holdsRoute(entry: MenuEntry, pathname: string): boolean {
   }
 
   return entry.children.some((child) => holdsRoute(child, pathname));
+}
+
+/** Every route the menu links to, at any depth. */
+function routesOf(entries: readonly MenuEntry[]): string[] {
+  return entries.flatMap((entry) => [
+    ...(entry.route ? [entry.route] : []),
+    ...routesOf(entry.children),
+  ]);
+}
+
+/**
+ * Whether a link should match its own route only: when another link in the menu sits
+ * beneath it and is the screen on show. Preferences is /settings, but /settings/users
+ * is Users' - without this both read as the page open.
+ */
+export function yieldsToDeeper(
+  route: string,
+  pathname: string,
+  routes: readonly string[],
+): boolean {
+  return routes.some(
+    (other) =>
+      other !== route &&
+      other.startsWith(`${route}/`) &&
+      (pathname === other || pathname.startsWith(`${other}/`)),
+  );
 }
 
 /**
@@ -1025,6 +1051,12 @@ function SidebarEntry({
 }): React.JSX.Element {
   const label = labelFor(entry, language);
   const Icon = iconFor(entry.icon, entry.route);
+  const { pathname } = useLocation();
+  const menu = useQueryClient().getQueryData<Menu>(['menu']);
+  const end =
+    entry.route !== null &&
+    entry.route !== undefined &&
+    yieldsToDeeper(entry.route, pathname, routesOf(menu?.items ?? []));
 
   // Indented by depth so a nested group reads as nested, on the logical start edge so
   // Arabic indents from the right without a second rule. Withdrawn when collapsed,
@@ -1070,6 +1102,7 @@ function SidebarEntry({
     <div className="space-y-0.5">
       <NavLink
         to={entry.route}
+        end={end}
         onClick={onNavigate}
         title={collapsed ? label : undefined}
         style={indent}

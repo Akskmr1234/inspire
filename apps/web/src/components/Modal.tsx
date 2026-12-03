@@ -402,6 +402,9 @@ function useCancelHosts(root: HTMLElement | null): HTMLElement[] {
   useEffect(() => {
     if (!root) return undefined;
     const cancelLabel = t('common.cancel');
+    // A row's own Close leaves it as a Cancel would: a second button beside it that
+    // does the same is one too many.
+    const closeLabel = t('common.close');
 
     const scan = (): void => {
       const found: HTMLElement[] = [];
@@ -414,7 +417,9 @@ function useCancelHosts(root: HTMLElement | null): HTMLElement[] {
         let host = row.querySelector<HTMLElement>(':scope > [data-cancel-host]');
         const hasOwn = Array.from(row.querySelectorAll('button')).some(
           (button) =>
-            !host?.contains(button) && button.textContent?.trim() === cancelLabel,
+            !host?.contains(button) &&
+            (button.textContent?.trim() === cancelLabel ||
+              button.textContent?.trim() === closeLabel),
         );
         if (hasOwn) {
           host?.remove();
