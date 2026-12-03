@@ -137,15 +137,35 @@ describe('UsersPage', () => {
     expect(within(dialog()).queryByRole('combobox')).toBeNull();
 
     // Startech only: the other two firms emptied, each with one press.
-    await userEvents.click(within(firmGroup('inspire')).getByRole('button', { name: /No branch of Inspire Trading/ }));
-    await userEvents.click(within(firmGroup('marasim')).getByRole('button', { name: /No branch of Marasim/ }));
+    await userEvents.click(
+      within(firmGroup('inspire')).getByRole('button', {
+        name: /No branch of Inspire Trading/,
+      }),
+    );
+    await userEvents.click(
+      within(firmGroup('marasim')).getByRole('button', { name: /No branch of Marasim/ }),
+    );
     expect(within(firmGroup('marasim')).getByText('0 of 2')).toBeTruthy();
 
-    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^User name/ }), 'shajeer@startech');
-    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^Name/ }), 'Shajeer');
-    await userEvents.type(within(dialog()).getByRole('textbox', { name: /^Email/ }), 'shajeer@example.com');
-    await userEvents.type(within(dialog()).getByLabelText('Starting password'), 'Start123');
-    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }));
+    await userEvents.type(
+      within(dialog()).getByRole('textbox', { name: /^User name/ }),
+      'shajeer@startech',
+    );
+    await userEvents.type(
+      within(dialog()).getByRole('textbox', { name: /^Name/ }),
+      'Shajeer',
+    );
+    await userEvents.type(
+      within(dialog()).getByRole('textbox', { name: /^Email/ }),
+      'shajeer@example.com',
+    );
+    await userEvents.type(
+      within(dialog()).getByLabelText('Starting password'),
+      'Start123',
+    );
+    await userEvents.click(
+      within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }),
+    );
     await userEvents.click(within(dialog()).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(createUser).toHaveBeenCalledTimes(1));
@@ -157,7 +177,8 @@ describe('UsersPage', () => {
     });
 
     // What to pass on: the company code they sign in to, not only the user name.
-    expect(await screen.findByText(/They sign in with company code inspire, user name/),
+    expect(
+      await screen.findByText(/They sign in with company code inspire, user name/),
     ).toBeTruthy();
     // Somebody else's account: this session is left as it is.
     expect(renewSession).not.toHaveBeenCalled();
@@ -171,10 +192,18 @@ describe('UsersPage', () => {
     await userEvents.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
 
     expect(within(firmGroup('marasim')).getByText('0 of 2')).toBeTruthy();
-    await userEvents.click(within(firmGroup('marasim')).getByRole('button', { name: /Every branch of Marasim/ }));
+    await userEvents.click(
+      within(firmGroup('marasim')).getByRole('button', {
+        name: /Every branch of Marasim/,
+      }),
+    );
     await userEvents.click(within(firmGroup('startech')).getByRole('checkbox'));
-    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }));
-    await userEvents.click(within(dialog()).getByRole('checkbox', { name: /^Sales Executive/ }));
+    await userEvents.click(
+      within(dialog()).getByRole('checkbox', { name: /^Firm Administrator/ }),
+    );
+    await userEvents.click(
+      within(dialog()).getByRole('checkbox', { name: /^Sales Executive/ }),
+    );
     await userEvents.click(within(dialog()).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
@@ -206,7 +235,9 @@ describe('UsersPage', () => {
     await userEvents.type(password, 'Start123');
     expect(password.getAttribute('type')).toBe('password');
 
-    await userEvents.click(within(dialog()).getByRole('button', { name: 'Show password' }));
+    await userEvents.click(
+      within(dialog()).getByRole('button', { name: 'Show password' }),
+    );
     expect(password.getAttribute('type')).toBe('text');
     expect((password as HTMLInputElement).value).toBe('Start123');
   });

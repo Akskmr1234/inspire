@@ -167,7 +167,8 @@ describe('a dialog', () => {
     }
 
     render(<Product />);
-    const category = (): HTMLElement => screen.getByRole('dialog', { name: 'New category' });
+    const category = (): HTMLElement =>
+      screen.getByRole('dialog', { name: 'New category' });
 
     // Add: the category window asks, and saving goes through on yes.
     await user.type(within(category()).getByLabelText('Name'), 'Paper');

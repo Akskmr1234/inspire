@@ -467,7 +467,9 @@ function RmaForm({
     ? (customers.data ?? []).map((customer) => ({
         value: customer.customerId,
         ...partyOption(customer),
-        ...(customer.contact.mobileNumber ? { detail: customer.contact.mobileNumber } : {}),
+        ...(customer.contact.mobileNumber
+          ? { detail: customer.contact.mobileNumber }
+          : {}),
       }))
     : (suppliers.data ?? []).map((supplier) => ({
         value: supplier.supplierId,

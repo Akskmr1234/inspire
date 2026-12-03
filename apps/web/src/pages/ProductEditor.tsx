@@ -216,7 +216,10 @@ function formFrom(product: ProductDetail, places: number): ProductForm {
 }
 
 /** What each of the API's five groups of product fields is sent as, in saving order. */
-function productGroups(form: ProductForm, deviceAttributes: boolean): Map<string, object> {
+function productGroups(
+  form: ProductForm,
+  deviceAttributes: boolean,
+): Map<string, object> {
   const groups = new Map<string, object>([
     [
       'description',

@@ -548,7 +548,11 @@ function UserDialog({
               <div
                 key={firm.firmId}
                 data-firm={firm.firmId}
-                className={firms.length > 1 ? 'space-y-1.5 rounded-xl border border-line p-2.5' : 'space-y-1'}
+                className={
+                  firms.length > 1
+                    ? 'space-y-1.5 rounded-xl border border-line p-2.5'
+                    : 'space-y-1'
+                }
               >
                 {firms.length > 1 && (
                   <div className="flex items-center justify-between gap-2">
@@ -563,7 +567,9 @@ function UserDialog({
                       <button
                         type="button"
                         onClick={() => setFirm(firm, !all)}
-                        aria-label={t(all ? 'users.noneOf' : 'users.allOf', { firm: firm.name })}
+                        aria-label={t(all ? 'users.noneOf' : 'users.allOf', {
+                          firm: firm.name,
+                        })}
                         className="shrink-0 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
                       >
                         {t(all ? 'users.none' : 'users.all')}

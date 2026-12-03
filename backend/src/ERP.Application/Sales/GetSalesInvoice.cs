@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
@@ -7,7 +8,6 @@ using ERP.Domain.Sales;
 using ERP.Domain.Taxation;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
-using ERP.Application.Abstractions.Security;
 
 namespace ERP.Application.Sales;
 
@@ -142,6 +142,7 @@ public sealed class GetSalesInvoiceQueryHandler
     /// <param name="invoices">The sales invoice repository.</param>
     /// <param name="serials">The serial-number repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
+    /// <param name="visibility">Whose documents the user may see.</param>
     public GetSalesInvoiceQueryHandler(
         ISalesInvoiceRepository invoices,
         ISerialNumberRepository serials,

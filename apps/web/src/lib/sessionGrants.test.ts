@@ -32,7 +32,9 @@ afterEach(() => {
 describe('renewForGrants', () => {
   it('renews the session once for a firm granted since sign-in, which it then carries', async () => {
     setSession(session(['f1']));
-    const fetch = vi.fn(async () => new Response(JSON.stringify(session(['f1', 'f2'])), { status: 200 }));
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify(session(['f1', 'f2'])), { status: 200 }),
+    );
     vi.stubGlobal('fetch', fetch);
 
     expect(await renewForGrants(['f1', 'f2'], sessionFirmIds())).toBe(true);
@@ -48,7 +50,9 @@ describe('renewForGrants', () => {
   it('does not renew for what the session already carries, nor twice for the same grant', async () => {
     setSession(session(['f1']));
     // A renewal that still leaves f3 out - an inactive firm, say - is not repeated.
-    const fetch = vi.fn(async () => new Response(JSON.stringify(session(['f1'])), { status: 200 }));
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify(session(['f1'])), { status: 200 }),
+    );
     vi.stubGlobal('fetch', fetch);
 
     expect(await renewForGrants(['f1'], sessionFirmIds())).toBe(false);

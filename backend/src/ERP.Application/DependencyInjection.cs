@@ -1,7 +1,7 @@
-using ERP.Application.Abstractions.Security;
 using System.Reflection;
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Platform.Settings;
 using ERP.SharedKernel.Results;
 using FluentValidation;
