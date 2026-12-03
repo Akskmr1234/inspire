@@ -588,6 +588,10 @@ export const fixtures: Readonly<Record<string, unknown>> = {
     },
   ],
 
+  '/inventory/stock/on-hand': {
+    rows: [{ productId: 'p1', warehouseId: 'w1', quantity: 12 }],
+  },
+
   '/inventory/stock/valuation': {
     currency: 'AED',
     totalValue: 1,

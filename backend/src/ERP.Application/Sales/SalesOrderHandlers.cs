@@ -11,6 +11,7 @@ using ERP.SharedKernel.Abstractions;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
 using ERP.SharedKernel.ValueObjects;
+using ERP.Application.Abstractions.Security;
 
 namespace ERP.Application.Sales;
 
@@ -462,14 +463,20 @@ public sealed class GetSalesOrderQueryHandler : IQueryHandler<GetSalesOrderQuery
 {
     private readonly ISalesOrderRepository _orders;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="GetSalesOrderQueryHandler"/> class.</summary>
     /// <param name="orders">The sales order repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
-    public GetSalesOrderQueryHandler(ISalesOrderRepository orders, ITenantContext tenantContext)
+    /// <param name="visibility">Whose documents the user may see.</param>
+    public GetSalesOrderQueryHandler(
+        ISalesOrderRepository orders,
+        ITenantContext tenantContext,
+        IDocumentVisibility visibility)
     {
         _orders = orders;
         _tenantContext = tenantContext;
+        _visibility = visibility;
     }
 
     /// <inheritdoc />
@@ -488,6 +495,14 @@ public sealed class GetSalesOrderQueryHandler : IQueryHandler<GetSalesOrderQuery
         }
 
         SalesOrder order = found.Value;
+
+        // Somebody else's order, to one who may see only their own, is not there.
+        if (await _visibility.SalesEnteredByAsync(cancellationToken) is { } own &&
+            order.CreatedBy != own)
+        {
+            return Result.Failure<SalesOrderDetail>(Error.NotFound(
+                "SalesOrder.NotFound", "That order does not exist in the selected firm."));
+        }
 
         return Result.Success(new SalesOrderDetail(
             CreateSalesOrderCommandHandler.Describe(order),
@@ -534,14 +549,20 @@ public sealed class ListSalesOrdersQueryHandler
 {
     private readonly ISalesOrderReader _reader;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="ListSalesOrdersQueryHandler"/> class.</summary>
     /// <param name="reader">The sales order reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
-    public ListSalesOrdersQueryHandler(ISalesOrderReader reader, ITenantContext tenantContext)
+    /// <param name="visibility">Whose documents the user may see.</param>
+    public ListSalesOrdersQueryHandler(
+        ISalesOrderReader reader,
+        ITenantContext tenantContext,
+        IDocumentVisibility visibility)
     {
         _reader = reader;
         _tenantContext = tenantContext;
+        _visibility = visibility;
     }
 
     /// <inheritdoc />
@@ -566,7 +587,8 @@ public sealed class ListSalesOrdersQueryHandler
                 request.CustomerLedgerId is { } customer ? LedgerId.From(customer) : null,
                 request.Search,
                 request.OutstandingOnly,
-                request.Kind),
+                request.Kind,
+                await _visibility.SalesEnteredByAsync(cancellationToken)),
             request.Page,
             request.PageSize,
             cancellationToken));

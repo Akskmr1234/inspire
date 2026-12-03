@@ -1,3 +1,4 @@
+using ERP.Application.Abstractions.Security;
 using System.Reflection;
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
@@ -39,6 +40,7 @@ public static class DependencyInjection
 
         services.AddScoped<IFirmPolicyReader, FirmPolicyReader>();
         services.AddScoped<IMasterCodes, MasterCodes>();
+        services.AddScoped<IDocumentVisibility, DocumentVisibility>();
 
         return services;
     }

@@ -131,6 +131,11 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
             invoices = invoices.Where(invoice => invoice.CustomerLedgerId == customer);
         }
 
+        if (filter.EnteredBy is { } enteredBy)
+        {
+            invoices = invoices.Where(invoice => invoice.CreatedBy == enteredBy);
+        }
+
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             string term = filter.Search.Trim();

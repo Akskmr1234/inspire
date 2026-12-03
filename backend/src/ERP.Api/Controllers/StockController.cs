@@ -293,6 +293,34 @@ public sealed class StockController : ApiControllerBase
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
 
+    /// <summary>How many of each product are on hand: the quantities alone, without their cost.</summary>
+    /// <param name="warehouseId">One warehouse. Omit for every one.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Each product's quantity, warehouse by warehouse.</returns>
+    /// <remarks>
+    /// For the windows a bill or an order is entered in, which show what is in stock
+    /// beside each product. Whoever may see the products may see how many there are;
+    /// the valuation, which carries what they cost, stays with the inventory reports.
+    /// </remarks>
+    /// <response code="200">The quantities on hand.</response>
+    [HttpGet("on-hand")]
+    [RequiresPermission("inventory", "product", "view")]
+    [ProducesResponseType(typeof(StockOnHand), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOnHandAsync(
+        [FromQuery] Guid? warehouseId,
+        CancellationToken cancellationToken)
+    {
+        Result<StockValuationReport> result = await _sender.Send(
+            new StockValuationQuery(warehouseId, null, IncludeZero: false), cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(new StockOnHand([
+                .. result.Value.Rows.Select(row =>
+                    new StockOnHandRow(row.ProductId, row.WarehouseId, row.Quantity)),
+            ]))
+            : Problem(result.Error);
+    }
+
     /// <summary>Reads one product's movements, with the position each left behind.</summary>
     /// <param name="productId">The product.</param>
     /// <param name="from">The earliest date.</param>
@@ -719,3 +747,13 @@ public sealed record CancelStockDocumentRequest([property: JsonRequired] string 
 public sealed record CorrectBatchDatesRequest(
     DateOnly? ManufacturedOn = null,
     DateOnly? ExpiresOn = null);
+
+/// <summary>How many of each product are on hand, without their cost.</summary>
+/// <param name="Rows">One per product and warehouse holding any.</param>
+public sealed record StockOnHand(IReadOnlyList<StockOnHandRow> Rows);
+
+/// <summary>One product's quantity in one warehouse.</summary>
+/// <param name="ProductId">The product.</param>
+/// <param name="WarehouseId">The warehouse.</param>
+/// <param name="Quantity">How many, in the product's stock unit.</param>
+public sealed record StockOnHandRow(Guid ProductId, Guid WarehouseId, decimal Quantity);

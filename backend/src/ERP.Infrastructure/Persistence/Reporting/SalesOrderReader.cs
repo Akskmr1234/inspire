@@ -98,6 +98,11 @@ public sealed class SalesOrderReader : ISalesOrderReader
             orders = orders.Where(order => order.CustomerLedgerId == customer);
         }
 
+        if (filter.EnteredBy is { } enteredBy)
+        {
+            orders = orders.Where(order => order.CreatedBy == enteredBy);
+        }
+
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             string term = filter.Search.Trim();

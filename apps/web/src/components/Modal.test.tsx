@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import { Modal } from '@/components/Modal';
@@ -119,5 +120,66 @@ describe('a dialog', () => {
     const body = screen.getByRole('dialog').querySelector('.overflow-y-auto');
 
     expect(body?.className).toContain('[&>*]:shrink-0');
+  });
+
+  it('asks about its own Add and Cancel, not the window it was opened from', async () => {
+    const user = userEvent.setup();
+    const added = vi.fn();
+    const closedInner = vi.fn();
+    const closedOuter = vi.fn();
+
+    function Product(): React.JSX.Element {
+      const [adding, setAdding] = useState(true);
+      return (
+        <Modal title="New product" onClose={closedOuter}>
+          <form onSubmit={(event) => event.preventDefault()}>
+            <input aria-label="Description" />
+            <div className="form-actions">
+              <button type="button">Cancel</button>
+              <button type="submit">Save</button>
+            </div>
+          </form>
+          {adding && (
+            <Modal
+              title="New category"
+              size="form"
+              onClose={() => {
+                closedInner();
+                setAdding(false);
+              }}
+            >
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  added();
+                }}
+              >
+                <input aria-label="Name" />
+                <div className="form-actions">
+                  <button type="button">Cancel</button>
+                  <button type="submit">Add</button>
+                </div>
+              </form>
+            </Modal>
+          )}
+        </Modal>
+      );
+    }
+
+    render(<Product />);
+    const category = (): HTMLElement => screen.getByRole('dialog', { name: 'New category' });
+
+    // Add: the category window asks, and saving goes through on yes.
+    await user.type(within(category()).getByLabelText('Name'), 'Paper');
+    await user.click(within(category()).getByRole('button', { name: 'Add' }));
+    await user.click(within(category()).getByRole('button', { name: 'Yes' }));
+    expect(added).toHaveBeenCalledTimes(1);
+
+    // Cancel: the category window asks to close, and only it closes.
+    await user.click(within(category()).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(category()).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => expect(closedInner).toHaveBeenCalledTimes(1));
+    expect(closedOuter).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'New product' })).toBeTruthy();
   });
 });

@@ -68,7 +68,7 @@ import {
   type LineColumn,
 } from '@/components/DocumentLines';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
-import { fetchStockValuation, type StockValuationReport } from '@/lib/stock';
+import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
   salesPaymentModeOf,
@@ -1250,9 +1250,10 @@ function EntryDialog({
     lineColumnList,
   );
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', warehouseId],
-    queryFn: () => fetchStockValuation(warehouseId, '', true),
+  // Quantities only: a salesman may see what is in stock, not what it cost.
+  const valuation = useQuery<StockOnHand, ApiError>({
+    queryKey: ['stock-valuation', 'on-hand', warehouseId],
+    queryFn: () => fetchStockOnHand(warehouseId),
     staleTime: 60 * 1000,
   });
 

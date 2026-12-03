@@ -1775,7 +1775,30 @@ function DocumentDialog({
     queryFn: () => getPurchaseInvoice(id),
   });
 
+  // What the bill names by id - its supplier, godown and products - looked up from the
+  // same lists the entry window reads, so a bill opened after entering one costs nothing.
+  const suppliers = useQuery<readonly SupplierSummary[], ApiError>({
+    queryKey: ['suppliers', 'picker'],
+    queryFn: () => listSuppliers('', true),
+  });
+  const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
+    queryKey: ['warehouses', false],
+    queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
+  });
+  const products = useQuery<readonly ProductSummary[], ApiError>({
+    queryKey: ['products', 'picker'],
+    queryFn: () => listProducts('', '', false),
+  });
+
   const document = query.data;
+  const supplier = suppliers.data?.find(
+    (candidate) => candidate.supplierId === document?.supplierLedgerId,
+  );
+  const warehouse = warehouses.data?.find(
+    (candidate) => candidate.id === document?.warehouseId,
+  );
+  const productOf = (productId: string): ProductSummary | undefined =>
+    products.data?.find((product) => product.id === productId);
 
   if (printing && document) {
     return (
@@ -1810,6 +1833,20 @@ function DocumentDialog({
           <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
             <Detail label={t('purchase.documentNumber')} value={document.header.number} />
             <Detail label={t('purchase.date')} value={document.date} />
+            <Detail
+              label={t('purchase.supplier')}
+              value={
+                supplier
+                  ? `${supplier.code} — ${supplier.name}`
+                  : suppliers.isPending
+                    ? '…'
+                    : '—'
+              }
+            />
+            <Detail
+              label={t('purchase.warehouse')}
+              value={warehouse ? warehouse.name : warehouses.isPending ? '…' : '—'}
+            />
             {/* The one field on this panel that is a state rather than a fact, so it
                 gets the badge the list uses rather than the mono type the rest do. */}
             <div>
@@ -1838,6 +1875,7 @@ function DocumentDialog({
               <thead className="text-xs text-ink-muted">
                 <tr>
                   <th className="px-2 py-1 text-start">#</th>
+                  <th className="px-2 py-1 text-start">{t('purchase.product')}</th>
                   <th className="px-2 py-1 text-start">{t('purchase.batch')}</th>
                   <th className="px-2 py-1 text-end">{t('purchase.quantity')}</th>
                   <th className="px-2 py-1 text-end">{t('purchase.rate')}</th>
@@ -1846,43 +1884,60 @@ function DocumentDialog({
                 </tr>
               </thead>
               <tbody>
-                {document.lines.map((line) => (
-                  <tr key={line.lineNumber} className="border-t border-line">
-                    <td data-label="#" className="px-2 py-1">
-                      {line.lineNumber}
-                    </td>
-                    <td
-                      data-label={t('purchase.batch')}
-                      className="px-2 py-1 tabular-nums text-xs"
-                    >
-                      {line.batchNumber ?? '—'}
-                    </td>
-                    <td
-                      data-label={t('purchase.quantity')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {line.quantity}
-                    </td>
-                    <td
-                      data-label={t('purchase.rate')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {moneyAlways(line.rate)}
-                    </td>
-                    <td
-                      data-label={t('purchase.taxable')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {moneyAlways(line.taxable)}
-                    </td>
-                    <td
-                      data-label={t('purchase.tax')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {moneyAlways(line.tax)}
-                    </td>
-                  </tr>
-                ))}
+                {document.lines.map((line) => {
+                  const product = productOf(line.productId);
+                  return (
+                    <tr key={line.lineNumber} className="border-t border-line">
+                      <td data-label="#" className="px-2 py-1">
+                        {line.lineNumber}
+                      </td>
+                      <td data-label={t('purchase.product')} className="px-2 py-1">
+                        <span className="font-medium text-ink">
+                          {product
+                            ? `${product.code} — ${product.description}`
+                            : products.isPending
+                              ? '…'
+                              : line.productId}
+                        </span>
+                        {line.expiresOn && (
+                          <span className="block text-xs text-ink-muted">
+                            {t('purchase.expiresOn')} {line.expiresOn}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        data-label={t('purchase.batch')}
+                        className="px-2 py-1 tabular-nums text-xs"
+                      >
+                        {line.batchNumber ?? '—'}
+                      </td>
+                      <td
+                        data-label={t('purchase.quantity')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {line.quantity}
+                      </td>
+                      <td
+                        data-label={t('purchase.rate')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {moneyAlways(line.rate)}
+                      </td>
+                      <td
+                        data-label={t('purchase.taxable')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {moneyAlways(line.taxable)}
+                      </td>
+                      <td
+                        data-label={t('purchase.tax')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {moneyAlways(line.tax)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

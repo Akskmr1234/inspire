@@ -8,7 +8,7 @@ import { ProductThumbnail } from '@/components/product/ProductThumbnail';
 import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
 import type { ProductSummary } from '@/lib/products';
-import type { StockValuationRow } from '@/lib/stock';
+import type { StockOnHandRow } from '@/lib/stock';
 import { moneyAlways, useMoney } from '@/lib/money';
 import { setupName, type ChargeDocument, type ChargeSetup } from '@/lib/charges';
 import { useChargesShown, useSettings, useTaxOn } from '@/stores/settings';
@@ -88,7 +88,7 @@ export function productOption(
 
 /** Totals stock by product, so a picker can say what is on the shelf. */
 export function stockByProduct(
-  rows: readonly StockValuationRow[] | undefined,
+  rows: readonly Pick<StockOnHandRow, 'productId' | 'quantity'>[] | undefined,
 ): ReadonlyMap<string, number> {
   const totals = new Map<string, number>();
 

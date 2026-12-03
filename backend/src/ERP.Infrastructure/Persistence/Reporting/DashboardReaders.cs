@@ -1,4 +1,5 @@
 using System.Globalization;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Accounting.Reports;
 using ERP.Application.Platform.Dashboards;
 using ERP.Domain.Accounting;
@@ -119,6 +120,7 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
     private readonly ITransactionSummaryReader _transactions;
     private readonly ITrialBalanceReader _balances;
     private readonly ITransactionReportReader _sales;
+    private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="DashboardMetricReader"/> class.</summary>
     /// <param name="context">The database context.</param>
@@ -133,7 +135,8 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
         IChequeReportReader cheques,
         ITransactionSummaryReader transactions,
         ITrialBalanceReader balances,
-        ITransactionReportReader sales)
+        ITransactionReportReader sales,
+        IDocumentVisibility visibility)
     {
         _context = context;
         _bills = bills;
@@ -141,6 +144,7 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
         _transactions = transactions;
         _balances = balances;
         _sales = sales;
+        _visibility = visibility;
     }
 
     /// <inheritdoc />
@@ -224,16 +228,22 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
                 firmId, asAt, DashboardMetrics.CashDrawer, cashOnly: true, cancellationToken);
         }
 
-        await ReadBillsTodayAsync(firmId, metricCodes, asAt, results, cancellationToken);
+        // A salesman's sales tiles are his own bills, as his lists are; everyone else's
+        // are the firm's.
+        UserId? enteredBy = await _visibility.SalesEnteredByAsync(cancellationToken);
+
+        await ReadBillsTodayAsync(firmId, metricCodes, asAt, enteredBy, results, cancellationToken);
 
         if (metricCodes.Contains(DashboardMetrics.DailySales))
         {
-            results[DashboardMetrics.DailySales] = await ReadDailySalesAsync(firmId, asAt, cancellationToken);
+            results[DashboardMetrics.DailySales] = enteredBy is { } own
+                ? await ReadOwnDailySalesAsync(firmId, asAt, own, cancellationToken)
+                : await ReadDailySalesAsync(firmId, asAt, cancellationToken);
         }
 
         if (metricCodes.Contains(DashboardMetrics.RecentSales))
         {
-            results[DashboardMetrics.RecentSales] = await ReadRecentSalesAsync(firmId, cancellationToken);
+            results[DashboardMetrics.RecentSales] = await ReadRecentSalesAsync(firmId, enteredBy, cancellationToken);
         }
 
         if (metricCodes.Contains(DashboardMetrics.LowStock))
@@ -433,6 +443,7 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
         FirmId firmId,
         IReadOnlyCollection<string> metricCodes,
         DateOnly asAt,
+        UserId? enteredBy,
         Dictionary<string, DashboardMetric> results,
         CancellationToken cancellationToken)
     {
@@ -455,7 +466,8 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
             .Where(invoice =>
                 invoice.FirmId == firmId
                 && invoice.Status == SalesInvoiceStatus.Posted
-                && invoice.Date == asAt)
+                && invoice.Date == asAt
+                && (enteredBy == null || invoice.CreatedBy == enteredBy))
             .ToListAsync(cancellationToken);
 
         foreach ((string code, Func<SalesPaymentMode, bool> counts) in wanted)
@@ -511,13 +523,59 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
             IsPermitted: true);
     }
 
+    /// <summary>
+    /// A salesman's own bills on each day of the month to date, empty days included: what
+    /// <see cref="ReadDailySalesAsync"/> reads for the firm, for the bills he entered.
+    /// </summary>
+    private async Task<DashboardMetric> ReadOwnDailySalesAsync(
+        FirmId firmId,
+        DateOnly asAt,
+        UserId enteredBy,
+        CancellationToken cancellationToken)
+    {
+        DateOnly from = new(asAt.Year, asAt.Month, 1);
+
+        List<SalesInvoice> bills = await _context.SalesInvoices.AsNoTracking()
+            .Where(invoice =>
+                invoice.FirmId == firmId
+                && invoice.Status == SalesInvoiceStatus.Posted
+                && invoice.CreatedBy == enteredBy
+                && invoice.Date >= from
+                && invoice.Date <= asAt)
+            .ToListAsync(cancellationToken);
+
+        List<MetricPoint> series = [];
+
+        for (DateOnly day = from; day <= asAt; day = day.AddDays(1))
+        {
+            DateOnly on = day;
+            series.Add(new MetricPoint(
+                on.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                bills.Where(bill => bill.Date == on).Sum(Signed)));
+        }
+
+        return new DashboardMetric(
+            Guid.Empty,
+            DashboardMetrics.DailySales,
+            series.Sum(point => point.Value),
+            bills.Count(bill => bill.Kind == SalesDocumentKind.Invoice),
+            series,
+            IsPermitted: true);
+    }
+
     /// <summary>The last twenty bills posted, newest first, with their customer and how they were paid.</summary>
-    private async Task<DashboardMetric> ReadRecentSalesAsync(FirmId firmId, CancellationToken cancellationToken)
+    private async Task<DashboardMetric> ReadRecentSalesAsync(
+        FirmId firmId,
+        UserId? enteredBy,
+        CancellationToken cancellationToken)
     {
         List<SalesInvoice> bills = await _context.SalesInvoices.AsNoTracking()
             .Include(invoice => invoice.Lines)
             .Include(invoice => invoice.Charges)
-            .Where(invoice => invoice.FirmId == firmId && invoice.Status == SalesInvoiceStatus.Posted)
+            .Where(invoice =>
+                invoice.FirmId == firmId
+                && invoice.Status == SalesInvoiceStatus.Posted
+                && (enteredBy == null || invoice.CreatedBy == enteredBy))
             .OrderByDescending(invoice => invoice.Date)
             .ThenByDescending(invoice => invoice.CreatedAtUtc)
             .Take(RecentListSize)

@@ -69,7 +69,7 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { fetchStockValuation, type StockValuationReport } from '@/lib/stock';
+import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { PurchaseTaxMode } from '@/lib/purchase';
 import type { PagedResult } from '@/lib/sales';
 import {
@@ -156,6 +156,8 @@ interface OrderDocument {
   readonly total: number;
   readonly lines: readonly OrderLineDetail[];
   readonly charges: readonly OrderChargeDetail[];
+  /** The customer's or supplier's ledger. */
+  readonly partyId: string;
   /** The order as the server read it back, for printing; sales orders and quotations only. */
   readonly sales?: SalesOrderDetail;
 }
@@ -699,9 +701,10 @@ function OrderEntryDialog({
     chargeSetup,
   );
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', draft.warehouseId],
-    queryFn: () => fetchStockValuation(draft.warehouseId, '', true),
+  // Quantities only: whoever raises an order may see what is in stock, not what it cost.
+  const valuation = useQuery<StockOnHand, ApiError>({
+    queryKey: ['stock-valuation', 'on-hand', draft.warehouseId],
+    queryFn: () => fetchStockOnHand(draft.warehouseId),
     staleTime: 60 * 1000,
   });
 
@@ -1550,6 +1553,7 @@ function OrderDialog({
           total: found.header.total,
           lines: found.lines,
           charges: found.charges,
+          partyId: found.supplierLedgerId,
         };
       }
 
@@ -1570,6 +1574,7 @@ function OrderDialog({
         total: found.header.total,
         lines: found.lines,
         charges: found.charges,
+        partyId: found.customerLedgerId,
         sales: found,
       };
     },
@@ -1578,17 +1583,30 @@ function OrderDialog({
   const order = query.data;
   const [printing, setPrinting] = useState(false);
 
-  // What the print names: read only once somebody asks to print.
+  // What the order names by id - its party and products - looked up from the lists
+  // the entry window reads; the godowns only once somebody asks to print.
+  const partyOption = usePartyOption();
   const customers = useQuery<readonly CustomerSummary[], ApiError>({
     queryKey: ['customers', 'picker'],
     queryFn: () => listCustomers('', true),
-    enabled: printing,
+    enabled: kind === 'sales',
+  });
+  const suppliers = useQuery<readonly SupplierSummary[], ApiError>({
+    queryKey: ['suppliers', 'picker'],
+    queryFn: () => listSuppliers('', true),
+    enabled: kind === 'purchase',
   });
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', 'picker'],
     queryFn: () => listProducts('', '', false),
-    enabled: printing,
   });
+  const party =
+    kind === 'sales'
+      ? customers.data?.find((candidate) => candidate.customerId === order?.partyId)
+      : suppliers.data?.find((candidate) => candidate.supplierId === order?.partyId);
+  const partyPending = kind === 'sales' ? customers.isPending : suppliers.isPending;
+  const productOf = (productId: string): ProductSummary | undefined =>
+    products.data?.find((product) => product.id === productId);
   const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
     queryKey: ['warehouses', false],
     queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
@@ -1638,6 +1656,10 @@ function OrderDialog({
           <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
             <Detail label={words('number')} value={order.number} />
             <Detail label={words('date')} value={order.date} />
+            <Detail
+              label={t(kind === 'sales' ? 'orders.customer' : 'orders.supplier')}
+              value={party ? partyOption(party).label : partyPending ? '…' : '—'}
+            />
             <Detail label={words('expectedOn')} value={order.expectedOn ?? '—'} />
             <div>
               <span className="text-xs text-ink-muted">{t('orders.status')}</span>
@@ -1664,6 +1686,7 @@ function OrderDialog({
               <thead className="text-xs text-ink-muted">
                 <tr>
                   <th className="px-2 py-1 text-start">#</th>
+                  <th className="px-2 py-1 text-start">{t('orders.product')}</th>
                   <th className="px-2 py-1 text-end">{t('orders.ordered')}</th>
                   <th className="px-2 py-1 text-end">{t('orders.invoiced')}</th>
                   <th className="px-2 py-1 text-end">{t('orders.outstanding')}</th>
@@ -1672,10 +1695,21 @@ function OrderDialog({
                 </tr>
               </thead>
               <tbody>
-                {order.lines.map((line) => (
+                {order.lines.map((line) => {
+                  const product = productOf(line.productId);
+                  return (
                   <tr key={line.lineNumber} className="border-t border-line">
                     <td data-label="#" className="px-2 py-1">
                       {line.lineNumber}
+                    </td>
+                    <td data-label={t('orders.product')} className="px-2 py-1">
+                      <span className="font-medium text-ink">
+                        {product
+                          ? `${product.code} — ${product.description}`
+                          : products.isPending
+                            ? '…'
+                            : '—'}
+                      </span>
                     </td>
                     <td
                       data-label={t('orders.ordered')}
@@ -1711,7 +1745,8 @@ function OrderDialog({
                       {moneyAlways(line.taxable)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

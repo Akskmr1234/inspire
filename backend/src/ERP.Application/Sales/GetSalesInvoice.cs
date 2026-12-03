@@ -7,6 +7,7 @@ using ERP.Domain.Sales;
 using ERP.Domain.Taxation;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
+using ERP.Application.Abstractions.Security;
 
 namespace ERP.Application.Sales;
 
@@ -135,6 +136,7 @@ public sealed class GetSalesInvoiceQueryHandler
     private readonly ISalesInvoiceRepository _invoices;
     private readonly ISerialNumberRepository _serials;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="GetSalesInvoiceQueryHandler"/> class.</summary>
     /// <param name="invoices">The sales invoice repository.</param>
@@ -143,11 +145,13 @@ public sealed class GetSalesInvoiceQueryHandler
     public GetSalesInvoiceQueryHandler(
         ISalesInvoiceRepository invoices,
         ISerialNumberRepository serials,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IDocumentVisibility visibility)
     {
         _invoices = invoices;
         _serials = serials;
         _tenantContext = tenantContext;
+        _visibility = visibility;
     }
 
     /// <inheritdoc />
@@ -167,7 +171,12 @@ public sealed class GetSalesInvoiceQueryHandler
         SalesInvoice? invoice = await _invoices.FindAsync(
             SalesInvoiceId.From(request.SalesInvoiceId), cancellationToken);
 
-        if (invoice is null || invoice.FirmId != firmId)
+        // Somebody else's invoice, to one who may see only their own, is no more there
+        // than one of another firm's.
+        UserId? enteredBy = await _visibility.SalesEnteredByAsync(cancellationToken);
+
+        if (invoice is null || invoice.FirmId != firmId ||
+            (enteredBy is { } own && invoice.CreatedBy != own))
         {
             return Result.Failure<SalesInvoiceDetail>(Error.NotFound(
                 "SalesInvoice.NotFound", "That invoice does not exist in the selected firm."));
