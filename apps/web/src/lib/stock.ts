@@ -372,6 +372,28 @@ export function cancelStockDocument(id: string, reason: string): Promise<void> {
   });
 }
 
+/** One product's quantity in one warehouse, without its cost. */
+export interface StockOnHandRow {
+  readonly productId: string;
+  readonly warehouseId: string;
+  readonly quantity: number;
+}
+
+/** How many of each product are on hand. */
+export interface StockOnHand {
+  readonly rows: readonly StockOnHandRow[];
+}
+
+/**
+ * How many of each product are on hand, in one warehouse or all: the quantities alone,
+ * for the windows a bill or an order is entered in. Anyone who may see the products may
+ * read it; the valuation, which carries what they cost, stays with the stock reports.
+ */
+export function fetchStockOnHand(warehouseId: string): Promise<StockOnHand> {
+  const query = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : '';
+  return request<StockOnHand>(`${STOCK}/on-hand${query}`);
+}
+
 /** Reads what is on hand and what it is worth. */
 export function fetchStockValuation(
   warehouseId: string,

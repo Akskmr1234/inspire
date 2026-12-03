@@ -69,7 +69,7 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { fetchStockValuation, type StockValuationReport } from '@/lib/stock';
+import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { PurchaseTaxMode } from '@/lib/purchase';
 import type { PagedResult } from '@/lib/sales';
 import {
@@ -701,9 +701,10 @@ function OrderEntryDialog({
     chargeSetup,
   );
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', draft.warehouseId],
-    queryFn: () => fetchStockValuation(draft.warehouseId, '', true),
+  // Quantities only: whoever raises an order may see what is in stock, not what it cost.
+  const valuation = useQuery<StockOnHand, ApiError>({
+    queryKey: ['stock-valuation', 'on-hand', draft.warehouseId],
+    queryFn: () => fetchStockOnHand(draft.warehouseId),
     staleTime: 60 * 1000,
   });
 

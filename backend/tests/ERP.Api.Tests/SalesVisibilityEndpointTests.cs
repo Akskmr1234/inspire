@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ERP.Api.Controllers;
 using ERP.Application.Abstractions;
 using ERP.Application.Platform.Users;
 using ERP.Application.Sales;
@@ -80,6 +81,31 @@ public sealed class SalesVisibilityEndpointTests
 
         (await ListAsync(supervisor)).ShouldContain(sold);
         (await supervisor.GetAsync($"{Invoices}/{sold}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_salesman_sees_how_much_is_in_stock_but_not_what_it_cost()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(admin);
+        await ReceiveAsync(admin, masters);
+
+        HttpClient salesman = await UserAsync(admin, [.. SalesmanPermissions, "inventory:product:view"]);
+
+        HttpResponseMessage onHand = await salesman.GetAsync(
+            $"/api/v1/inventory/stock/on-hand?warehouseId={masters.WarehouseId}");
+        onHand.StatusCode.ShouldBe(HttpStatusCode.OK, await onHand.Content.ReadAsStringAsync());
+
+        string body = await onHand.Content.ReadAsStringAsync();
+        body.ShouldNotContain("cost", Case.Insensitive);
+        body.ShouldNotContain("value", Case.Insensitive);
+
+        StockOnHand stock = (await onHand.Content.ReadFromJsonAsync<StockOnHand>())!;
+        stock.Rows.Single(row => row.ProductId == masters.ProductId).Quantity.ShouldBe(20m);
+
+        // What it is worth stays with the stock reports.
+        (await salesman.GetAsync("/api/v1/inventory/stock/valuation"))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     private static async Task<IReadOnlyList<Guid>> ListAsync(HttpClient client)
