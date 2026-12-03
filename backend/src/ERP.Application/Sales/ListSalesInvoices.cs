@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions;
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Accounting;
 using ERP.Domain.Sales;
@@ -130,16 +131,20 @@ public sealed class ListSalesInvoicesQueryHandler
 {
     private readonly ISalesInvoiceReader _reader;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="ListSalesInvoicesQueryHandler"/> class.</summary>
     /// <param name="reader">The sales invoice reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
+    /// <param name="visibility">Whose documents the user may see.</param>
     public ListSalesInvoicesQueryHandler(
         ISalesInvoiceReader reader,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IDocumentVisibility visibility)
     {
         _reader = reader;
         _tenantContext = tenantContext;
+        _visibility = visibility;
     }
 
     /// <inheritdoc />
@@ -164,7 +169,8 @@ public sealed class ListSalesInvoicesQueryHandler
                 request.Kind,
                 request.Status,
                 request.CustomerLedgerId is { } customer ? LedgerId.From(customer) : null,
-                request.Search),
+                request.Search,
+                await _visibility.SalesEnteredByAsync(cancellationToken)),
             request.Page,
             request.PageSize,
             cancellationToken));

@@ -109,6 +109,11 @@ internal static class PermissionCatalogue
         new("sales", "report", ReadOnly, "Sales reports"),
         new(
             "sales",
+            "all-documents",
+            [PermissionVerb.View],
+            "Sales documents other users entered; without it a user sees only their own"),
+        new(
+            "sales",
             "pos",
             [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Approve],
             "Point of sale: open the counter (view), open and close one's own shift (create), close the day (approve)"),
@@ -206,7 +211,7 @@ internal static class PermissionCatalogue
             Grants:
             [
                 new("accounting", null, AllVerbs),
-                new("sales", ["invoice", "return", "customer", "report"], ReadOnly),
+                new("sales", ["invoice", "return", "customer", "report", "all-documents"], ReadOnly),
                 new("purchase", ["invoice", "return", "supplier", "report"], ReadOnly),
                 new("service", ["invoice", "report"], ReadOnly),
                 new("inventory", ["report"], ReadOnly),
@@ -230,6 +235,12 @@ internal static class PermissionCatalogue
                 new("sales", ["pos"], [PermissionVerb.View, PermissionVerb.Create]),
                 new("inventory", ["product", "batch", "serial-number"], [PermissionVerb.View]),
                 new("service", ["job-card"], [PermissionVerb.View, PermissionVerb.Create]),
+
+                // What a bill is raised against: the godown it leaves from, and the cash
+                // and bank accounts a payment is received into. Read only - and no
+                // stock valuation, which would show the cost.
+                new("inventory", ["warehouse"], [PermissionVerb.View]),
+                new("accounting", ["ledger"], [PermissionVerb.View]),
             ]),
 
         new(
@@ -244,7 +255,7 @@ internal static class PermissionCatalogue
                     [PermissionVerb.View]),
                 new("inventory", ["report"], ReadOnly),
                 new("purchase", ["goods-receipt"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Print]),
-                new("sales", ["delivery-note"], [PermissionVerb.View, PermissionVerb.Print]),
+                new("sales", ["delivery-note", "all-documents"], [PermissionVerb.View, PermissionVerb.Print]),
             ]),
     ];
 

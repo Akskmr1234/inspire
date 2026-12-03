@@ -872,13 +872,15 @@ public interface ITaxReturnReader
 /// <param name="Status">One lifecycle state, or all.</param>
 /// <param name="CustomerLedgerId">One customer, or all.</param>
 /// <param name="Search">Matched against the document number and the customer's reference.</param>
+/// <param name="EnteredBy">Only the documents this user entered, or everyone's.</param>
 public sealed record SalesInvoiceFilter(
     DateOnly? From = null,
     DateOnly? To = null,
     SalesDocumentKind? Kind = null,
     SalesInvoiceStatus? Status = null,
     LedgerId? CustomerLedgerId = null,
-    string? Search = null);
+    string? Search = null,
+    UserId? EnteredBy = null);
 
 /// <summary>Reads sales documents for a list.</summary>
 /// <remarks>
@@ -1068,6 +1070,7 @@ public interface ISalesOrderRepository
 /// <param name="Search">Matched against the order number and the customer's reference.</param>
 /// <param name="OutstandingOnly">Only orders with goods still owed.</param>
 /// <param name="Kind">Orders or quotations.</param>
+/// <param name="EnteredBy">Only the orders this user entered, or everyone's.</param>
 public sealed record SalesOrderFilter(
     DateOnly? From = null,
     DateOnly? To = null,
@@ -1075,7 +1078,8 @@ public sealed record SalesOrderFilter(
     LedgerId? CustomerLedgerId = null,
     string? Search = null,
     bool OutstandingOnly = false,
-    SalesOrderKind Kind = SalesOrderKind.Order);
+    SalesOrderKind Kind = SalesOrderKind.Order,
+    UserId? EnteredBy = null);
 
 /// <summary>Reads sales orders for a list.</summary>
 public interface ISalesOrderReader
