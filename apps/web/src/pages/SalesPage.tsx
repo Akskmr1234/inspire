@@ -706,6 +706,8 @@ interface SaleDraft {
   readonly billingAddress?: string;
   readonly areaId?: string;
   readonly routeId?: string;
+  readonly driverId?: string;
+  readonly agentId?: string;
   readonly paidAmount: string;
   readonly paymentReference: string;
   readonly additionalLedgers: readonly AdditionalLedgerItem[];
@@ -821,6 +823,8 @@ function EntryDialog({
   // sees what it uses and nothing else.
   const showReference = settings.showSalesReference === true;
   const pickSalesmen = settings.pickSalesmen === true;
+  const enableDriver = settings.enableDriver === true;
+  const enableAgent = settings.enableAgent === true;
   const showBillingName = settings.showBillingName !== false;
   const showNarration = settings.showSalesNarration !== false;
   const showScan = settings.showSalesScan !== false;
@@ -928,6 +932,12 @@ function EntryDialog({
   // The area and route the sale is made in: the customer's own, unless changed.
   const [areaId, setAreaId] = useState(editing?.areaId ?? start?.areaId ?? '');
   const [routeId, setRouteId] = useState(editing?.routeId ?? start?.routeId ?? '');
+  // Who drove the goods out and the agent who brought the sale in, where the firm
+  // records them: Settings › Sales, Enable Driver and Enable Agent.
+  const [driverId, setDriverId] = useState(
+    editing?.driverLedgerId ?? start?.driverId ?? '',
+  );
+  const [agentId, setAgentId] = useState(editing?.agentLedgerId ?? start?.agentId ?? '');
   const areas = useTerritories(TerritoryKind.area);
   const routes = useTerritories(TerritoryKind.route);
   // Blank means the whole bill for a cash or online sale and nothing for one on account;
@@ -1224,6 +1234,11 @@ function EntryDialog({
   );
   const employeeId = (id: string): string | null =>
     employees.some((employee) => employee.ledgerId === id) ? id : null;
+  // The agents a sale can name, from the agent master.
+  const agents = useMemo(
+    () => (ledgers.data ?? []).filter((ledger) => ledger.kind === LedgerKind.agent),
+    [ledgers.data],
+  );
 
   const lineColumnList: readonly LineColumn[] = [
     { key: 'product', label: t('sales.product'), defaultOn: true, fixed: true },
@@ -1981,6 +1996,10 @@ function EntryDialog({
           isWalkIn && showBillingName ? billingAddress.trim() || null : null,
         areaId: areaId || null,
         routeId: routeId || null,
+        driverLedgerId: enableDriver
+          ? driverId || null
+          : (editing?.driverLedgerId ?? null),
+        agentLedgerId: enableAgent ? agentId || null : (editing?.agentLedgerId ?? null),
         onlinePaymentType: onlineOn ? onlineType.trim() || null : null,
         roundTo,
         charges: chargesPayload,
@@ -2100,6 +2119,8 @@ function EntryDialog({
         billingAddress,
         areaId,
         routeId,
+        driverId,
+        agentId,
         paidAmount,
         paymentReference,
         additionalLedgers,
@@ -2683,6 +2704,44 @@ function EntryDialog({
                     ))}
                   </select>
                 </CompactField>
+              </div>
+            )}
+            {(enableDriver || enableAgent) && (
+              <div className="grid grid-cols-2 gap-2">
+                {enableDriver && (
+                  <CompactField label={t('sales.driver')}>
+                    <select
+                      value={driverId}
+                      aria-label={t('sales.driver')}
+                      onChange={(event) => setDriverId(event.target.value)}
+                      className="field-input-sm"
+                    >
+                      <option value="">{t('common.none')}</option>
+                      {employees.map((employee) => (
+                        <option key={employee.ledgerId} value={employee.ledgerId}>
+                          {employee.name}
+                        </option>
+                      ))}
+                    </select>
+                  </CompactField>
+                )}
+                {enableAgent && (
+                  <CompactField label={t('sales.agent')}>
+                    <select
+                      value={agentId}
+                      aria-label={t('sales.agent')}
+                      onChange={(event) => setAgentId(event.target.value)}
+                      className="field-input-sm"
+                    >
+                      <option value="">{t('common.none')}</option>
+                      {agents.map((agent) => (
+                        <option key={agent.ledgerId} value={agent.ledgerId}>
+                          {agent.name}
+                        </option>
+                      ))}
+                    </select>
+                  </CompactField>
+                )}
               </div>
             )}
             {showNarration && (
@@ -3473,6 +3532,17 @@ function DocumentDialog({
     queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
   });
 
+  // Who drove the goods out and the agent who brought the sale in, by name.
+  const namedLedgers = useQuery<readonly LedgerSummary[], ApiError>({
+    queryKey: ['ledgers'],
+    queryFn: () => listLedgers(true),
+    staleTime: 5 * 60 * 1000,
+  });
+  const ledgerName = (id: string | null | undefined): string | null =>
+    id
+      ? (namedLedgers.data?.find((ledger) => ledger.ledgerId === id)?.name ?? null)
+      : null;
+
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', 'picker'],
     queryFn: () => listProducts('', '', false),
@@ -3599,6 +3669,18 @@ function DocumentDialog({
                   <Detail
                     label={t('sales.customerAddress')}
                     value={document.billingAddress}
+                  />
+                )}
+                {ledgerName(document.driverLedgerId) && (
+                  <Detail
+                    label={t('sales.driver')}
+                    value={ledgerName(document.driverLedgerId) ?? ''}
+                  />
+                )}
+                {ledgerName(document.agentLedgerId) && (
+                  <Detail
+                    label={t('sales.agent')}
+                    value={ledgerName(document.agentLedgerId) ?? ''}
                   />
                 )}
                 <Detail

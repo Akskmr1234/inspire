@@ -31,6 +31,7 @@ const KIND_KEY: Record<number, string> = {
   [LedgerKind.cash]: 'Cash',
   [LedgerKind.bank]: 'Bank',
   [LedgerKind.employee]: 'Employee',
+  [LedgerKind.agent]: 'Agent',
 };
 
 /** Everything that lists ledgers, refreshed after a change so pickers see it at once. */
@@ -86,9 +87,13 @@ export function LedgerEditor({
       ? ledgerId
         ? t('employees.edit')
         : t('employees.new')
-      : ledgerId
-        ? t('ledgerMaster.editLedger')
-        : t('ledgerMaster.newLedger');
+      : kind === LedgerKind.agent
+        ? ledgerId
+          ? t('agents.edit')
+          : t('agents.new')
+        : ledgerId
+          ? t('ledgerMaster.editLedger')
+          : t('ledgerMaster.newLedger');
 
   return (
     <Modal title={title} onClose={onClose} size="form">
@@ -147,6 +152,8 @@ function EmployeePhotos({
 /** Where a new ledger of each fixed kind goes until somebody chooses otherwise. */
 const DEFAULT_GROUP_FOR_KIND: Readonly<Record<number, string>> = {
   [LedgerKind.employee]: '2100',
+  // What an agent is owed in commission is a payable, beside the suppliers'.
+  [LedgerKind.agent]: '2200',
 };
 
 function LedgerForm({
@@ -264,7 +271,8 @@ function LedgerForm({
   }
 
   const canSave = name.trim() !== '' && groupId !== '' && !save.isPending;
-  const showContact = kind === LedgerKind.bank || kind === LedgerKind.employee;
+  const showContact =
+    kind === LedgerKind.bank || kind === LedgerKind.employee || kind === LedgerKind.agent;
 
   return (
     <form

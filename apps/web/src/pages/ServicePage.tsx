@@ -470,7 +470,9 @@ function JobCardForm({
       (customers.data ?? []).map((customer) => ({
         value: customer.customerId,
         ...partyOption(customer),
-        ...(customer.contact.mobileNumber ? { detail: customer.contact.mobileNumber } : {}),
+        ...(customer.contact.mobileNumber
+          ? { detail: customer.contact.mobileNumber }
+          : {}),
       })),
     [customers.data, partyOption],
   );

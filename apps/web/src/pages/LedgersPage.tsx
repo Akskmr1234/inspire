@@ -27,6 +27,7 @@ const KIND_NAME: Record<number, string> = {
   6: 'Employee',
   7: 'Tax',
   8: 'AdditionalCharge',
+  9: 'Agent',
 };
 
 /** The account natures, keyed by the wire value. */

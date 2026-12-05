@@ -1698,53 +1698,53 @@ function OrderDialog({
                 {order.lines.map((line) => {
                   const product = productOf(line.productId);
                   return (
-                  <tr key={line.lineNumber} className="border-t border-line">
-                    <td data-label="#" className="px-2 py-1">
-                      {line.lineNumber}
-                    </td>
-                    <td data-label={t('orders.product')} className="px-2 py-1">
-                      <span className="font-medium text-ink">
-                        {product
-                          ? `${product.code} — ${product.description}`
-                          : products.isPending
-                            ? '…'
-                            : '—'}
-                      </span>
-                    </td>
-                    <td
-                      data-label={t('orders.ordered')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {line.quantity}
-                    </td>
-                    <td
-                      data-label={t('orders.invoiced')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {line.invoicedQuantity}
-                    </td>
-                    <td
-                      data-label={t('orders.outstanding')}
-                      className={clsx(
-                        'px-2 py-1 text-end tabular-nums',
-                        line.outstandingQuantity > 0 && 'font-semibold text-ink',
-                      )}
-                    >
-                      {line.outstandingQuantity}
-                    </td>
-                    <td
-                      data-label={t('orders.rate')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {moneyAlways(line.rate)}
-                    </td>
-                    <td
-                      data-label={t('orders.taxable')}
-                      className="px-2 py-1 text-end tabular-nums"
-                    >
-                      {moneyAlways(line.taxable)}
-                    </td>
-                  </tr>
+                    <tr key={line.lineNumber} className="border-t border-line">
+                      <td data-label="#" className="px-2 py-1">
+                        {line.lineNumber}
+                      </td>
+                      <td data-label={t('orders.product')} className="px-2 py-1">
+                        <span className="font-medium text-ink">
+                          {product
+                            ? `${product.code} — ${product.description}`
+                            : products.isPending
+                              ? '…'
+                              : '—'}
+                        </span>
+                      </td>
+                      <td
+                        data-label={t('orders.ordered')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {line.quantity}
+                      </td>
+                      <td
+                        data-label={t('orders.invoiced')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {line.invoicedQuantity}
+                      </td>
+                      <td
+                        data-label={t('orders.outstanding')}
+                        className={clsx(
+                          'px-2 py-1 text-end tabular-nums',
+                          line.outstandingQuantity > 0 && 'font-semibold text-ink',
+                        )}
+                      >
+                        {line.outstandingQuantity}
+                      </td>
+                      <td
+                        data-label={t('orders.rate')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {moneyAlways(line.rate)}
+                      </td>
+                      <td
+                        data-label={t('orders.taxable')}
+                        className="px-2 py-1 text-end tabular-nums"
+                      >
+                        {moneyAlways(line.taxable)}
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>

@@ -476,6 +476,8 @@ export function SalesSettings(): React.JSX.Element {
     { key: 'showTouchCatalog', label: t('prefs.showTouchCatalog') },
     { key: 'showSalesReference', label: t('prefs.showSalesReference') },
     { key: 'pickSalesmen', label: t('prefs.pickSalesmen') },
+    { key: 'enableDriver', label: t('prefs.enableDriver') },
+    { key: 'enableAgent', label: t('prefs.enableAgent') },
     { key: 'showBillingName', label: t('prefs.showBillingName') },
     { key: 'showSalesNarration', label: t('prefs.showSalesNarration') },
     { key: 'allowRateChange', label: t('prefs.allowRateChange') },
@@ -619,6 +621,8 @@ type SalesScreenSetting =
   | 'showTouchCatalog'
   | 'showSalesReference'
   | 'pickSalesmen'
+  | 'enableDriver'
+  | 'enableAgent'
   | 'showBillingName'
   | 'showSalesNarration'
   | 'allowRateChange'

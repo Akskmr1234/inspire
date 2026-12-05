@@ -141,6 +141,18 @@ public sealed class SalesInvoiceConfiguration : IEntityTypeConfiguration<SalesIn
             .HasForeignKey(invoice => invoice.BillingManLedgerId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Who drove the goods out and the agent who brought the sale in, where the firm
+        // records them: empty on every sale entered before it could.
+        builder.HasOne<Ledger>()
+            .WithMany()
+            .HasForeignKey(invoice => invoice.DriverLedgerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Ledger>()
+            .WithMany()
+            .HasForeignKey(invoice => invoice.AgentLedgerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // What the posting produced. Restricted, all three: a sale whose issue, bill or
         // journal could be deleted would be a sale claiming to have been accounted for
         // by something that no longer exists.

@@ -1200,7 +1200,8 @@ function MoneyForm({
 
   // Parties first, then everything else that is not itself cash or bank.
   const ledgerOptions = useMemo(() => {
-    const option = (ledger: LedgerSummary): SelectOption => ledgerOption(ledger, partyDisplay);
+    const option = (ledger: LedgerSummary): SelectOption =>
+      ledgerOption(ledger, partyDisplay);
     const parties = all.filter(isParty).map(option);
     const others = all
       .filter((ledger) => !isParty(ledger) && !isCashOrBank(ledger))

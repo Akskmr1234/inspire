@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
@@ -7,7 +8,6 @@ using ERP.Domain.Sales;
 using ERP.Domain.Taxation;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
-using ERP.Application.Abstractions.Security;
 
 namespace ERP.Application.Sales;
 
@@ -91,6 +91,8 @@ public sealed record SalesInvoiceChargeDetail(Guid LedgerId, decimal Amount, boo
 /// <param name="BillingAddress">A walk-in customer's address.</param>
 /// <param name="AreaId">The area the sale was made in.</param>
 /// <param name="RouteId">The route the sale was made on.</param>
+/// <param name="DriverLedgerId">The employee who drove the goods out.</param>
+/// <param name="AgentLedgerId">The agent who brought the sale in.</param>
 public sealed record SalesInvoiceDetail(
     SalesInvoiceResponse Header,
     DateOnly Date,
@@ -122,7 +124,9 @@ public sealed record SalesInvoiceDetail(
     string? BillingMobile = null,
     string? BillingAddress = null,
     Guid? AreaId = null,
-    Guid? RouteId = null);
+    Guid? RouteId = null,
+    Guid? DriverLedgerId = null,
+    Guid? AgentLedgerId = null);
 
 /// <summary>Handles <see cref="GetSalesInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -142,6 +146,7 @@ public sealed class GetSalesInvoiceQueryHandler
     /// <param name="invoices">The sales invoice repository.</param>
     /// <param name="serials">The serial-number repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
+    /// <param name="visibility">Whose documents the user may see.</param>
     public GetSalesInvoiceQueryHandler(
         ISalesInvoiceRepository invoices,
         ISerialNumberRepository serials,
@@ -248,6 +253,8 @@ public sealed class GetSalesInvoiceQueryHandler
             invoice.BillingMobile,
             invoice.BillingAddress,
             invoice.AreaId?.Value,
-            invoice.RouteId?.Value));
+            invoice.RouteId?.Value,
+            invoice.DriverLedgerId?.Value,
+            invoice.AgentLedgerId?.Value));
     }
 }

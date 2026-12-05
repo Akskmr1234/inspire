@@ -53,7 +53,8 @@ export function ledgerLabel(
   ledger: { readonly code: string; readonly name: string; readonly kind: number },
   display: PartyDisplay,
 ): string {
-  const party = ledger.kind === LedgerKind.customer || ledger.kind === LedgerKind.supplier;
+  const party =
+    ledger.kind === LedgerKind.customer || ledger.kind === LedgerKind.supplier;
   return partyLabel(ledger, party ? display : 'codeAndName');
 }
 

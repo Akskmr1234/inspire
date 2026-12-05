@@ -7,7 +7,12 @@ import { yieldsToDeeper } from '@/components/AppShell';
   menu is closer. Preferences is /settings; /settings/users is Users alone.
 */
 
-const routes = ['/settings', '/settings/users', '/settings/roles', '/accounting/journals'];
+const routes = [
+  '/settings',
+  '/settings/users',
+  '/settings/roles',
+  '/accounting/journals',
+];
 
 describe('yieldsToDeeper', () => {
   it('gives way to a deeper link that is the page on show', () => {
@@ -17,7 +22,9 @@ describe('yieldsToDeeper', () => {
 
   it('keeps its own page, and pages beneath it no other link claims', () => {
     expect(yieldsToDeeper('/settings', '/settings', routes)).toBe(false);
-    expect(yieldsToDeeper('/accounting/journals', '/accounting/journals/42', routes)).toBe(false);
+    expect(
+      yieldsToDeeper('/accounting/journals', '/accounting/journals/42', routes),
+    ).toBe(false);
     expect(yieldsToDeeper('/settings/users', '/settings/users', routes)).toBe(false);
   });
 });

@@ -35,6 +35,7 @@ internal static class AuditCatalogue
             LedgerKind.Customer => "Customer",
             LedgerKind.Supplier => "Supplier",
             LedgerKind.Employee => "Employee",
+            LedgerKind.Agent => "Agent",
             _ => "Ledger",
         },
         [typeof(AccountGroup)] = _ => "Account group",

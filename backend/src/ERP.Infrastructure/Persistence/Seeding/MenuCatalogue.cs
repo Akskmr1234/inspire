@@ -218,6 +218,15 @@ public static class MenuCatalogue
                             "/accounting/employees",
                             "accounting:ledger:view"),
 
+                        // The agents who bring in sales on commission, named on the sales.
+                        new(
+                            "masters.agents",
+                            "Agents",
+                            "الوكلاء",
+                            "sales",
+                            "/sales/agents",
+                            "accounting:ledger:view"),
+
                         // The ways a customer pays online - Google Pay, PhonePe - and
                         // the bank each settles into, offered when a sale is paid online.
                         new(

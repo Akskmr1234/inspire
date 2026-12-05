@@ -1119,7 +1119,9 @@ export function StockEntry({
                     <td data-label={t('stock.product')} className="min-w-64 px-2 py-1">
                       <SearchSelect
                         value={line.productId}
-                        onChange={(productId) => update(line.key, productPatch(productId))}
+                        onChange={(productId) =>
+                          update(line.key, productPatch(productId))
+                        }
                         options={productOptions}
                         size="sm"
                         label={t('stock.product')}

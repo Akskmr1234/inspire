@@ -24,8 +24,16 @@ describe('how a customer or supplier reads in a dropdown', () => {
 
 describe('how any ledger reads in a dropdown', () => {
   it('follows the setting for customers and suppliers, and not for other ledgers', () => {
-    const customer = { code: '1000', name: 'Primary Customer', kind: LedgerKind.customer };
-    const supplier = { code: '1000', name: 'Primary Supplier', kind: LedgerKind.supplier };
+    const customer = {
+      code: '1000',
+      name: 'Primary Customer',
+      kind: LedgerKind.customer,
+    };
+    const supplier = {
+      code: '1000',
+      name: 'Primary Supplier',
+      kind: LedgerKind.supplier,
+    };
     const cash = { code: 'CASH', name: 'Cash in hand', kind: LedgerKind.cash };
 
     expect(ledgerLabel(customer, 'nameOnly')).toBe('Primary Customer');
@@ -35,10 +43,16 @@ describe('how any ledger reads in a dropdown', () => {
 
   it('shows a code that is the same as the name once, whatever the ledger', () => {
     expect(
-      ledgerLabel({ code: 'Primary Customer', name: 'Primary Customer', kind: LedgerKind.customer }, 'codeAndName'),
+      ledgerLabel(
+        { code: 'Primary Customer', name: 'Primary Customer', kind: LedgerKind.customer },
+        'codeAndName',
+      ),
     ).toBe('Primary Customer');
-    expect(ledgerLabel({ code: 'SALES', name: 'Sales', kind: LedgerKind.general }, 'codeAndName')).toBe(
-      'Sales',
-    );
+    expect(
+      ledgerLabel(
+        { code: 'SALES', name: 'Sales', kind: LedgerKind.general },
+        'codeAndName',
+      ),
+    ).toBe('Sales');
   });
 });

@@ -84,6 +84,8 @@ public sealed record SalesInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// <param name="BillingAddress">A walk-in customer's address, typed at the counter.</param>
 /// <param name="AreaId">The area the sale was made in, for reports by area.</param>
 /// <param name="RouteId">The route the sale was made on, for reports by route.</param>
+/// <param name="DriverLedgerId">The employee who drove the goods out, where the firm records it.</param>
+/// <param name="AgentLedgerId">The agent who brought the sale in, where the firm records it.</param>
 /// <remarks>
 /// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
 /// own - so an invoice can be corrected while it is being typed, and a mistake found at
@@ -114,7 +116,9 @@ public sealed record CreateSalesInvoiceCommand(
     string? BillingMobile = null,
     string? BillingAddress = null,
     Guid? AreaId = null,
-    Guid? RouteId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
+    Guid? RouteId = null,
+    Guid? DriverLedgerId = null,
+    Guid? AgentLedgerId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
 
 /// <summary>An invoice as it now stands.</summary>
 /// <param name="SalesInvoiceId">The invoice.</param>

@@ -34,6 +34,28 @@ const ledgers = [
     currency: 'AED',
     isBillWise: false,
   },
+  {
+    ledgerId: 'l3',
+    code: '10000',
+    name: 'Rashid the driver',
+    kind: 6,
+    groupCode: '2100',
+    groupName: 'Current Liabilities',
+    nature: 2,
+    currency: 'AED',
+    isBillWise: false,
+  },
+  {
+    ledgerId: 'l4',
+    code: '10000',
+    name: 'Noor Agencies',
+    kind: 9,
+    groupCode: '2200',
+    groupName: 'Sundry Creditors',
+    nature: 2,
+    currency: 'AED',
+    isBillWise: false,
+  },
 ];
 
 const trialBalanceRow = {

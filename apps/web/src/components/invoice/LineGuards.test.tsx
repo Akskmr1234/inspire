@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@/i18n';
-import { isSameItem, useLineGuards, type ItemLine } from '@/components/invoice/LineGuards';
+import {
+  isSameItem,
+  useLineGuards,
+  type ItemLine,
+} from '@/components/invoice/LineGuards';
 
 /*
   One item, one line - and one empty line at a time. A second line for an item already
@@ -29,9 +33,17 @@ describe('whether two lines are the same item', () => {
   });
 
   it('is not when the batch or the expiry differs, or no product is chosen', () => {
-    expect(isSameItem({ productId: 'p', batchNumber: 'B1' }, { productId: 'p', batchNumber: 'B2' })).toBe(false);
     expect(
-      isSameItem({ productId: 'p', expiresOn: '2027-01-31' }, { productId: 'p', expiresOn: '2027-02-28' }),
+      isSameItem(
+        { productId: 'p', batchNumber: 'B1' },
+        { productId: 'p', batchNumber: 'B2' },
+      ),
+    ).toBe(false);
+    expect(
+      isSameItem(
+        { productId: 'p', expiresOn: '2027-01-31' },
+        { productId: 'p', expiresOn: '2027-02-28' },
+      ),
     ).toBe(false);
     expect(isSameItem({ productId: '' }, { productId: '' })).toBe(false);
     expect(isSameItem({ productId: 'p' }, { productId: 'q' })).toBe(false);
@@ -76,7 +88,9 @@ function Screen({
       <button
         type="button"
         onClick={() =>
-          guards.add(() => setLines((previous) => [...previous, { productId: '', quantity: '1' }]))
+          guards.add(() =>
+            setLines((previous) => [...previous, { productId: '', quantity: '1' }]),
+          )
         }
       >
         add item
@@ -95,11 +109,17 @@ describe('choosing an item that is already on the document', () => {
   it('asks, and on yes keeps the one line with the cursor in its quantity', () => {
     let seen: readonly Line[] = [];
     const attend = vi.fn();
-    render(<Screen initial={twoLines} attend={attend} onLines={(lines) => (seen = lines)} />);
+    render(
+      <Screen initial={twoLines} attend={attend} onLines={(lines) => (seen = lines)} />,
+    );
 
     fireEvent.click(screen.getByText('choose pen on line 2'));
-    expect(screen.getByRole('alertdialog').textContent).toContain('This item has already been added.');
-    expect(screen.getByRole('alertdialog').textContent).toContain('Do you want to update the quantity?');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'This item has already been added.',
+    );
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Do you want to update the quantity?',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
     expect(seen).toEqual([{ productId: 'p', quantity: '3' }]);
@@ -139,7 +159,12 @@ describe('choosing an item that is already on the document', () => {
 describe('add item', () => {
   it('adds a line only when every line names a product', () => {
     let seen: readonly Line[] = [];
-    render(<Screen initial={[{ productId: 'p', quantity: '1' }]} onLines={(lines) => (seen = lines)} />);
+    render(
+      <Screen
+        initial={[{ productId: 'p', quantity: '1' }]}
+        onLines={(lines) => (seen = lines)}
+      />,
+    );
 
     fireEvent.click(screen.getByText('add item'));
     expect(seen).toHaveLength(2);
@@ -170,4 +195,3 @@ describe('add item', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
-

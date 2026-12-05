@@ -282,6 +282,12 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// <summary>Gets the route the sale was made on; the customer's own unless changed.</summary>
     public TerritoryId? RouteId { get; private set; }
 
+    /// <summary>Gets the employee who drove the goods out, where the firm records it.</summary>
+    public LedgerId? DriverLedgerId { get; private set; }
+
+    /// <summary>Gets the agent who brought the sale in, where the firm records it.</summary>
+    public LedgerId? AgentLedgerId { get; private set; }
+
     /// <summary>Gets the unit the total is rounded to: 0.25, 1, 5. Zero rounds to the currency alone.</summary>
     public decimal RoundTo { get; private set; }
 
@@ -853,6 +859,39 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
 
         AreaId = areaId;
         RouteId = routeId;
+
+        return Result.Success();
+    }
+
+    /// <summary>Sets who drove the goods out and the agent who brought the sale in.</summary>
+    /// <param name="driver">One of the firm's employees; null for none.</param>
+    /// <param name="agent">One of the firm's agents; null for none.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    public Result SetDriverAndAgent(Ledger? driver, Ledger? agent)
+    {
+        if (!IsEditable)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "SalesInvoice.NotEditable",
+                $"Invoice '{Number}' is {Status} and can no longer be changed."));
+        }
+
+        if (driver is not null && (driver.FirmId != FirmId || driver.Kind != LedgerKind.Employee))
+        {
+            return Result.Failure(Error.Validation(
+                "SalesInvoice.DriverNotAnEmployee",
+                $"'{driver.Name}' is not an employee of this firm."));
+        }
+
+        if (agent is not null && (agent.FirmId != FirmId || agent.Kind != LedgerKind.Agent))
+        {
+            return Result.Failure(Error.Validation(
+                "SalesInvoice.NotAnAgent",
+                $"'{agent.Name}' is not an agent of this firm."));
+        }
+
+        DriverLedgerId = driver?.Id;
+        AgentLedgerId = agent?.Id;
 
         return Result.Success();
     }

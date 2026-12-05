@@ -84,9 +84,11 @@ export function OpeningStockTab({
   // The preferred warehouse only while it is still one of the firm's active ones: a
   // stale preference would otherwise be sent, unseen when godowns are off, and refused.
   const defaultWarehouse =
-    (warehouses.data?.find((warehouse) => warehouse.id === preferredWarehouseId) ??
+    (
+      warehouses.data?.find((warehouse) => warehouse.id === preferredWarehouseId) ??
       warehouses.data?.find((warehouse) => warehouse.isDefault) ??
-      warehouses.data?.[0])?.id ?? '';
+      warehouses.data?.[0]
+    )?.id ?? '';
 
   const blankRow = (): Row => ({
     key: crypto.randomUUID(),

@@ -97,6 +97,7 @@ const PrintTemplatesPage = lazyScreen(
 );
 const LedgersPage = lazyScreen(() => import('@/pages/LedgersPage'), 'LedgersPage');
 const EmployeesPage = lazyScreen(() => import('@/pages/EmployeesPage'), 'EmployeesPage');
+const AgentsPage = lazyScreen(() => import('@/pages/AgentsPage'), 'AgentsPage');
 const OnlinePaymentTypesPage = lazyScreen(
   () => import('@/pages/OnlinePaymentTypesPage'),
   'OnlinePaymentTypesPage',
@@ -432,6 +433,7 @@ export function App(): React.JSX.Element {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/accounting/ledgers" element={<LedgersPage />} />
               <Route path="/accounting/employees" element={<EmployeesPage />} />
+              <Route path="/sales/agents" element={<AgentsPage />} />
               <Route
                 path="/masters/online-payment-types"
                 element={<OnlinePaymentTypesPage />}

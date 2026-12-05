@@ -10,7 +10,7 @@ namespace ERP.Application.Abstractions.Security;
 /// <remarks>
 /// A salesman sees his own counter's documents - the quotations, orders, invoices and
 /// returns he entered - and nobody else's. A branch manager and the roles above see
-/// them all. The line between them is one permission, <see cref="SeeEveryonesSales"/>,
+/// them all. The line between them is one permission, <see cref="DocumentVisibility.SeeEveryonesSales"/>,
 /// so a firm can draw it where it likes in its own roles.
 /// </remarks>
 public interface IDocumentVisibility

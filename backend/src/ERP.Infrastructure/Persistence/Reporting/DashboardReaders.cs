@@ -129,6 +129,7 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
     /// <param name="transactions">The transaction summary reader.</param>
     /// <param name="balances">The ledger movement reader behind the trading figures.</param>
     /// <param name="sales">The sales report reader behind the day-wise sales.</param>
+    /// <param name="visibility">Whose sales a salesman's tiles are drawn from.</param>
     public DashboardMetricReader(
         ErpDbContext context,
         IOutstandingBillsReader bills,

@@ -102,9 +102,12 @@ export function useLineGuards<T extends ItemLine>({
     if (!before) return;
 
     const after = { ...before, ...patch };
-    if (!after.productId || !Object.keys(patch).some((key) => triggers.includes(key))) return;
+    if (!after.productId || !Object.keys(patch).some((key) => triggers.includes(key)))
+      return;
 
-    const existing = lines.findIndex((other, at) => at !== index && isSameItem(after, other));
+    const existing = lines.findIndex(
+      (other, at) => at !== index && isSameItem(after, other),
+    );
     if (existing >= 0) setDuplicate({ index, existing, before, after });
   };
 
@@ -152,7 +155,9 @@ export function useLineGuards<T extends ItemLine>({
         return previous.map((line, at) => (at === found.index ? found.before : line));
       }
 
-      const anotherEmpty = previous.some((line, at) => at !== found.index && !line.productId);
+      const anotherEmpty = previous.some(
+        (line, at) => at !== found.index && !line.productId,
+      );
       return anotherEmpty
         ? previous.filter((_, at) => at !== found.index)
         : previous.map((line, at) => (at === found.index ? blank() : line));
@@ -219,7 +224,8 @@ export function ProductPickerDialog({
     return options
       .filter((option) => !option.disabled)
       .filter((option) => {
-        const text = `${option.label} ${option.detail ?? ''} ${option.keywords ?? ''}`.toLowerCase();
+        const text =
+          `${option.label} ${option.detail ?? ''} ${option.keywords ?? ''}`.toLowerCase();
         return words.every((word) => text.includes(word));
       })
       .slice(0, SHOWN);
@@ -231,7 +237,12 @@ export function ProductPickerDialog({
   };
 
   return (
-    <Modal title={t('invoice.chooseProduct')} subtitle={t('invoice.chooseProductHint')} size="form" onClose={onClose}>
+    <Modal
+      title={t('invoice.chooseProduct')}
+      subtitle={t('invoice.chooseProductHint')}
+      size="form"
+      onClose={onClose}
+    >
       <div className="space-y-3">
         <input
           type="search"
@@ -257,9 +268,15 @@ export function ProductPickerDialog({
           }}
           className="field-input w-full"
         />
-        <ul role="listbox" aria-label={t('invoice.chooseProduct')} className="max-h-96 overflow-y-auto rounded-xl border border-line">
+        <ul
+          role="listbox"
+          aria-label={t('invoice.chooseProduct')}
+          className="max-h-96 overflow-y-auto rounded-xl border border-line"
+        >
           {found.length === 0 ? (
-            <li className="px-3 py-4 text-center text-sm text-ink-muted">{t('invoice.noProducts')}</li>
+            <li className="px-3 py-4 text-center text-sm text-ink-muted">
+              {t('invoice.noProducts')}
+            </li>
           ) : (
             found.map((option, index) => (
               <li
@@ -273,13 +290,19 @@ export function ProductPickerDialog({
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block truncate font-medium text-ink">{option.label}</span>
+                  <span className="block truncate font-medium text-ink">
+                    {option.label}
+                  </span>
                   {option.detail && (
-                    <span className="block truncate text-xs text-ink-muted">{option.detail}</span>
+                    <span className="block truncate text-xs text-ink-muted">
+                      {option.detail}
+                    </span>
                   )}
                 </span>
                 {option.meta && (
-                  <span className="shrink-0 text-xs tabular-nums text-ink-muted">{option.meta}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+                    {option.meta}
+                  </span>
                 )}
               </li>
             ))

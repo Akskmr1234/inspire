@@ -21,6 +21,7 @@ const KIND_KEY: Record<number, string> = {
   [LedgerKind.employee]: 'Employee',
   [LedgerKind.tax]: 'Tax',
   [LedgerKind.additionalCharge]: 'AdditionalCharge',
+  [LedgerKind.agent]: 'Agent',
 };
 
 /** Where a party's own screen opens it, for the kinds edited there. */

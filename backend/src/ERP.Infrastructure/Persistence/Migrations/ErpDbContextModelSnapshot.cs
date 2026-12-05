@@ -5624,6 +5624,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AgentLedgerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_ledger_id");
+
                     b.Property<decimal>("AmountReceived")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(19, 4)
@@ -5701,6 +5705,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("DeliveryNoteId")
                         .HasColumnType("uuid")
                         .HasColumnName("delivery_note_id");
+
+                    b.Property<Guid?>("DriverLedgerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("driver_ledger_id");
 
                     b.Property<Guid>("FinancialYearId")
                         .HasColumnType("uuid")
@@ -5857,6 +5865,8 @@ namespace ERP.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AgentLedgerId");
+
                     b.HasIndex("BillId");
 
                     b.HasIndex("BillingManLedgerId");
@@ -5865,6 +5875,8 @@ namespace ERP.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DeliveryNoteId")
                         .HasFilter("delivery_note_id IS NOT NULL");
+
+                    b.HasIndex("DriverLedgerId");
 
                     b.HasIndex("FinancialYearId");
 
@@ -8555,6 +8567,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("ERP.Domain.Sales.SalesInvoice", b =>
                 {
+                    b.HasOne("ERP.Domain.Accounting.Ledger", null)
+                        .WithMany()
+                        .HasForeignKey("AgentLedgerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ERP.Domain.Accounting.Bill", null)
                         .WithMany()
                         .HasForeignKey("BillId")
@@ -8574,6 +8591,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasOne("ERP.Domain.Inventory.StockDocument", null)
                         .WithMany()
                         .HasForeignKey("DeliveryNoteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ERP.Domain.Accounting.Ledger", null)
+                        .WithMany()
+                        .HasForeignKey("DriverLedgerId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ERP.Domain.Tenancy.FinancialYear", null)

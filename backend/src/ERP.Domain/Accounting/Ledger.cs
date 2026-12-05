@@ -45,6 +45,12 @@ public enum LedgerKind
     /// An additional charge such as freight, packing, or a discount allowed.
     /// </summary>
     AdditionalCharge = 8,
+
+    /// <summary>
+    /// A sales agent, who brings in business and is owed commission on it. Named on the
+    /// sales it brought in.
+    /// </summary>
+    Agent = 9,
 }
 
 /// <summary>Where a party is, and how else it is reached and registered.</summary>
@@ -298,7 +304,8 @@ public sealed class Ledger : AggregateRoot<LedgerId>, IFirmScoped, IAuditable, I
     public bool IsCashOrBank => Kind is LedgerKind.Cash or LedgerKind.Bank;
 
     /// <summary>Gets a value indicating whether this ledger is a party account.</summary>
-    public bool IsParty => Kind is LedgerKind.Customer or LedgerKind.Supplier or LedgerKind.Employee;
+    public bool IsParty =>
+        Kind is LedgerKind.Customer or LedgerKind.Supplier or LedgerKind.Employee or LedgerKind.Agent;
 
     /// <summary>Creates a ledger.</summary>
     /// <param name="group">The group it reports under.</param>
@@ -527,7 +534,7 @@ public sealed class Ledger : AggregateRoot<LedgerId>, IFirmScoped, IAuditable, I
     }
 
     /// <summary>Changes what an ordinary ledger represents.</summary>
-    /// <param name="kind">General, cash, bank or employee.</param>
+    /// <param name="kind">General, cash, bank, employee or agent.</param>
     /// <returns>Success, or the reason the kind may not change.</returns>
     /// <remarks>
     /// Only among the kinds that carry no records of their own. A customer or supplier has
@@ -556,9 +563,10 @@ public sealed class Ledger : AggregateRoot<LedgerId>, IFirmScoped, IAuditable, I
 
     /// <summary>Whether a kind is one an ordinary ledger may freely take.</summary>
     /// <param name="kind">The kind.</param>
-    /// <returns><see langword="true"/> for general, cash, bank and employee ledgers.</returns>
+    /// <returns><see langword="true"/> for general, cash, bank, employee and agent ledgers.</returns>
     public static bool IsPlain(LedgerKind kind) =>
-        kind is LedgerKind.General or LedgerKind.Cash or LedgerKind.Bank or LedgerKind.Employee;
+        kind is LedgerKind.General or LedgerKind.Cash or LedgerKind.Bank or LedgerKind.Employee
+            or LedgerKind.Agent;
 
     /// <summary>Stops the ledger accepting new postings.</summary>
     /// <remarks>

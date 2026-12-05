@@ -1482,7 +1482,9 @@ function productPatch(
     batchNumber: '',
     expiresOn: '',
     serialNumbers: '',
-    ...(chosen?.taxPercentage != null ? { taxPercentage: String(chosen.taxPercentage) } : {}),
+    ...(chosen?.taxPercentage != null
+      ? { taxPercentage: String(chosen.taxPercentage) }
+      : {}),
     ...(chosen?.cost ? { rate: String(chosen.cost) } : {}),
   };
 }

@@ -223,6 +223,10 @@ export interface AppSettings {
    * is credited to whoever is signed in and entered it.
    */
   readonly pickSalesmen: boolean;
+  /** Whether a sale asks which employee drove the goods out, beside its area and route. */
+  readonly enableDriver: boolean;
+  /** Whether a sale asks which agent brought it in, beside its area and route. */
+  readonly enableAgent: boolean;
   /** Whether a sale shows the name it is billed to, under the customer's details. */
   readonly showBillingName: boolean;
   /** How customers and suppliers read in a dropdown: code and name, or the name alone. */
@@ -356,6 +360,8 @@ const DEFAULTS: AppSettings = {
   gulfMode: true,
   showSalesReference: false,
   pickSalesmen: false,
+  enableDriver: false,
+  enableAgent: false,
   showBillingName: true,
   partyDisplay: 'codeAndName',
   posDefaultPayment: 'cash',
