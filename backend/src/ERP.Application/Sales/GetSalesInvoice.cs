@@ -91,6 +91,8 @@ public sealed record SalesInvoiceChargeDetail(Guid LedgerId, decimal Amount, boo
 /// <param name="BillingAddress">A walk-in customer's address.</param>
 /// <param name="AreaId">The area the sale was made in.</param>
 /// <param name="RouteId">The route the sale was made on.</param>
+/// <param name="DriverLedgerId">The employee who drove the goods out.</param>
+/// <param name="AgentLedgerId">The agent who brought the sale in.</param>
 public sealed record SalesInvoiceDetail(
     SalesInvoiceResponse Header,
     DateOnly Date,
@@ -122,7 +124,9 @@ public sealed record SalesInvoiceDetail(
     string? BillingMobile = null,
     string? BillingAddress = null,
     Guid? AreaId = null,
-    Guid? RouteId = null);
+    Guid? RouteId = null,
+    Guid? DriverLedgerId = null,
+    Guid? AgentLedgerId = null);
 
 /// <summary>Handles <see cref="GetSalesInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -249,6 +253,8 @@ public sealed class GetSalesInvoiceQueryHandler
             invoice.BillingMobile,
             invoice.BillingAddress,
             invoice.AreaId?.Value,
-            invoice.RouteId?.Value));
+            invoice.RouteId?.Value,
+            invoice.DriverLedgerId?.Value,
+            invoice.AgentLedgerId?.Value));
     }
 }

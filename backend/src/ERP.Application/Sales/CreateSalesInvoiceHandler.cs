@@ -362,6 +362,13 @@ public sealed class CreateSalesInvoiceCommandHandler
             return territory;
         }
 
+        Result delivered = invoice.SetDriverAndAgent(context.Driver, context.Agent);
+
+        if (delivered.IsFailure)
+        {
+            return delivered;
+        }
+
         // Before the payment: paid in full takes the total, and the total is what it
         // rounds to.
         Result rounding = invoice.SetRounding(request.RoundTo);
@@ -644,6 +651,32 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<Context>(billingMan.Error);
         }
 
+        Result<Ledger?> driver = await FindLedgerAsync(
+            request.DriverLedgerId,
+            firmId,
+            LedgerKind.Employee,
+            "SalesInvoice.DriverNotFound",
+            "That driver is not an employee of the selected firm.",
+            cancellationToken);
+
+        if (driver.IsFailure)
+        {
+            return Result.Failure<Context>(driver.Error);
+        }
+
+        Result<Ledger?> agent = await FindLedgerAsync(
+            request.AgentLedgerId,
+            firmId,
+            LedgerKind.Agent,
+            "SalesInvoice.AgentNotFound",
+            "That agent is not an agent of the selected firm.",
+            cancellationToken);
+
+        if (agent.IsFailure)
+        {
+            return Result.Failure<Context>(agent.Error);
+        }
+
         // Read here and judged by the invoice, which knows whether it is a return and
         // whether anything was paid at all.
         bool paying = request.AmountReceived > 0m || request.PaidInFull;
@@ -672,7 +705,30 @@ public sealed class CreateSalesInvoiceCommandHandler
             mapped.ToDictionary(charge => charge.LedgerId),
             salesman.Value,
             billingMan.Value,
-            receivedInto));
+            receivedInto,
+            driver.Value,
+            agent.Value));
+    }
+
+    /// <summary>Finds a ledger named on the sale, which must be the firm's and of the kind asked for.</summary>
+    private async Task<Result<Ledger?>> FindLedgerAsync(
+        Guid? ledgerId,
+        FirmId firmId,
+        LedgerKind kind,
+        string code,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (ledgerId is not { } id)
+        {
+            return Result.Success<Ledger?>(null);
+        }
+
+        Ledger? ledger = await _ledgers.FindAsync(LedgerId.From(id), cancellationToken);
+
+        return ledger is null || ledger.FirmId != firmId || ledger.Kind != kind
+            ? Result.Failure<Ledger?>(Error.NotFound(code, message))
+            : Result.Success<Ledger?>(ledger);
     }
 
     /// <summary>Finds a salesman or billing man, who must be one of the firm's employees.</summary>
@@ -977,5 +1033,7 @@ public sealed class CreateSalesInvoiceCommandHandler
         IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges,
         Ledger? Salesman,
         Ledger? BillingMan,
-        Ledger? ReceivedInto);
+        Ledger? ReceivedInto,
+        Ledger? Driver,
+        Ledger? Agent);
 }

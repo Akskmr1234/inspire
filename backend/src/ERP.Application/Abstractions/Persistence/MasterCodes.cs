@@ -20,6 +20,9 @@ public static class CodedMaster
     /// <summary>Employees.</summary>
     public const string Employee = "employee";
 
+    /// <summary>Sales agents.</summary>
+    public const string Agent = "agent";
+
     /// <summary>Every other ledger: cash, bank, expense heads.</summary>
     public const string Ledger = "ledger";
 

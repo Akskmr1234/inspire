@@ -169,6 +169,10 @@ export interface SalesInvoiceDetail {
   readonly areaId?: string | null;
   /** The route the sale was made on. */
   readonly routeId?: string | null;
+  /** The employee who drove the goods out. */
+  readonly driverLedgerId?: string | null;
+  /** The agent who brought the sale in. */
+  readonly agentLedgerId?: string | null;
 }
 
 /** What posting produced. */
@@ -293,6 +297,10 @@ export interface SalesInvoiceInput {
   readonly areaId?: string | null;
   /** The route the sale was made on; the customer's own when not sent. */
   readonly routeId?: string | null;
+  /** The employee who drove the goods out, where the firm records it. */
+  readonly driverLedgerId?: string | null;
+  /** The agent who brought the sale in, where the firm records it. */
+  readonly agentLedgerId?: string | null;
 }
 
 /**

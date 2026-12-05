@@ -14,7 +14,7 @@ namespace ERP.Application.Accounting.Ledgers;
 /// <param name="Name">Its name.</param>
 /// <param name="NameArabic">The same in Arabic.</param>
 /// <param name="AccountGroupId">The group it reports under.</param>
-/// <param name="Kind">General, cash, bank or employee.</param>
+/// <param name="Kind">General, cash, bank, employee or agent.</param>
 /// <param name="OpeningBalance">What stood on it when the books were taken on.</param>
 /// <param name="OpeningSide">Which side that balance falls on.</param>
 /// <param name="Phone">A telephone number, for a bank or an employee.</param>
@@ -315,10 +315,15 @@ public sealed class LedgerMasterHandler
 
         if (string.IsNullOrWhiteSpace(request.Code))
         {
-            // Employees are numbered on their own, apart from the accounts.
+            // Employees and agents are numbered on their own, apart from the accounts.
             code = await _codes.NextAsync(
                 firmId,
-                input.Kind == LedgerKind.Employee ? CodedMaster.Employee : CodedMaster.Ledger,
+                input.Kind switch
+                {
+                    LedgerKind.Employee => CodedMaster.Employee,
+                    LedgerKind.Agent => CodedMaster.Agent,
+                    _ => CodedMaster.Ledger,
+                },
                 candidate => _ledgers.IsCodeInUseAsync(firmId, candidate, cancellationToken),
                 cancellationToken);
         }

@@ -10,6 +10,7 @@ export const LedgerKind = {
   employee: 6,
   tax: 7,
   additionalCharge: 8,
+  agent: 9,
 } as const;
 
 /** A ledger as a lookup shows it. */
@@ -203,6 +204,7 @@ export const PLAIN_KINDS = [
   LedgerKind.cash,
   LedgerKind.bank,
   LedgerKind.employee,
+  LedgerKind.agent,
 ] as const;
 
 /** Whether the chart of accounts may edit a ledger of this kind. */

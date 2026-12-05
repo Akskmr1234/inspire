@@ -312,7 +312,9 @@ public sealed class SalesController : ApiControllerBase
             BillingMobile: request.BillingMobile,
             BillingAddress: request.BillingAddress,
             AreaId: request.AreaId,
-            RouteId: request.RouteId);
+            RouteId: request.RouteId,
+            DriverLedgerId: request.DriverLedgerId,
+            AgentLedgerId: request.AgentLedgerId);
 
         return new UpdateSalesInvoiceCommand(id, changes, request.Post, request.Reason);
     }
@@ -344,6 +346,8 @@ public sealed class SalesController : ApiControllerBase
 /// <param name="BillingAddress">A walk-in customer's address.</param>
 /// <param name="AreaId">The area the sale was made in.</param>
 /// <param name="RouteId">The route the sale was made on.</param>
+/// <param name="DriverLedgerId">The employee who drove the goods out.</param>
+/// <param name="AgentLedgerId">The agent who brought the sale in.</param>
 public sealed record UpdateSalesInvoiceRequest(
     [property: JsonRequired] DateOnly Date,
     [property: JsonRequired] Guid CustomerLedgerId,
@@ -369,7 +373,9 @@ public sealed record UpdateSalesInvoiceRequest(
     string? BillingMobile = null,
     string? BillingAddress = null,
     Guid? AreaId = null,
-    Guid? RouteId = null);
+    Guid? RouteId = null,
+    Guid? DriverLedgerId = null,
+    Guid? AgentLedgerId = null);
 
 /// <summary>Why an invoice is being cancelled.</summary>
 /// <param name="Reason">
