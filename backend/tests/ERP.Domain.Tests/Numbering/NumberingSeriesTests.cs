@@ -160,13 +160,28 @@ public sealed class NumberingSeriesTests
     // ------------------------------------------ scope
 
     [Fact]
+    public void The_default_series_is_the_firms_for_the_year_and_shared_by_every_branch()
+    {
+        Domain.Tenancy.FinancialYearId year = Domain.Tenancy.FinancialYearId.NewId();
+
+        // A series nobody set up. Shared, because a document number is unique across the
+        // firm: one series per branch, each starting at 1 in the same format, handed the
+        // second branch numbers the first had already used.
+        NumberingSeries series = NumberingSeries.CreateDefault(Tenant, Firm, "Sales.Invoice", year).Value;
+
+        series.BranchId.ShouldBeNull();
+        series.FinancialYearId.ShouldBe(year);
+        series.DocumentType.ShouldBe("sales.invoice");
+    }
+
+    [Fact]
     public void A_series_may_be_scoped_to_a_branch_a_year_both_or_neither()
     {
         BranchId branch = BranchId.NewId();
         Domain.Tenancy.FinancialYearId year = Domain.Tenancy.FinancialYearId.NewId();
 
-        // Branch-wise: two branches each count independently, so both can hold
-        // invoice 0001 without colliding.
+        // Branch-wise: a branch given a series of its own counts on its own. It needs a
+        // prefix of its own too, as a document number is unique across the firm.
         NumberingSeries perBranch = Create(branchId: branch).Value;
         perBranch.BranchId.ShouldBe(branch);
         perBranch.FinancialYearId.ShouldBeNull();
