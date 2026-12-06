@@ -147,10 +147,12 @@ export function MfaSignInStep({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="card animate-rise relative w-full max-w-sm rounded-2xl border border-line p-6 shadow-float sm:p-8"
+      className="animate-rise relative w-full"
     >
-      <h1 className="text-lg font-bold tracking-tight text-ink">{t('mfa.title')}</h1>
-      <p className="mt-1 text-sm text-ink-muted">{t('mfa.subtitle')}</p>
+      <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-ink">
+        {t('mfa.title')}
+      </h1>
+      <p className="mt-1.5 text-sm text-ink-muted">{t('mfa.subtitle')}</p>
 
       {challenge.factors.length > 1 && (
         <div
