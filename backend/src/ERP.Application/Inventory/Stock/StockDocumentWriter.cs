@@ -228,8 +228,8 @@ internal sealed class StockDocumentWriter
 
         if (series is null)
         {
-            Result<NumberingSeries> created = NumberingSeries.Create(
-                tenantId, firmId, documentType, branchId, year.Id);
+            Result<NumberingSeries> created = NumberingSeries.CreateDefault(
+                tenantId, firmId, documentType, year.Id);
 
             if (created.IsFailure)
             {

@@ -194,6 +194,29 @@ public sealed class NumberingSeries : AggregateRoot<NumberingSeriesId>, IFirmSco
             documentType.Trim().ToLowerInvariant(), startingNumber, numberLength));
     }
 
+    /// <summary>
+    /// Creates the series a document type takes its numbers from when nobody has set one
+    /// up: the firm's own for the year, shared by every branch.
+    /// </summary>
+    /// <param name="tenantId">The owning tenant.</param>
+    /// <param name="firmId">The owning firm.</param>
+    /// <param name="documentType">The document type to number.</param>
+    /// <param name="financialYearId">The year the series numbers.</param>
+    /// <returns>The series, or a validation failure.</returns>
+    /// <remarks>
+    /// Shared, because a document number is unique across the firm. A series for each
+    /// branch, every one starting at 1 in the same format, gave the second branch to post
+    /// a number the first had already used, and the save failed on the unique index. A
+    /// branch that is to number its documents apart is given a series of its own, with a
+    /// prefix of its own, and that series is found ahead of this one.
+    /// </remarks>
+    public static Result<NumberingSeries> CreateDefault(
+        TenantId tenantId,
+        FirmId firmId,
+        string documentType,
+        FinancialYearId financialYearId) =>
+        Create(tenantId, firmId, documentType, branchId: null, financialYearId: financialYearId);
+
     /// <summary>Sets how the number is assembled.</summary>
     /// <param name="prefix">Text before the number.</param>
     /// <param name="suffix">Text after the number.</param>

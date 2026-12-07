@@ -309,8 +309,8 @@ public sealed class CreateSalesOrderCommandHandler
 
         if (series is null)
         {
-            Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, documentType, branchId, year.Id);
+            Result<NumberingSeries> created = NumberingSeries.CreateDefault(
+                _tenantContext.TenantId, firmId, documentType, year.Id);
 
             if (created.IsFailure)
             {
