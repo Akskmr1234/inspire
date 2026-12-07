@@ -227,6 +227,9 @@ public static class DependencyInjection
         services.AddSingleton<FirmRoutingInterceptor>();
         services.AddScoped<IFirmDatabaseAdministration, FirmDatabaseAdministration>();
         services.AddSingleton<FirmStoreProvisioner>();
+        services.AddSingleton<FirmDataMover>();
+        services.AddSingleton<FirmMoveBoard>();
+        services.AddScoped<IFirmMoves, FirmMoves>();
 
         // The books: the firm's own database where it has one, else the configuration database.
         services.AddDbContext<ErpDbContext>((serviceProvider, options) =>
