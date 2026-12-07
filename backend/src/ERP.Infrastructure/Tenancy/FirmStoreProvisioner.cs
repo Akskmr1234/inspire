@@ -164,10 +164,23 @@ public sealed partial class FirmStoreProvisioner
     /// <returns>A task that completes when all are up to date.</returns>
     public async Task MigrateAllAsync(CancellationToken cancellationToken = default)
     {
-        foreach ((FirmDatabaseEntry entry, string connectionString) in await _registry.ListAllAsync(cancellationToken))
+        foreach ((FirmDatabaseEntry entry, Func<string> connectionString) in await _registry.ListAllAsync(cancellationToken))
         {
-            await PrepareAsync(connectionString, entry.TenantId, entry.FirmId, cancellationToken);
-            LogMigrated(_logger, entry.Location.Database, entry.Location.Schema ?? "public");
+            // One firm whose store cannot be reached - its server down, its password stored
+            // under a key since changed - is logged and left; the others still start, and
+            // only that firm's screens fail until it is put right.
+            try
+            {
+                await PrepareAsync(connectionString(), entry.TenantId, entry.FirmId, cancellationToken);
+                LogMigrated(_logger, entry.Location.Database, entry.Location.Schema ?? "public");
+            }
+            catch (Exception exception) when (exception is NpgsqlException
+                or System.Security.Cryptography.CryptographicException
+                or InvalidOperationException
+                or TimeoutException)
+            {
+                LogNotMigrated(_logger, exception, entry.Location.Database, entry.Location.Schema ?? "public");
+            }
         }
     }
 
@@ -198,6 +211,9 @@ public sealed partial class FirmStoreProvisioner
 
     [LoggerMessage(EventId = 4202, Level = LogLevel.Information, Message = "Brought the books in database '{Database}', schema '{Schema}' up to date.")]
     private static partial void LogMigrated(ILogger logger, string database, string schema);
+
+    [LoggerMessage(EventId = 4203, Level = LogLevel.Error, Message = "Could not bring the books in database '{Database}', schema '{Schema}' up to date; that firm's screens will fail until it is put right.")]
+    private static partial void LogNotMigrated(ILogger logger, Exception exception, string database, string schema);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Security",
