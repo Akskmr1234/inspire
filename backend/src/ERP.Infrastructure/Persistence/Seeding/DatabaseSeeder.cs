@@ -1203,6 +1203,12 @@ public sealed partial class DatabaseSeeder
             // anything else. The hash is unchanged; only the flag differs.
             administrator.ResetPassword(passwordHash, _clock.UtcNow);
         }
+        else
+        {
+            // New accounts start with a temporary password. Honour the explicit
+            // opt-out used by disposable development and integration instances.
+            administrator.SetPassword(passwordHash, _clock.UtcNow);
+        }
 
         _context.Users.Add(administrator);
         await _context.SaveChangesAsync(cancellationToken);

@@ -207,9 +207,9 @@ export function Modal({
             className={clsx(
               'animate-rise flex w-full flex-col overflow-hidden border border-line/80 bg-surface shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10 outline-none transition-all duration-200',
               isFullscreen
-                ? 'modal-fullscreen fixed inset-0 h-screen max-h-screen w-screen max-w-none rounded-none border-0 ring-0 m-0 z-50'
+                ? 'modal-fullscreen fixed inset-0 h-dvh max-h-dvh w-full max-w-none rounded-none border-0 ring-0 m-0 z-50'
                 : clsx(
-                    'max-h-[92vh] sm:max-h-[90vh] rounded-2xl my-auto',
+                    'max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] rounded-2xl my-auto',
                     size === 'full'
                       ? 'max-w-7xl'
                       : size === 'wide'
@@ -238,8 +238,12 @@ export function Modal({
                   type="button"
                   onClick={() => setIsFullscreen((prev) => !prev)}
                   className="btn-icon size-9 rounded-full hover:bg-surface-3 text-ink-muted hover:text-ink transition-colors"
-                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  aria-label={
+                    isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')
+                  }
+                  title={
+                    isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')
+                  }
                 >
                   {isFullscreen ? (
                     <svg

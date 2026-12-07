@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import i18next from 'i18next';
@@ -46,6 +46,15 @@ export function LoginPage(): React.JSX.Element {
   // Set when the password was right and a second factor is still to pass.
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   const passwordBox = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
+
+  // Wait until the pending fieldset is enabled before returning focus on failure.
+  useEffect(() => {
+    if (error && !busy) {
+      passwordBox.current?.focus();
+      passwordBox.current?.select();
+    }
+  }, [error, busy]);
 
   // Shown only where it is true: the browser knows whether this page came over
   // HTTPS, and nothing on the page can say more than that.
@@ -53,11 +62,13 @@ export function LoginPage(): React.JSX.Element {
 
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setError(null);
     setBusy(true);
 
     try {
-      const pending = await signIn(userName, password, tenantCode);
+      const pending = await signIn(userName.trim(), password, tenantCode.trim());
       if (pending) {
         setPassword('');
         setChallenge(pending);
@@ -67,10 +78,8 @@ export function LoginPage(): React.JSX.Element {
       // wrong password, a disabled account, and a locked one - so it is shown
       // verbatim rather than being interpreted into something more specific.
       setError(cause instanceof ApiError ? cause.detail : t('signIn.unreachable'));
-      // Straight back to the box most likely to be wrong, ready to retype.
-      passwordBox.current?.focus();
-      passwordBox.current?.select();
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -79,31 +88,35 @@ export function LoginPage(): React.JSX.Element {
     setCapsLock(event.getModifierState('CapsLock'));
 
   return (
-    <div className="grid min-h-dvh bg-surface lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1fr)]">
+    <div className="login-layout">
       <BrandPanel />
 
-      <main className="flex min-h-dvh flex-col">
-        <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-6">
+      <main className="login-main">
+        <div className="login-topbar">
           {/* The panel beside the form names the product on wide screens; here it
               is the only place that does. */}
           <BrandMark className="lg:invisible" />
           <LanguageSwitch />
         </div>
 
-        <div className="flex flex-1 items-center justify-center px-5 py-10 sm:px-8">
-          <div className="w-full max-w-[380px]">
+        <div className="login-form-wrap">
+          <div className="login-card">
+            <div className="login-emblem" aria-hidden="true">
+              <IconLock className="size-6" />
+            </div>
             {challenge ? (
               <MfaSignInStep
                 challenge={challenge}
-                tenantCode={tenantCode}
+                tenantCode={tenantCode.trim()}
                 onCancel={(message) => {
                   setChallenge(null);
                   setError(message ?? null);
                 }}
               />
             ) : (
-              <form onSubmit={(event) => void submit(event)} className="animate-rise">
-                <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-ink">
+              <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
+                <p className="login-eyebrow">{t('signIn.workspace')}</p>
+                <h1 className="mt-2 text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl">
                   {t('signIn.title')}
                 </h1>
                 <p className="mt-1.5 text-sm text-ink-muted">
@@ -122,7 +135,8 @@ export function LoginPage(): React.JSX.Element {
                   </p>
                 )}
 
-                <div className="mt-8 space-y-5">
+                <fieldset disabled={busy} className="login-fields mt-8 min-w-0 space-y-5">
+                  <legend className="sr-only">{t('signIn.subtitle')}</legend>
                   {editingCompany ? (
                     <div>
                       <label htmlFor="tenantCode" className="field-label">
@@ -135,10 +149,11 @@ export function LoginPage(): React.JSX.Element {
                         onChange={(e) => setTenantCode(e.target.value)}
                         aria-describedby="tenantCodeHint"
                         autoComplete="organization"
+                        autoCapitalize="none"
                         autoFocus={companyAsked}
                         spellCheck={false}
                       />
-                      <p id="tenantCodeHint" className="mt-1.5 text-xs text-ink-subtle">
+                      <p id="tenantCodeHint" className="mt-1.5 text-xs text-ink-muted">
                         {t('signIn.companyHint')}
                       </p>
                     </div>
@@ -173,7 +188,7 @@ export function LoginPage(): React.JSX.Element {
                       value={userName}
                       onChange={(e) => setUserName(e.target.value)}
                       autoComplete="username"
-                      autoFocus
+                      autoCapitalize="none"
                       spellCheck={false}
                       required
                     />
@@ -201,7 +216,7 @@ export function LoginPage(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute inset-y-0 end-1.5 my-auto grid size-8 place-items-center rounded-md text-ink-subtle transition hover:bg-surface-3 hover:text-ink"
+                        className="absolute inset-y-0 end-0 my-auto grid size-11 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-3 hover:text-ink"
                         aria-label={
                           showPassword
                             ? t('signIn.hidePassword')
@@ -231,12 +246,12 @@ export function LoginPage(): React.JSX.Element {
                       </p>
                     )}
                   </div>
-                </div>
+                </fieldset>
 
                 <button
                   type="submit"
                   disabled={busy}
-                  className="btn-primary group mt-8 min-h-11 w-full text-[15px]"
+                  className="btn-primary login-submit group mt-7 min-h-12 w-full text-[15px]"
                 >
                   {busy ? (
                     <>
@@ -258,7 +273,7 @@ export function LoginPage(): React.JSX.Element {
             )}
 
             {secure && (
-              <p className="mt-8 flex items-center justify-center gap-1.5 text-[11px] text-ink-subtle">
+              <p className="mt-8 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
                 <IconLock className="size-3.5" />
                 {t('signIn.secure')}
               </p>
@@ -294,20 +309,10 @@ function BrandPanel(): React.JSX.Element {
   const year = new Date().getFullYear();
 
   return (
-    <aside className="relative hidden overflow-hidden bg-brand-950 text-white lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
+    <aside className="login-brand">
       {/* The rules of a ledger page and its margin line. Decoration only. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(to bottom, transparent 0 39px, rgb(255 255 255 / 0.06) 39px 40px)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 start-8 w-px bg-red-400/35 xl:start-10"
-      />
+      <div aria-hidden="true" className="login-brand-grid" />
+      <div aria-hidden="true" className="login-orb" />
 
       <div className="relative flex items-center gap-3.5">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-base font-bold text-brand-800">
@@ -329,16 +334,41 @@ function BrandPanel(): React.JSX.Element {
         </div>
       </div>
 
-      <div className="relative max-w-md">
-        <p className="text-4xl leading-[1.1] font-semibold tracking-tight text-balance xl:text-5xl">
+      <div className="login-story relative max-w-lg">
+        <p className="mb-5 text-xs font-semibold uppercase tracking-[0.2em] text-blue-200">
+          {t('signIn.connected')}
+        </p>
+        <p className="text-4xl leading-[1.12] font-semibold tracking-tight text-balance xl:text-5xl">
           {t('signIn.tagline')}
         </p>
-        <p className="mt-6 max-w-sm text-sm leading-relaxed text-white/60">
+        <p className="mt-6 max-w-sm text-sm leading-relaxed text-blue-100/80">
           {t('signIn.modules')}
         </p>
+        <div className="login-workflow" aria-hidden="true">
+          <div className="login-workflow-top">
+            <span>{t('app.name')}</span>
+            <span className="login-status-dot" />
+          </div>
+          <div className="login-workflow-chart">
+            <svg viewBox="0 0 360 90" fill="none" preserveAspectRatio="none">
+              <path d="M0 75H360M0 40H360M0 5H360" stroke="currentColor" opacity=".12" />
+              <path
+                className="login-chart-line"
+                d="M0 72C30 72 35 49 65 52S100 75 130 42S175 53 200 28S230 39 260 18S310 35 360 3"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              />
+            </svg>
+          </div>
+          <div className="login-workflow-labels">
+            <span>{t('nav.sales')}</span>
+            <span>{t('nav.products')}</span>
+            <span>{t('nav.accounting')}</span>
+          </div>
+        </div>
       </div>
 
-      <p className="relative text-xs text-white/45">
+      <p className="relative text-xs text-blue-100/70">
         © {year} {t('app.name')}
       </p>
     </aside>
@@ -381,7 +411,7 @@ function LanguageSwitch(): React.JSX.Element {
             aria-pressed={on}
             onClick={() => choose(option.code)}
             className={clsx(
-              'rounded-md px-2.5 py-1 text-xs font-semibold transition',
+              'min-h-10 rounded-md px-3 py-1 text-xs font-semibold transition',
               option.code === 'ar' && 'font-arabic',
               on ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink',
             )}

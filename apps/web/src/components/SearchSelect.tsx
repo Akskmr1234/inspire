@@ -267,7 +267,7 @@ export function SearchSelect({
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onKeyDown={(event) => event.stopPropagation()}
-          className="animate-drop z-[70] max-h-72 w-[var(--radix-popover-trigger-width)] min-w-64 overflow-y-auto overscroll-contain rounded-2xl border border-line/80 bg-surface/98 backdrop-blur-xl p-1.5 shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10"
+          className="animate-drop z-[70] max-h-[min(18rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line/80 bg-surface/98 backdrop-blur-xl p-1.5 shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10"
         >
           {rows.length === 0 && (
             <p className="px-3 py-4 text-center text-xs text-ink-muted">

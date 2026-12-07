@@ -10,9 +10,13 @@
     "typecheck": "tsc --noEmit",
     "clean": "rimraf dist node_modules/.vite",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@radix-ui/react-dialog": "^1.1.23",
     "@radix-ui/react-popover": "^1.1.23",
     "@tanstack/react-query": "^5.101.4",
@@ -21,11 +25,13 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "^17.0.11",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.7",
     "zustand": "^5.0.14"
   },
-  "//react-router-dom": "Keep this on the newest 7.x. React Router has a long advisory history and the ONLY safe direction is forward: 7.11.0 carries fourteen advisories (XSS via open redirects, RCE via vendored turbo-stream, DoS via route matching, CSRF in action processing), and 7.18.0 is the first release that clears all of them. One advisory still applies to 7.18.2 - GHSA-qwww-vcr4-c8h2, a CSRF bypass in RSC mode - and no published version fixes it, since its range runs to 8.2.0 and no 8.x is on npm. It is unreachable here: this is a client-rendered SPA with no server components and no server actions, so the RSC request path never executes. Do not 'fix' the audit warning by downgrading; that trades one unreachable issue for fourteen live ones.",
+  "//react-router-dom": "Keep React Router on a patched 7.x release. This client-rendered SPA does not use server components or server actions. Re-run npm audit and the navigation/browser suites when updating.",
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.4",

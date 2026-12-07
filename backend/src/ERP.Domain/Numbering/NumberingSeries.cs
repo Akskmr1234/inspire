@@ -89,8 +89,8 @@ public sealed class NumberingSeries : AggregateRoot<NumberingSeriesId>, IFirmSco
     /// </summary>
     /// <remarks>
     /// The specification's branch-wise toggle. Null means one shared sequence;
-    /// a value means each branch counts independently, so two branches can both
-    /// hold invoice 0001 without colliding.
+    /// a value means the branch counts independently. Branch-specific formats must
+    /// distinguish their numbers where the document requires firm-wide uniqueness.
     /// </remarks>
     public BranchId? BranchId { get; private set; }
 

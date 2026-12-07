@@ -680,7 +680,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         if (series is null)
         {
             Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, documentType, branchId, year.Id);
+                _tenantContext.TenantId, firmId, documentType, branchId: null, financialYearId: year.Id);
 
             if (created.IsFailure)
             {

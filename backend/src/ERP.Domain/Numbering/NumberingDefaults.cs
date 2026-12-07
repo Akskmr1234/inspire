@@ -18,6 +18,12 @@ namespace ERP.Domain.Numbering;
 /// A firm that has already issued numbers keeps its series exactly as they are: these
 /// defaults only shape a series that does not exist yet.
 /// </para>
+/// <para>
+/// Automatically created series are shared by the firm's branches. The default format
+/// has no branch segment, and invoice and stock document numbers are unique within the
+/// firm. Independent branch counters with that same format would both issue 0001.
+/// Explicitly configured branch overrides still take precedence when resolving a series.
+/// </para>
 /// </remarks>
 public static class NumberingDefaults
 {

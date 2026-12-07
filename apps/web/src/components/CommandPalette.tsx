@@ -277,10 +277,10 @@ export function CommandPalette({
               would put the caret nowhere for a frame.
             */
             onOpenAutoFocus={(event) => event.preventDefault()}
-            className="animate-drop mt-[8vh] w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-float outline-none"
+            className="animate-drop mt-[min(8dvh,3rem)] flex max-h-[calc(100dvh-4rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-float outline-none"
           >
             <Dialog.Title className="sr-only">{t('palette.title')}</Dialog.Title>
-            <div className="flex items-center gap-2 border-b border-line px-4">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-4">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -331,7 +331,7 @@ export function CommandPalette({
               ref={list}
               id="palette-list"
               role="listbox"
-              className="max-h-80 overflow-y-auto p-2"
+              className="min-h-0 max-h-80 overflow-y-auto overscroll-contain p-2"
             >
               {shown.length === 0 && (
                 <p className="px-3 py-6 text-center text-sm text-ink-muted">

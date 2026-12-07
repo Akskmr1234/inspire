@@ -292,7 +292,7 @@ public sealed class CreatePurchaseOrderCommandHandler
         if (series is null)
         {
             Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, DocumentTypes.PurchaseOrder, branchId, year.Id);
+                _tenantContext.TenantId, firmId, DocumentTypes.PurchaseOrder, branchId: null, financialYearId: year.Id);
 
             if (created.IsFailure)
             {

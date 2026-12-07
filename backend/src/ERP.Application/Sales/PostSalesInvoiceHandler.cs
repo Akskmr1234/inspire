@@ -893,7 +893,7 @@ public sealed class PostSalesInvoiceCommandHandler
         if (series is null)
         {
             Result<NumberingSeries> created = NumberingSeries.Create(
-                invoice.TenantId, invoice.FirmId, documentType, branchId, year.Id);
+                invoice.TenantId, invoice.FirmId, documentType, branchId: null, financialYearId: year.Id);
 
             if (created.IsFailure)
             {

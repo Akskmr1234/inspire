@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -27,7 +28,34 @@ public sealed class AuthenticationEndpointTests
 
         result.AccessToken.ShouldNotBeNullOrWhiteSpace();
         result.RefreshToken.ShouldNotBeNullOrWhiteSpace();
+        result.MustChangePassword.ShouldBeFalse();
         result.ExpiresAtUtc.ShouldBeGreaterThan(DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task Two_simultaneous_sign_ins_both_receive_independent_valid_sessions()
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            using HttpClient first = _factory.CreateAnonymousClient();
+            using HttpClient second = _factory.CreateAnonymousClient();
+            ApiFactory.SignInResult[] sessions = await Task.WhenAll(
+                ApiFactory.SignInAsync(first), ApiFactory.SignInAsync(second));
+
+            sessions[0].RefreshToken.ShouldNotBe(sessions[1].RefreshToken);
+            foreach (ApiFactory.SignInResult session in sessions)
+            {
+                using HttpClient client = _factory.CreateAnonymousClient();
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", session.AccessToken);
+                (await client.GetAsync("/api/v1/auth/me")).StatusCode.ShouldBe(HttpStatusCode.OK);
+                (await client.PostAsJsonAsync("/api/v1/auth/refresh", new
+                {
+                    refreshToken = session.RefreshToken,
+                    tenantCode = ApiFactory.TenantCode,
+                })).StatusCode.ShouldBe(HttpStatusCode.OK);
+            }
+        }
     }
 
     [Fact]

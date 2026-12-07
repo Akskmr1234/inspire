@@ -7,7 +7,7 @@ export function Panel({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+    <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </section>

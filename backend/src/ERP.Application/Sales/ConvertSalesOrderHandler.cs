@@ -565,7 +565,7 @@ public sealed class ConvertSalesOrderCommandHandler
         if (series is null)
         {
             Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, DocumentTypes.SalesInvoice, branchId, year.Id);
+                _tenantContext.TenantId, firmId, DocumentTypes.SalesInvoice, branchId: null, financialYearId: year.Id);
 
             if (created.IsFailure)
             {

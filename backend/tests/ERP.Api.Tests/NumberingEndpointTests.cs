@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ERP.Application.Platform.Branches;
 using ERP.Application.Platform.Numbering;
 using ERP.Application.Purchase;
 
@@ -22,6 +23,50 @@ public sealed class NumberingEndpointTests
     private readonly ApiFactory _factory;
 
     public NumberingEndpointTests(ApiFactory factory) => _factory = factory;
+
+    [Fact]
+    public async Task Default_numbers_are_unique_when_two_branches_create_and_post_purchases()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        List<Guid> branches = [];
+
+        for (int index = 0; index < 2; index++)
+        {
+            string code = $"NB{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+            HttpResponseMessage added = await admin.PostAsJsonAsync(
+                "/api/v1/platform/branches",
+                new SaveBranchRequest(code, $"Numbering {code}", null, null, null, null));
+            added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+            branches.Add((await added.Content.ReadFromJsonAsync<BranchSummary>())!.BranchId);
+        }
+
+        List<string> numbers = [];
+        foreach (Guid branch in branches)
+        {
+            // Refresh the grants after creating the branches and select each explicitly.
+            HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+            client.DefaultRequestHeaders.Add("X-Erp-Branch", branch.ToString());
+            TestMasters masters = await TestMasters.ArrangeAsync(client);
+            HttpResponseMessage created = await client.PostAsJsonAsync("/api/v1/purchase/invoices", new
+            {
+                Date = Today,
+                SupplierLedgerId = masters.SupplierId,
+                masters.WarehouseId,
+                Kind = 1,
+                SupplierInvoiceNumber = $"N-{Guid.NewGuid():N}"[..12],
+                Lines = new[] { new { masters.ProductId, Quantity = 1m, Rate = 10m, TaxPercentage = 0m } },
+            });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            PurchaseInvoiceResponse invoice = (await created.Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!;
+            numbers.Add(invoice.Number);
+
+            HttpResponseMessage posted = await client.PostAsJsonAsync(
+                $"/api/v1/purchase/invoices/{invoice.PurchaseInvoiceId}/post", new { });
+            posted.StatusCode.ShouldBe(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+        }
+
+        numbers.Distinct(StringComparer.Ordinal).Count().ShouldBe(2);
+    }
 
     [Fact]
     public async Task Every_document_a_user_enters_is_listed_with_its_next_number()

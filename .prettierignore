@@ -3,3 +3,7 @@ node_modules
 package-lock.json
 backend
 docs/SPEC.md
+artifacts
+playwright-report
+test-results
+blob-report

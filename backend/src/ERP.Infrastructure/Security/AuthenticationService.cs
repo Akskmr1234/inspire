@@ -136,6 +136,31 @@ public sealed partial class AuthenticationService : IAuthenticationService
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                return await SignInAttemptAsync(request, cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Two devices can update the same user's last-login stamp at once.
+                // SaveChanges rolls back its token insert with the conflicting update.
+                // Discard that attempt and recheck credentials, lockout and grants
+                // against fresh rows; never overwrite a concurrent password reset.
+                _context.ChangeTracker.Clear();
+            }
+        }
+
+        // Keep exhausted failures indistinguishable from other credential failures.
+        // A distinct response for contended failed-login counters would reveal users.
+        return Result.Failure<AuthenticationResponse>(AuthenticationErrors.InvalidCredentials);
+    }
+
+    private async Task<Result<AuthenticationResponse>> SignInAttemptAsync(
+        SignInRequest request,
+        CancellationToken cancellationToken)
+    {
         DateTimeOffset now = _clock.UtcNow;
         string identifier = request.UserName?.Trim().ToLowerInvariant() ?? string.Empty;
 

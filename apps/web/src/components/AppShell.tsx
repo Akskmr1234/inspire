@@ -306,7 +306,7 @@ export function AppShell(): React.JSX.Element {
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas">
+    <div className="app-shell flex min-h-dvh bg-canvas">
       {/*
         Off-screen until focused, then the first thing Tab reaches. Without it a
         keyboard user walks the entire navigation tree — thirty-odd links — before
@@ -335,7 +335,7 @@ export function AppShell(): React.JSX.Element {
       */}
       <aside
         className={clsx(
-          'no-print sticky top-0 hidden h-screen shrink-0 flex-col border-e border-line lg:flex',
+          'no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line lg:flex',
           'glass transition-[width] duration-300 ease-out',
           collapsed ? 'w-[4.5rem]' : 'w-64',
         )}
@@ -380,7 +380,7 @@ export function AppShell(): React.JSX.Element {
           Sticky, so the theme switch and the sign-out stay reachable at the bottom
           of a four-thousand-row stock ledger.
         */}
-        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line px-3 glass sm:gap-3 sm:px-4">
+        <header className="app-topbar no-print sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-3 py-1 glass sm:gap-3 sm:px-4">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -399,7 +399,7 @@ export function AppShell(): React.JSX.Element {
             the second is the one saying where the user is.
           */}
           {!occupied && (
-            <span className="truncate text-sm font-semibold text-ink lg:hidden">
+            <span className="hidden truncate text-sm font-semibold text-ink sm:inline lg:hidden">
               {t('app.name')}
             </span>
           )}
@@ -415,10 +415,10 @@ export function AppShell(): React.JSX.Element {
           */}
           <div
             ref={setElement}
-            className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
+            className="app-heading-slot flex min-w-0 flex-1 items-center gap-2"
           />
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="app-topbar-controls flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
             {/*
               The palette's own doorway. A shortcut nobody is told about is a
               shortcut nobody uses, and a button is also the only way to reach it
@@ -429,7 +429,7 @@ export function AppShell(): React.JSX.Element {
               onClick={() => setPaletteOpen(true)}
               aria-label={t('palette.open')}
               title={t('palette.open')}
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 xl:w-56 xl:justify-between"
+              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 xl:w-56 xl:justify-between"
             >
               <span className="flex items-center gap-2">
                 <svg
@@ -461,8 +461,10 @@ export function AppShell(): React.JSX.Element {
               the whole page sideways, and on a 768px tablet they cut every title to
               a few letters and sat on top of the screen's own button.
             */}
-            <FirmSwitcher />
-            <BranchSwitcher />
+            <div className="app-context-switchers contents">
+              <FirmSwitcher />
+              <BranchSwitcher />
+            </div>
 
             <UserProfileDropdown
               displayName={displayName}
@@ -527,6 +529,7 @@ export function AppShell(): React.JSX.Element {
         */}
         <main
           id="main"
+          data-route={location.pathname}
           tabIndex={-1}
           className="min-w-0 flex-1 p-3 outline-none sm:p-4 lg:p-6"
         >
@@ -633,7 +636,7 @@ function UserProfileDropdown({
     'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-ink transition hover:bg-surface-2 hover:text-brand-600 sm:text-xs';
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="app-profile relative">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
