@@ -78,6 +78,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         GC.SuppressFinalize(this);
     }
 
+    private static readonly string FirmDatabaseKey =
+        Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     /// <summary>Gets the configuration database's connection string, as the test server's superuser.</summary>
     public string DatabaseConnectionString => _container.GetConnectionString();
 
@@ -163,9 +166,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Jwt:SigningKey"] = "integration-test-signing-key-not-used-anywhere-else",
                 ["Jwt:Issuer"] = "inspire-erp",
 
-                // Encrypts firm database passwords. Random, and only ever used by this run.
-                ["FirmDatabases:Key"] = Convert.ToBase64String(
-                    System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+                // Encrypts firm database passwords. Random, and only ever used by this run -
+                // but one key for the run: a host derived from this one, with services
+                // swapped for a test, must read the passwords this one stored.
+                ["FirmDatabases:Key"] = FirmDatabaseKey,
                 ["Jwt:Audience"] = "inspire-erp-api",
 
                 ["Erp:Seed:Enabled"] = "true",

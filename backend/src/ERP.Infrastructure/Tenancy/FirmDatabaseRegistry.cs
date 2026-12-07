@@ -202,7 +202,7 @@ public sealed class FirmDatabaseRegistry
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The entries, each with its connection string.</returns>
     /// <remarks>For bringing every firm's books up to date when the application starts.</remarks>
-    public async Task<IReadOnlyList<(FirmDatabaseEntry Entry, string ConnectionString)>> ListAllAsync(
+    public async Task<IReadOnlyList<(FirmDatabaseEntry Entry, Func<string> ConnectionString)>> ListAllAsync(
         CancellationToken cancellationToken = default)
     {
         List<TenantId> tenants = [];
@@ -220,7 +220,9 @@ public sealed class FirmDatabaseRegistry
             }
         }
 
-        List<(FirmDatabaseEntry, string)> entries = [];
+        // The connection string is built on demand, so a password that cannot be read is
+        // that one firm's failure, met when its turn comes, rather than the whole list's.
+        List<(FirmDatabaseEntry, Func<string>)> entries = [];
 
         foreach (TenantId tenant in tenants)
         {
@@ -241,9 +243,11 @@ public sealed class FirmDatabaseRegistry
                     reader.GetString(4),
                     reader.IsDBNull(5) ? null : reader.GetString(5));
 
+                string protectedPassword = reader.GetString(6);
+
                 entries.Add((
                     new FirmDatabaseEntry(tenant, new FirmId(reader.GetGuid(0)), location),
-                    Build(location, _secrets.Unprotect(reader.GetString(6)))));
+                    () => Build(location, _secrets.Unprotect(protectedPassword))));
             }
         }
 
