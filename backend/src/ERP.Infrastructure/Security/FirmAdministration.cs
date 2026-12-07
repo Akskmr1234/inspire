@@ -21,7 +21,7 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class FirmAdministration : IFirmAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly DatabaseSeeder _seeder;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
@@ -32,7 +32,7 @@ public sealed class FirmAdministration : IFirmAdministration
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
     public FirmAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         DatabaseSeeder seeder,
         ITenantContext tenantContext,
         ICurrentUser currentUser)
@@ -148,7 +148,13 @@ public sealed class FirmAdministration : IFirmAdministration
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        await _seeder.SetUpFirmAsync(firm, cancellationToken);
+
+        // Seeded in the new firm's scope, not the one it was added from: the books follow
+        // the firm in scope, and the firm in session may keep its books elsewhere.
+        using (_tenantContext.BeginScope(tenantId, firm.Id, head.Id))
+        {
+            await _seeder.SetUpFirmAsync(firm, cancellationToken);
+        }
 
         return Result.Success((await DescribeAsync([firm], null, cancellationToken))[0]);
     }

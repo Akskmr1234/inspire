@@ -39,7 +39,7 @@ public sealed partial class AuthenticationService : IAuthenticationService
     private const string DecoyHash =
         "pbkdf2-sha256$600000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITokenService _tokenService;
     private readonly IPermissionChecker _permissionChecker;
@@ -60,7 +60,7 @@ public sealed partial class AuthenticationService : IAuthenticationService
     /// <param name="mfa">The second-factor server, where one is configured.</param>
     /// <param name="tickets">Seals the ticket between the two sign-in steps.</param>
     public AuthenticationService(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         IPasswordHasher passwordHasher,
         ITokenService tokenService,
         IPermissionChecker permissionChecker,

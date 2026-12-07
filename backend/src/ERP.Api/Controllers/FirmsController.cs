@@ -16,10 +16,67 @@ namespace ERP.Api.Controllers;
 public sealed class FirmsController : ApiControllerBase
 {
     private readonly IFirmAdministration _firms;
+    private readonly IFirmDatabaseAdministration _databases;
 
     /// <summary>Initialises a new instance of the <see cref="FirmsController"/> class.</summary>
     /// <param name="firms">The firm administration.</param>
-    public FirmsController(IFirmAdministration firms) => _firms = firms;
+    /// <param name="databases">The register of firm databases.</param>
+    public FirmsController(IFirmAdministration firms, IFirmDatabaseAdministration databases)
+    {
+        _firms = firms;
+        _databases = databases;
+    }
+
+    /// <summary>Says which database a firm keeps its books in. The password is never returned.</summary>
+    /// <param name="id">The firm.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Where its books are.</returns>
+    [HttpGet("{id:guid}/database")]
+    [RequiresPermission("platform", "firm", "edit")]
+    [ProducesResponseType(typeof(FirmDatabaseView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetDatabaseAsync(Guid id, CancellationToken cancellationToken)
+    {
+        Result<FirmDatabaseView> result = await _databases.GetAsync(id, cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>Gives a firm a database of its own. It must be reachable and already hold the firm.</summary>
+    /// <param name="id">The firm.</param>
+    /// <param name="request">Where the database is.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Where its books now are.</returns>
+    [HttpPut("{id:guid}/database")]
+    [RequiresPermission("platform", "firm", "edit")]
+    [ProducesResponseType(typeof(FirmDatabaseView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SaveDatabaseAsync(
+        Guid id,
+        [FromBody] SaveFirmDatabaseRequest request,
+        CancellationToken cancellationToken)
+    {
+        Result<FirmDatabaseView> result = await _databases.SaveAsync(id, request, cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>Takes a firm's own database out of use; its books are read from the configuration database again.</summary>
+    /// <param name="id">The firm.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Where its books now are.</returns>
+    [HttpDelete("{id:guid}/database")]
+    [RequiresPermission("platform", "firm", "edit")]
+    [ProducesResponseType(typeof(FirmDatabaseView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RemoveDatabaseAsync(Guid id, CancellationToken cancellationToken)
+    {
+        Result<FirmDatabaseView> result = await _databases.RemoveAsync(id, cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
 
     /// <summary>Lists every firm with its branches, for the screens that manage them.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>

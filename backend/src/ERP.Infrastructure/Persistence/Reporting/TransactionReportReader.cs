@@ -21,10 +21,16 @@ namespace ERP.Infrastructure.Persistence.Reporting;
 public sealed class TransactionReportReader : ITransactionReportReader
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="TransactionReportReader"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public TransactionReportReader(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books.</param>
+    /// <param name="configuration">The configuration database, where users are.</param>
+    public TransactionReportReader(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public async Task<TransactionReport> ReadAsync(
@@ -589,7 +595,7 @@ public sealed class TransactionReportReader : ITransactionReportReader
 
         if (users.Count > 0)
         {
-            var userRows = await _context.Users.AsNoTracking()
+            var userRows = await _configuration.Users.AsNoTracking()
                 .Where(row => users.Contains(row.Id))
                 .Select(row => new { row.Id, row.DisplayName })
                 .ToListAsync(cancellationToken);

@@ -17,7 +17,7 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class BranchAdministration : IBranchAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
 
@@ -26,7 +26,7 @@ public sealed class BranchAdministration : IBranchAdministration
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
     public BranchAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         ITenantContext tenantContext,
         ICurrentUser currentUser)
     {

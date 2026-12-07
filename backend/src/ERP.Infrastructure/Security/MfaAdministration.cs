@@ -19,7 +19,7 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class MfaAdministration : IMfaAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly IMfaProvider _mfa;
     private readonly PrivacyIdeaOptions _options;
     private readonly ITenantContext _tenantContext;
@@ -32,7 +32,7 @@ public sealed class MfaAdministration : IMfaAdministration
     /// <param name="tenantContext">The ambient tenant.</param>
     /// <param name="clock">The clock.</param>
     public MfaAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         IMfaProvider mfa,
         IOptions<PrivacyIdeaOptions> options,
         ITenantContext tenantContext,

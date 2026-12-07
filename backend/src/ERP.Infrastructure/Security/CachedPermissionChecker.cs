@@ -51,7 +51,7 @@ public sealed partial class CachedPermissionChecker : IPermissionChecker
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<TenantId, int>
         TenantGenerations = new();
 
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly IMemoryCache _cache;
     private readonly ITenantContext _tenantContext;
     private readonly ILogger<CachedPermissionChecker> _logger;
@@ -64,7 +64,7 @@ public sealed partial class CachedPermissionChecker : IPermissionChecker
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="logger">The logger.</param>
     public CachedPermissionChecker(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         IMemoryCache cache,
         ITenantContext tenantContext,
         ILogger<CachedPermissionChecker> logger)

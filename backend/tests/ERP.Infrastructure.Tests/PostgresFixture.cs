@@ -157,6 +157,22 @@ public sealed class PostgresFixture : IAsyncLifetime
         return new ErpDbContext(options, tenantContext);
     }
 
+    /// <summary>Creates a context on the configuration database - here the same database as the books.</summary>
+    /// <param name="tenantContext">The tenant scope the context should observe.</param>
+    /// <returns>A new context.</returns>
+    public ConfigurationDbContext CreateConfigurationContext(ITenantContext tenantContext)
+    {
+        ArgumentNullException.ThrowIfNull(tenantContext);
+
+        DbContextOptions<ConfigurationDbContext> options =
+            new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseNpgsql(ConnectionString)
+                .AddInterceptors(new TenantConnectionInterceptor(tenantContext))
+                .Options;
+
+        return new ConfigurationDbContext(options, tenantContext);
+    }
+
     /// <summary>
     /// Creates the least-privileged role the application connects as.
     /// </summary>

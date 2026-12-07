@@ -295,8 +295,10 @@ public sealed class SalesInvoiceReaderTests
             FirmId? firmId = null)
         {
             await using ErpDbContext context = CreateContext();
+            await using ConfigurationDbContext configuration =
+                _fixture.CreateConfigurationContext(PostgresFixture.ScopedTo(_tenantId));
 
-            return await new SalesInvoiceReader(context)
+            return await new SalesInvoiceReader(context, configuration)
                 .ListAsync(firmId ?? _firmId, filter, page, pageSize);
         }
 

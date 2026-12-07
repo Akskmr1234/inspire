@@ -78,6 +78,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>Gets the configuration database's connection string, as the test server's superuser.</summary>
+    public string DatabaseConnectionString => _container.GetConnectionString();
+
     /// <summary>Creates a client with no credentials.</summary>
     /// <returns>An anonymous client.</returns>
     public HttpClient CreateAnonymousClient() => CreateClient();
@@ -159,6 +162,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 // secret store; hard-coding that here would put it in git.
                 ["Jwt:SigningKey"] = "integration-test-signing-key-not-used-anywhere-else",
                 ["Jwt:Issuer"] = "inspire-erp",
+
+                // Encrypts firm database passwords. Random, and only ever used by this run.
+                ["FirmDatabases:Key"] = Convert.ToBase64String(
+                    System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
                 ["Jwt:Audience"] = "inspire-erp-api",
 
                 ["Erp:Seed:Enabled"] = "true",

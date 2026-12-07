@@ -26,7 +26,7 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class UserAdministration : IUserAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IPermissionChecker _permissionChecker;
     private readonly ITenantContext _tenantContext;
@@ -41,7 +41,7 @@ public sealed class UserAdministration : IUserAdministration
     /// <param name="currentUser">The administrator making the change.</param>
     /// <param name="clock">The clock.</param>
     public UserAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         IPasswordHasher passwordHasher,
         IPermissionChecker permissionChecker,
         ITenantContext tenantContext,

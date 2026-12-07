@@ -217,7 +217,30 @@ public static class DependencyInjection
         services.AddScoped<AuditTrailInterceptor>();
         services.AddScoped<IAuditLogReader, AuditLogReader>();
 
+        // The register of firm databases. A firm listed there keeps its books in a database
+        // of its own; users, roles, tenants and firms stay in the configuration database.
+        services.AddSingleton<FirmDatabaseSecrets>();
+        services.AddSingleton(sp => new FirmDatabaseRegistry(
+            connectionString,
+            sp.GetRequiredService<FirmDatabaseSecrets>(),
+            sp.GetRequiredService<IClock>()));
+        services.AddSingleton<FirmRoutingInterceptor>();
+        services.AddScoped<IFirmDatabaseAdministration, FirmDatabaseAdministration>();
+
+        // The books: the firm's own database where it has one, else the configuration database.
         services.AddDbContext<ErpDbContext>((serviceProvider, options) =>
+        {
+            Configure(serviceProvider, options);
+            options.AddInterceptors(serviceProvider.GetRequiredService<FirmRoutingInterceptor>());
+        });
+
+        // Sign-in, users, roles, tenants and firms: always the configuration database.
+        services.AddDbContext<ConfigurationDbContext>((serviceProvider, options) =>
+            Configure(serviceProvider, options));
+
+        return services;
+
+        void Configure(IServiceProvider serviceProvider, DbContextOptionsBuilder options)
         {
             options.UseNpgsql(connectionString, npgsql =>
             {
@@ -241,8 +264,6 @@ public static class DependencyInjection
                 serviceProvider.GetRequiredService<AuditingInterceptor>(),
                 serviceProvider.GetRequiredService<AuditTrailInterceptor>(),
                 serviceProvider.GetRequiredService<TenantConnectionInterceptor>());
-        });
-
-        return services;
+        }
     }
 }

@@ -25,10 +25,16 @@ namespace ERP.Infrastructure.Persistence.Reporting;
 public sealed class SalesInvoiceReader : ISalesInvoiceReader
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="SalesInvoiceReader"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public SalesInvoiceReader(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books.</param>
+    /// <param name="configuration">The configuration database, where users are.</param>
+    public SalesInvoiceReader(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public async Task<PagedResult<SalesInvoiceSummary>> ListAsync(
@@ -85,7 +91,7 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
         // man, on a counter that does not name them separately.
         List<UserId> enteredBy = [.. documents.Select(document => document.CreatedBy).Distinct()];
 
-        Dictionary<UserId, string> users = await _context.Users
+        Dictionary<UserId, string> users = await _configuration.Users
             .Where(user => enteredBy.Contains(user.Id))
             .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
 
