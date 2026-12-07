@@ -27,7 +27,20 @@ export interface SaveFirm {
   readonly baseCurrency: string;
   readonly taxRegistrationNumber: string | null;
   readonly isActive: boolean;
+  /** Read when the firm is made: where it keeps its books. */
+  readonly storage?: FirmStorage;
 }
+
+/** Where a new firm keeps its books. */
+export const FirmStorage = {
+  /** With every other firm's, in the configuration database. */
+  shared: 0,
+  /** In a schema of its own, in the customer's database. */
+  schema: 1,
+  /** In a database of its own. */
+  database: 2,
+} as const;
+export type FirmStorage = (typeof FirmStorage)[keyof typeof FirmStorage];
 
 const FIRMS = '/platform/firms';
 

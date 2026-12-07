@@ -19,7 +19,7 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class MyAccount : IMyAccount
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly IPermissionChecker _permissionChecker;
     private readonly IClock _clock;
 
@@ -27,7 +27,7 @@ public sealed class MyAccount : IMyAccount
     /// <param name="context">The database context.</param>
     /// <param name="permissionChecker">The permission cache, cleared when sessions end.</param>
     /// <param name="clock">The clock.</param>
-    public MyAccount(ErpDbContext context, IPermissionChecker permissionChecker, IClock clock)
+    public MyAccount(ConfigurationDbContext context, IPermissionChecker permissionChecker, IClock clock)
     {
         _context = context;
         _permissionChecker = permissionChecker;

@@ -3,6 +3,7 @@ using ERP.Application.Platform.Branches;
 using ERP.Domain.Identity;
 using ERP.Domain.Tenancy;
 using ERP.Infrastructure.Persistence;
+using ERP.Infrastructure.Tenancy;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -17,22 +18,26 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class BranchAdministration : IBranchAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
+    private readonly FirmStoreProvisioner _provisioner;
 
     /// <summary>Initialises a new instance of the <see cref="BranchAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
+    /// <param name="provisioner">Keeps the copy of a firm's branches in its own books up to date.</param>
     public BranchAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         ITenantContext tenantContext,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        FirmStoreProvisioner provisioner)
     {
         _context = context;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
+        _provisioner = provisioner;
     }
 
     /// <inheritdoc />
@@ -109,6 +114,7 @@ public sealed class BranchAdministration : IBranchAdministration
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        await _provisioner.SyncAsync(firm.TenantId, firm.Id, cancellationToken);
 
         return Result.Success((await DescribeAsync([branch], cancellationToken))[0]);
     }
@@ -149,6 +155,7 @@ public sealed class BranchAdministration : IBranchAdministration
 
         Apply(branch, request);
         await _context.SaveChangesAsync(cancellationToken);
+        await _provisioner.SyncAsync(firm!.TenantId, firm.Id, cancellationToken);
 
         return Result.Success((await DescribeAsync([branch], cancellationToken))[0]);
     }

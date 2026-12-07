@@ -785,14 +785,20 @@ public sealed class MasterCodeSequenceRepository : IMasterCodeSequenceRepository
 public sealed class RoleDashboardRepository : IRoleDashboardRepository
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="RoleDashboardRepository"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public RoleDashboardRepository(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books, where its dashboards are.</param>
+    /// <param name="configuration">The configuration database, where roles are.</param>
+    public RoleDashboardRepository(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public Task<string?> FindRoleNameAsync(RoleId roleId, CancellationToken cancellationToken = default) =>
-        _context.Roles
+        _configuration.Roles
             .Where(role => role.Id == roleId)
             .Select(role => (string?)role.Name)
             .FirstOrDefaultAsync(cancellationToken);

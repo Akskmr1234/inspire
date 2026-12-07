@@ -21,10 +21,16 @@ namespace ERP.Infrastructure.Persistence.Repositories;
 public sealed class MenuReader : IMenuReader
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="MenuReader"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public MenuReader(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books, where its menu is.</param>
+    /// <param name="configuration">The configuration database, where its roles are.</param>
+    public MenuReader(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<MenuItemRow>> ReadAsync(
@@ -50,10 +56,10 @@ public sealed class MenuReader : IMenuReader
         UserId userId,
         CancellationToken cancellationToken = default)
     {
-        List<Role> roles = await _context.Roles
+        List<Role> roles = await _configuration.Roles
             .AsNoTracking()
             .Include(role => role.Menus)
-            .Where(role => _context.Set<UserRole>()
+            .Where(role => _configuration.Set<UserRole>()
                 .Any(link => link.UserId == userId && link.RoleId == role.Id))
             .ToListAsync(cancellationToken);
 

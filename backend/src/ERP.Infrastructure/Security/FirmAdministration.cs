@@ -5,6 +5,7 @@ using ERP.Domain.Identity;
 using ERP.Domain.Tenancy;
 using ERP.Infrastructure.Persistence;
 using ERP.Infrastructure.Persistence.Seeding;
+using ERP.Infrastructure.Tenancy;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
 using ERP.SharedKernel.ValueObjects;
@@ -21,26 +22,30 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed class FirmAdministration : IFirmAdministration
 {
-    private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _context;
     private readonly DatabaseSeeder _seeder;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
+    private readonly FirmStoreProvisioner _provisioner;
 
     /// <summary>Initialises a new instance of the <see cref="FirmAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
     /// <param name="seeder">The seeder whose firm steps set a new firm up.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
+    /// <param name="provisioner">Makes the schema or database a firm keeps its books in.</param>
     public FirmAdministration(
-        ErpDbContext context,
+        ConfigurationDbContext context,
         DatabaseSeeder seeder,
         ITenantContext tenantContext,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        FirmStoreProvisioner provisioner)
     {
         _context = context;
         _seeder = seeder;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
+        _provisioner = provisioner;
     }
 
     /// <inheritdoc />
@@ -133,6 +138,22 @@ public sealed class FirmAdministration : IFirmAdministration
             return Result.Failure<FirmSummary>(details.Error);
         }
 
+        // Where its books go is settled before anything is saved, so a choice the server
+        // cannot honour turns the firm away instead of leaving it half made. Not chosen, it
+        // gets a schema of its own where it can, and shares the books as before where not.
+        FirmStorage storage = request.Storage ?? FirmStorage.Schema;
+        Result possible = await _provisioner.CheckAsync(storage, cancellationToken);
+
+        if (possible.IsFailure)
+        {
+            if (request.Storage is not null)
+            {
+                return Result.Failure<FirmSummary>(possible.Error);
+            }
+
+            storage = FirmStorage.Shared;
+        }
+
         Branch head = firm.AddBranch("HO", "Head Office", isHeadOffice: true).Value;
         _context.Firms.Add(firm);
 
@@ -148,7 +169,23 @@ public sealed class FirmAdministration : IFirmAdministration
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        await _seeder.SetUpFirmAsync(firm, cancellationToken);
+
+        if (storage != FirmStorage.Shared)
+        {
+            string tenantCode = await _context.Tenants
+                .Where(tenant => tenant.Id == tenantId)
+                .Select(tenant => tenant.Code)
+                .FirstAsync(cancellationToken);
+
+            await _provisioner.ProvisionAsync(tenantId, tenantCode, firm.Id, firm.Code, storage, cancellationToken);
+        }
+
+        // Seeded in the new firm's scope, not the one it was added from: the books follow
+        // the firm in scope, and the firm in session may keep its books elsewhere.
+        using (_tenantContext.BeginScope(tenantId, firm.Id, head.Id))
+        {
+            await _seeder.SetUpFirmAsync(firm, cancellationToken);
+        }
 
         return Result.Success((await DescribeAsync([firm], null, cancellationToken))[0]);
     }
@@ -193,6 +230,7 @@ public sealed class FirmAdministration : IFirmAdministration
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        await _provisioner.SyncAsync(firm.TenantId, firm.Id, cancellationToken);
 
         return Result.Success((await DescribeAsync([firm], null, cancellationToken))[0]);
     }

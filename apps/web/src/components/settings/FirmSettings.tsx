@@ -2,11 +2,17 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Modal, ModalButton } from '@/components/Modal';
-import { CheckField, TextField } from '@/components/Form';
+import { CheckField, SelectField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
 import { SettingsCard } from '@/components/settings/SettingsSections';
 import { currentFirmId, type ApiError } from '@/lib/api';
-import { createFirm, listFirms, updateFirm, type FirmSummary } from '@/lib/firms';
+import {
+  createFirm,
+  FirmStorage,
+  listFirms,
+  updateFirm,
+  type FirmSummary,
+} from '@/lib/firms';
 import { useSession } from '@/stores/session';
 
 /**
@@ -159,6 +165,7 @@ function FirmDialog({
   const [currency, setCurrency] = useState(firm?.baseCurrency ?? defaultCurrency);
   const [taxNumber, setTaxNumber] = useState(firm?.taxRegistrationNumber ?? '');
   const [active, setActive] = useState(firm?.isActive ?? true);
+  const [storage, setStorage] = useState<FirmStorage>(FirmStorage.schema);
 
   const save = useMutation<FirmSummary, ApiError>({
     mutationFn: () => {
@@ -170,7 +177,7 @@ function FirmDialog({
         taxRegistrationNumber: taxNumber.trim() || null,
         isActive: active,
       };
-      return firm ? updateFirm(firm.firmId, body) : createFirm(body);
+      return firm ? updateFirm(firm.firmId, body) : createFirm({ ...body, storage });
     },
     onSuccess: (saved) => onSaved(saved, firm === null),
   });
@@ -220,6 +227,20 @@ function FirmDialog({
           maxLength={30}
           className="sm:col-span-2"
         />
+        {!firm && (
+          <SelectField<FirmStorage>
+            label={t('firms.storage')}
+            value={storage}
+            onChange={setStorage}
+            options={[
+              { value: FirmStorage.schema, label: t('firms.storageSchema') },
+              { value: FirmStorage.database, label: t('firms.storageDatabase') },
+              { value: FirmStorage.shared, label: t('firms.storageShared') },
+            ]}
+            hint={t('firms.storageHint')}
+            className="sm:col-span-2"
+          />
+        )}
       </div>
 
       {!firm && <p className="text-xs text-ink-muted">{t('firms.setUpHint')}</p>}

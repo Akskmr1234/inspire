@@ -34,13 +34,19 @@ public sealed record FirmSummary(
 /// </param>
 /// <param name="TaxRegistrationNumber">Its tax registration number.</param>
 /// <param name="IsActive">Whether it is in use.</param>
+/// <param name="Storage">
+/// Where a new firm keeps its books. Read when it is made. Not given, it gets a schema of its
+/// own in the customer's database where the server allows, and otherwise shares the
+/// configuration database as before; given, it is that or the firm is not added.
+/// </param>
 public sealed record SaveFirmRequest(
     string Code,
     string Name,
     string? NameArabic,
     string BaseCurrency,
     string? TaxRegistrationNumber,
-    bool IsActive = true);
+    bool IsActive = true,
+    FirmStorage? Storage = null);
 
 /// <summary>The tenant's firms: listing, adding and correcting them.</summary>
 public interface IFirmAdministration

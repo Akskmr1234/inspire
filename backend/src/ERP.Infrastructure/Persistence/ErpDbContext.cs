@@ -59,6 +59,12 @@ public class ErpDbContext : DbContext
     public ErpDbContext(DbContextOptions<ErpDbContext> options, ITenantContext tenantContext)
         : base(options) => _tenantContext = tenantContext;
 
+    /// <summary>Initialises a new instance for a context of the same model on another database.</summary>
+    /// <param name="options">The context options.</param>
+    /// <param name="tenantContext">The ambient tenant scope.</param>
+    protected ErpDbContext(DbContextOptions options, ITenantContext tenantContext)
+        : base(options) => _tenantContext = tenantContext;
+
     /// <summary>
     /// Gets the tenant registry - the one unfiltered table in the schema.
     /// </summary>

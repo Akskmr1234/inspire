@@ -17,10 +17,16 @@ public sealed class RmaReader : IRmaReader
     private const int ListLimit = 500;
 
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="RmaReader"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public RmaReader(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books.</param>
+    /// <param name="configuration">The configuration database, where users are.</param>
+    public RmaReader(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RmaSummary>> ListAsync(
@@ -129,7 +135,7 @@ public sealed class RmaReader : IRmaReader
         // The history shows who took each step by the name they go by now.
         List<UserId> userIds = [.. rma.Events.Select(entry => entry.UserId).Distinct()];
 
-        Dictionary<UserId, string> users = await _context.Users
+        Dictionary<UserId, string> users = await _configuration.Users
             .Where(user => userIds.Contains(user.Id))
             .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
 
