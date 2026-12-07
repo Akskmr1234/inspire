@@ -15,6 +15,43 @@ public enum FirmStorage
     Database = 2,
 }
 
+/// <summary>Moves an existing firm's books out of the configuration database.</summary>
+/// <param name="Storage">A schema in the customer's database, or a database of its own.</param>
+public sealed record MoveFirmRequest(FirmStorage Storage = FirmStorage.Schema);
+
+/// <summary>How a firm's move is going.</summary>
+/// <param name="FirmId">The firm.</param>
+/// <param name="State"><c>running</c>, <c>done</c> or <c>failed</c>.</param>
+/// <param name="Step">What it is doing, or what stopped it.</param>
+/// <param name="Tables">Tables copied.</param>
+/// <param name="Rows">Rows copied.</param>
+/// <param name="StartedAtUtc">When it started.</param>
+/// <param name="FinishedAtUtc">When it finished, if it has.</param>
+public sealed record FirmMoveStatus(
+    Guid FirmId,
+    string State,
+    string Step,
+    int Tables,
+    long Rows,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? FinishedAtUtc);
+
+/// <summary>Moves existing firms' books into schemas or databases of their own, in the background.</summary>
+public interface IFirmMoves
+{
+    /// <summary>Starts moving a firm. Nobody should be working in it until it is done.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="request">Where to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The move as it starts, or why it cannot.</returns>
+    Task<Result<FirmMoveStatus>> StartAsync(Guid firmId, MoveFirmRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>How the firm's latest move is going, if one was started since the application started.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <returns>The move, or <see langword="null"/>.</returns>
+    FirmMoveStatus? Find(Guid firmId);
+}
+
 /// <summary>Where a firm's books are to be kept.</summary>
 /// <param name="Host">The PostgreSQL server.</param>
 /// <param name="Port">Its port; 5432 where not given.</param>

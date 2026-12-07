@@ -17,15 +17,52 @@ public sealed class FirmsController : ApiControllerBase
 {
     private readonly IFirmAdministration _firms;
     private readonly IFirmDatabaseAdministration _databases;
+    private readonly IFirmMoves _moves;
 
     /// <summary>Initialises a new instance of the <see cref="FirmsController"/> class.</summary>
     /// <param name="firms">The firm administration.</param>
     /// <param name="databases">The register of firm databases.</param>
-    public FirmsController(IFirmAdministration firms, IFirmDatabaseAdministration databases)
+    /// <param name="moves">Moves existing firms into stores of their own.</param>
+    public FirmsController(IFirmAdministration firms, IFirmDatabaseAdministration databases, IFirmMoves moves)
     {
         _firms = firms;
         _databases = databases;
+        _moves = moves;
     }
+
+    /// <summary>
+    /// Starts moving a firm's books out of the configuration database into a schema or database
+    /// of its own. Runs in the background; nobody should work in the firm until it is done.
+    /// </summary>
+    /// <param name="id">The firm.</param>
+    /// <param name="request">Where to.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The move as it starts.</returns>
+    [HttpPost("{id:guid}/move")]
+    [RequiresPermission("platform", "firm", "edit")]
+    [ProducesResponseType(typeof(FirmMoveStatus), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> MoveAsync(
+        Guid id,
+        [FromBody] MoveFirmRequest request,
+        CancellationToken cancellationToken)
+    {
+        Result<FirmMoveStatus> result = await _moves.StartAsync(id, request, cancellationToken);
+
+        return result.IsSuccess ? Accepted($"{Request.Path.Value}", result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>How a firm's move is going.</summary>
+    /// <param name="id">The firm.</param>
+    /// <returns>The move, or 404 where none was started since the application started.</returns>
+    [HttpGet("{id:guid}/move")]
+    [RequiresPermission("platform", "firm", "edit")]
+    [ProducesResponseType(typeof(FirmMoveStatus), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult GetMove(Guid id) =>
+        _moves.Find(id) is { } status ? Ok(status) : NotFound();
 
     /// <summary>Says which database a firm keeps its books in. The password is never returned.</summary>
     /// <param name="id">The firm.</param>

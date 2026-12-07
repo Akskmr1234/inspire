@@ -92,7 +92,27 @@ public sealed partial class FirmStoreProvisioner
     /// <param name="storage">Where its books are to be kept.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the firm's books can be written.</returns>
-    public async Task ProvisionAsync(
+    public Task ProvisionAsync(
+        TenantId tenantId,
+        string tenantCode,
+        FirmId firmId,
+        string firmCode,
+        FirmStorage storage,
+        CancellationToken cancellationToken = default) =>
+        ProvisionAsync(tenantId, tenantCode, firmId, firmCode, storage, register: true, cancellationToken);
+
+    /// <summary>
+    /// Makes a firm's store without pointing the firm at it: a firm whose books are being moved
+    /// is pointed at its store only once they are there.
+    /// </summary>
+    /// <param name="tenantId">The firm's tenant.</param>
+    /// <param name="tenantCode">The tenant's code.</param>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="firmCode">The firm's code.</param>
+    /// <param name="storage">A schema or a database of its own.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The store's connection string.</returns>
+    public async Task<string> PrepareUnregisteredAsync(
         TenantId tenantId,
         string tenantCode,
         FirmId firmId,
@@ -100,11 +120,68 @@ public sealed partial class FirmStoreProvisioner
         FirmStorage storage,
         CancellationToken cancellationToken = default)
     {
+        await ProvisionAsync(tenantId, tenantCode, firmId, firmCode, storage, register: false, cancellationToken);
+        (FirmDatabaseLocation location, string password) = Locate(tenantCode, firmCode, storage);
+
+        return _registry.Build(location, password);
+    }
+
+    private async Task ProvisionAsync(
+        TenantId tenantId,
+        string tenantCode,
+        FirmId firmId,
+        string firmCode,
+        FirmStorage storage,
+        bool register,
+        CancellationToken cancellationToken)
+    {
         if (storage == FirmStorage.Shared)
         {
             return;
         }
 
+        (FirmDatabaseLocation location, string password) = Locate(tenantCode, firmCode, storage);
+
+        await CreateDatabaseAsync(location.Database, cancellationToken);
+
+        if (location.Schema is { } schema)
+        {
+            await CreateSchemaAsync(_registry.Build(location with { Schema = null }, password), schema, cancellationToken);
+        }
+
+        await PrepareAsync(_registry.Build(location, password), tenantId, firmId, cancellationToken);
+
+        if (register)
+        {
+            await _registry.SaveAsync(tenantId, firmId, location, password, cancellationToken);
+        }
+
+        LogProvisioned(_logger, firmCode, location.Database, location.Schema ?? "public");
+    }
+
+    /// <summary>Points a firm at the store made for it.</summary>
+    /// <param name="tenantId">The firm's tenant.</param>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="tenantCode">The tenant's code.</param>
+    /// <param name="firmCode">The firm's code.</param>
+    /// <param name="storage">A schema or a database of its own.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the firm's books are read from it.</returns>
+    public Task RegisterAsync(
+        TenantId tenantId,
+        FirmId firmId,
+        string tenantCode,
+        string firmCode,
+        FirmStorage storage,
+        CancellationToken cancellationToken = default)
+    {
+        (FirmDatabaseLocation location, string password) = Locate(tenantCode, firmCode, storage);
+
+        return _registry.SaveAsync(tenantId, firmId, location, password, cancellationToken);
+    }
+
+    private (FirmDatabaseLocation Location, string Password) Locate(string tenantCode, string firmCode, FirmStorage storage)
+    {
         NpgsqlConnectionStringBuilder configuration = new(_registry.ConfigurationConnectionString);
         string stem = configuration.Database ?? "inspire";
 
@@ -121,20 +198,7 @@ public sealed partial class FirmStoreProvisioner
                 Name($"{stem}_{tenantCode}_{firmCode}"),
                 configuration.Username ?? string.Empty);
 
-        await CreateDatabaseAsync(location.Database, cancellationToken);
-
-        string password = configuration.Password ?? string.Empty;
-        string connectionString = _registry.Build(location, password);
-
-        if (location.Schema is { } schema)
-        {
-            await CreateSchemaAsync(_registry.Build(location with { Schema = null }, password), schema, cancellationToken);
-        }
-
-        await PrepareAsync(connectionString, tenantId, firmId, cancellationToken);
-        await _registry.SaveAsync(tenantId, firmId, location, password, cancellationToken);
-
-        LogProvisioned(_logger, firmCode, location.Database, location.Schema ?? "public");
+        return (location, configuration.Password ?? string.Empty);
     }
 
     /// <summary>Brings the copy of a firm's tenant, firm and branches in its books up to date.</summary>
