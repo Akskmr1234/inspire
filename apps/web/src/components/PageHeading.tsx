@@ -143,7 +143,12 @@ export function PageHeading({
         the page `.page-header` justifies its children apart, which would leave two
         buttons at opposite ends of the row with the heading between them.
       */}
-      <div className={clsx('flex shrink-0 items-center', inBar ? 'contents' : 'gap-2')}>
+      <div
+        className={clsx(
+          'flex min-w-0 flex-wrap items-center',
+          inBar ? 'contents' : 'gap-2',
+        )}
+      >
         {actions}
       </div>
     </>

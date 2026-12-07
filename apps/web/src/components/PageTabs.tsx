@@ -12,13 +12,34 @@ export function PageTabs<TTab extends string>({
 }): React.JSX.Element {
   return (
     <nav role="tablist" className="flex gap-1 overflow-x-auto border-b border-line">
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <button
           key={tab.value}
           type="button"
           role="tab"
           aria-selected={tab.value === value}
+          tabIndex={tab.value === value ? 0 : -1}
           onClick={() => onChange(tab.value)}
+          onKeyDown={(event) => {
+            const rtl =
+              event.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl';
+            const next = event.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+            const previous = event.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+            if (!next && !previous && event.key !== 'Home' && event.key !== 'End') return;
+            event.preventDefault();
+            const target =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : (index + (next ? 1 : -1) + tabs.length) % tabs.length;
+            const chosen = tabs[target];
+            if (!chosen) return;
+            onChange(chosen.value);
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+              [target]?.focus();
+          }}
           className={clsx(
             '-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition',
             tab.value === value

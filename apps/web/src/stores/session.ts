@@ -179,7 +179,7 @@ export const useSession = create<SessionState>((set, get) => ({
     const restored = await api.restoreSession();
 
     if (!restored) {
-      set({ status: 'signedOut', displayName: null });
+      set({ status: 'signedOut', displayName: null, mustChangePassword: false });
       return;
     }
 
@@ -191,6 +191,7 @@ export const useSession = create<SessionState>((set, get) => ({
       status: 'signedIn',
       displayName,
       tenantCode,
+      mustChangePassword: api.currentPasswordChangeRequired(),
       permissions: new Set(permissions),
     });
 

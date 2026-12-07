@@ -45,6 +45,12 @@ export function getStoredDisplayName(): string | null {
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 let accessToken: string | null = null;
+let passwordChangeRequired = false;
+
+/** The requirement returned by sign-in or refresh, including after a reload. */
+export function currentPasswordChangeRequired(): boolean {
+  return passwordChangeRequired;
+}
 
 /** An error carrying the API's RFC 9457 problem details. */
 export class ApiError extends Error {
@@ -105,6 +111,7 @@ export function getStoredTenantCode(): string | null {
 /** Records the tokens from a successful sign-in or renewal. */
 export function setSession(auth: AuthenticationResponse, tenantCode?: string): void {
   accessToken = auth.accessToken;
+  passwordChangeRequired = auth.mustChangePassword;
   localStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken);
 
   const name = auth.displayName || displayNameOf(auth.accessToken);
@@ -264,6 +271,7 @@ export function currentDisplayName(): string | null {
 /** Clears the session. The company code is kept: it is a convenience, not a secret. */
 export function clearSession(): void {
   accessToken = null;
+  passwordChangeRequired = false;
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(DISPLAY_NAME_KEY);
 }

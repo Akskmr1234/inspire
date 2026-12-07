@@ -94,9 +94,13 @@ public sealed class AuditLogEndpointTests
         AuditLogPage page = (await client.GetFromJsonAsync<AuditLogPage>(
             $"{Audit}?module=Sales&search={invoice.Number}"))!;
 
-        page.Items.Select(entry => entry.Action).ShouldBe(["Update", "Create"]);
-        using JsonDocument before = JsonDocument.Parse(page.Items[0].OldValues.ShouldNotBeNull());
-        using JsonDocument after = JsonDocument.Parse(page.Items[0].NewValues.ShouldNotBeNull());
+        // The reset tests legitimately reuse document numbers. The immutable audit
+        // retains those older documents, so identify this invoice by its stable ID.
+        List<AuditLogEntry> entries = page.Items
+            .Where(entry => entry.RecordId == invoice.SalesInvoiceId.ToString()).ToList();
+        entries.Select(entry => entry.Action).ShouldBe(["Update", "Create"]);
+        using JsonDocument before = JsonDocument.Parse(entries[0].OldValues.ShouldNotBeNull());
+        using JsonDocument after = JsonDocument.Parse(entries[0].NewValues.ShouldNotBeNull());
         before.RootElement.GetProperty("SalesInvoiceLine")[0].GetProperty("Quantity").GetDecimal().ShouldBe(2m);
         after.RootElement.GetProperty("SalesInvoiceLine")[0].GetProperty("Quantity").GetDecimal().ShouldBe(3m);
     }

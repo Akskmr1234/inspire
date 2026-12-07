@@ -578,6 +578,7 @@ export function DataGrid<TRow>({
                 setClientPage(1);
               }}
               placeholder={t('grid.search')}
+              aria-label={t('grid.search')}
               className="field-input-sm w-full ps-8 pe-6 sm:w-56"
             />
             {search && (
@@ -588,7 +589,7 @@ export function DataGrid<TRow>({
                   setClientPage(1);
                 }}
                 className="absolute inset-y-0 end-1.5 my-auto grid size-5 place-items-center rounded text-ink-subtle hover:text-ink text-xs"
-                aria-label="Clear search"
+                aria-label={t('grid.clearSearch')}
               >
                 ✕
               </button>

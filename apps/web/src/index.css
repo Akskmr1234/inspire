@@ -90,13 +90,15 @@
   --color-chart-age-4: var(--app-chart-age-4);
   --color-chart-age-5: var(--app-chart-age-5);
 
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans:
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Arabic needs a font stack that actually has the glyphs, and a slightly
      larger size: at the same point size Arabic script reads smaller than Latin
      because its letterforms carry more detail. */
-  --font-arabic: 'Noto Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  --font-arabic: 'Noto Sans Arabic Variable', 'Segoe UI', Tahoma, sans-serif;
 
   /* Layered shadows rather than one blur. Two offsets — a tight contact shadow
      and a wide ambient one — is what separates a card that looks lifted from a
@@ -768,13 +770,13 @@
 
   .filter-grid {
     @apply grid items-end gap-x-3 gap-y-3
-           grid-cols-[repeat(auto-fit,minmax(11rem,1fr))];
+           grid-cols-[repeat(auto-fit,minmax(min(11rem,100%),1fr))];
   }
 
   /* The row a dialog's form ends with. Ruled off, so the button that commits the
      record reads as the end of the form rather than another field. */
   .form-actions {
-    @apply flex items-center justify-end gap-2 border-t border-line pt-4;
+    @apply flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4;
   }
 
   /*
@@ -1768,5 +1770,246 @@
      which is what turns one long product description into a page-wide scrollbar. */
   .min-w-0-all > * {
     @apply min-w-0;
+  }
+}
+
+@layer components {
+  /* Sign-in has its own quiet canvas; all colours still follow the app theme. */
+  .login-layout {
+    @apply grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)];
+  }
+
+  .login-main {
+    @apply relative flex min-w-0 min-h-dvh flex-col;
+    background-image: radial-gradient(
+      ellipse at 100% 0%,
+      color-mix(in oklab, var(--color-brand-500) 7%, transparent),
+      transparent 65%
+    );
+  }
+
+  .login-topbar {
+    @apply flex flex-wrap items-center justify-between gap-3 px-5 pt-5 sm:px-8 sm:pt-7;
+    padding-top: max(1.25rem, env(safe-area-inset-top));
+  }
+
+  .login-form-wrap {
+    @apply flex flex-1 items-center justify-center px-4 py-8 sm:px-8 sm:py-12;
+  }
+
+  .login-card {
+    @apply w-full max-w-[28rem] rounded-3xl border border-line bg-surface p-6 shadow-raised sm:p-9;
+    animation: login-enter 650ms var(--ease-out-quart) both;
+  }
+
+  .login-emblem {
+    @apply mb-7 grid size-12 place-items-center rounded-2xl border border-brand-200 bg-brand-50 text-brand-600 dark:border-brand-500/25 dark:bg-brand-500/10 dark:text-brand-300;
+  }
+
+  .login-eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-600 dark:text-brand-300;
+  }
+
+  .login-fields > div {
+    animation: login-enter 550ms var(--ease-out-quart) both;
+  }
+  .login-fields > div:nth-of-type(1) {
+    animation-delay: 80ms;
+  }
+  .login-fields > div:nth-of-type(2) {
+    animation-delay: 150ms;
+  }
+  .login-fields > div:nth-of-type(3) {
+    animation-delay: 220ms;
+  }
+  .login-fields .field-input {
+    @apply min-h-12;
+  }
+
+  .login-submit {
+    transition:
+      transform 180ms ease,
+      box-shadow 180ms ease;
+  }
+  .login-submit:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -8px
+      color-mix(in oklab, var(--color-brand-600) 65%, transparent);
+  }
+  .login-submit:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .login-brand {
+    @apply relative hidden min-w-0 overflow-hidden text-white lg:flex lg:flex-col lg:justify-between lg:gap-12 lg:p-12 xl:p-16;
+    background:
+      radial-gradient(ellipse at 85% 80%, #234881 0%, transparent 55%),
+      linear-gradient(145deg, #101e3d, #152c55);
+  }
+
+  .login-brand-grid {
+    @apply pointer-events-none absolute inset-0;
+    background-image:
+      linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: linear-gradient(transparent, black);
+  }
+
+  .login-orb {
+    @apply pointer-events-none absolute -end-32 -top-32 size-[32rem] rounded-full;
+    background: radial-gradient(circle, rgb(96 165 250 / 0.18), transparent 68%);
+    animation: login-ambient 4s ease-out both;
+  }
+
+  .login-story {
+    animation: login-enter 800ms 100ms var(--ease-out-quart) both;
+  }
+
+  .login-workflow {
+    @apply mt-10 rounded-2xl border border-white/15 p-5;
+    background: linear-gradient(120deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02));
+    box-shadow: 0 16px 40px -24px rgb(0 0 0 / 0.5);
+  }
+  .login-workflow-top {
+    @apply flex items-center justify-between text-xs font-medium text-blue-100;
+  }
+  .login-status-dot {
+    @apply size-2 rounded-full bg-teal-300;
+    box-shadow: 0 0 0 4px rgb(94 234 212 / 0.1);
+  }
+  .login-workflow-chart {
+    @apply my-5 text-blue-300;
+  }
+  .login-workflow-chart svg {
+    @apply h-20 w-full overflow-visible;
+  }
+  .login-chart-line {
+    stroke-dasharray: 450;
+    stroke-dashoffset: 0;
+    animation: login-draw 1.6s 350ms ease-out both;
+  }
+  .login-workflow-labels {
+    @apply flex flex-wrap justify-between gap-2 text-[11px] text-blue-100;
+  }
+
+  @keyframes login-enter {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes login-ambient {
+    from {
+      opacity: 0;
+      transform: scale(0.8);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes login-draw {
+    from {
+      stroke-dashoffset: 450;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* Wrapping belongs on the controls, not on the document viewport. */
+  .page,
+  .card,
+  .table-wrap,
+  .form-grid,
+  fieldset {
+    min-width: 0;
+  }
+  .field-input,
+  .field-input-sm {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .page-header {
+    overflow-wrap: anywhere;
+  }
+  .app-topbar-controls {
+    max-width: 100%;
+  }
+  .form-actions,
+  .page-actions {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  @media (width < 40rem) {
+    .app-shell .app-topbar {
+      display: grid;
+      grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 2.75rem;
+    }
+    .app-topbar .app-heading-slot {
+      display: none;
+    }
+    .app-topbar .app-topbar-controls {
+      display: contents;
+    }
+    .app-topbar .app-search-trigger {
+      grid-area: 1 / 3;
+      justify-self: end;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      justify-content: center;
+    }
+    .app-topbar .app-profile {
+      grid-area: 1 / 4;
+    }
+    .app-topbar .app-context-switchers {
+      display: flex;
+      grid-area: 2 / 1 / 3 / -1;
+      gap: 0.5rem;
+      padding-bottom: 0.25rem;
+    }
+    .app-topbar .app-context-switchers:empty {
+      display: none;
+    }
+    .app-context-switchers > label {
+      flex: 1;
+      min-width: 4rem;
+    }
+    .app-context-switchers select {
+      width: 100%;
+      max-width: 100%;
+    }
+    .btn-icon {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+    .btn-primary,
+    .btn-secondary,
+    .btn-ghost,
+    .btn-danger,
+    .field-input,
+    .field-input-sm {
+      min-height: 2.75rem;
+    }
+    .btn,
+    .btn-primary,
+    .btn-secondary,
+    .btn-ghost,
+    .btn-danger {
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .page-header > div:last-child {
+      max-width: 100%;
+    }
+    .login-card {
+      border-radius: 1.25rem;
+    }
   }
 }

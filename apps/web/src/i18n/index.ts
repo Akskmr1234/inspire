@@ -13,6 +13,8 @@ const en = {
   // Named after the domain the page was opened at: Aider ERP, Inspire ERP.
   app: { name: brand.appName },
   signIn: {
+    workspace: 'Your workspace, connected',
+    connected: 'Clarity for every working day',
     title: 'Sign in',
     subtitle: 'Sign in to continue',
     company: 'Company code',
@@ -2301,6 +2303,7 @@ const en = {
       'The arrangement is kept. Choose Edit layout from the list options to change it.',
     editLayoutHint: 'Edit layout',
     options: 'List options',
+    clearSearch: 'Clear search',
     resetLayoutHint: 'Reset layout',
     showingRange: '{{first}}–{{last}} of {{total}}',
     totalRows_one: '{{count}} record',
@@ -3271,6 +3274,8 @@ const en = {
       'Who may close the day is a role permission: Point of sale › Approve, under Roles.',
   },
   common: {
+    fullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit Fullscreen',
     retry: 'Try again',
     dismiss: 'Dismiss',
     yes: 'Yes',
@@ -3303,6 +3308,8 @@ const en = {
 const ar = {
   app: { name: brand.appNameArabic },
   signIn: {
+    workspace: 'مساحة عملك، متصلة',
+    connected: 'وضوح في كل يوم عمل',
     title: 'تسجيل الدخول',
     subtitle: 'سجّل الدخول للمتابعة',
     company: 'رمز الشركة',
@@ -5617,6 +5624,7 @@ const ar = {
     columnsLockedHint: 'الترتيب محفوظ. اضغط «تعديل التخطيط» لتغييره.',
     editLayoutHint: 'تعديل التخطيط',
     options: 'خيارات القائمة',
+    clearSearch: 'مسح البحث',
     resetLayoutHint: 'إعادة التخطيط',
     showingRange: '{{first}}–{{last}} من {{total}}',
     totalRows_one: 'سجل واحد',
@@ -6579,6 +6587,8 @@ const ar = {
     dayCloseHint: 'إقفال اليوم صلاحية دور: نقطة البيع › اعتماد، ضمن الأدوار.',
   },
   common: {
+    fullscreen: 'ملء الشاشة',
+    exitFullscreen: 'الخروج من ملء الشاشة',
     retry: 'أعد المحاولة',
     dismiss: 'إخفاء',
     yes: 'نعم',

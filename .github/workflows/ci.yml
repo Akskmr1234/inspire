@@ -101,6 +101,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       # Strict mode plus noUncheckedIndexedAccess and exactOptionalPropertyTypes.
       # A type error must fail the build rather than reach a browser.
       - name: Typecheck
@@ -113,6 +116,22 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser interaction and responsive checks
+        run: npm run test:e2e --workspace @erp/web
+
+      - name: Upload browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 14
 
       - name: Check formatting
         run: npm run format:check

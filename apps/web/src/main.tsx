@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from '@/App';
 import { applyBrandToDocument } from '@/lib/brand';
 import '@/i18n';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/noto-sans-arabic';
 import '@/index.css';
 
 const queryClient = new QueryClient({
