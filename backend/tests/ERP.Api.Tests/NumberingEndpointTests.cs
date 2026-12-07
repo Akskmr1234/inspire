@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using ERP.Application.Platform.Branches;
 using ERP.Application.Platform.Numbering;
 using ERP.Application.Purchase;
+using ERP.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Api.Tests;
 
@@ -150,6 +152,34 @@ public sealed class NumberingEndpointTests
     }
 
     [Fact]
+    public async Task Two_branches_share_the_firms_numbers_rather_than_each_starting_at_one()
+    {
+        // A number is unique across the firm. Each branch used to open a series of its own,
+        // starting at 1 in the same format, so the second branch to buy was handed a number
+        // the first had already used and the save failed.
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(admin);
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        HttpResponseMessage opened = await admin.PostAsJsonAsync(
+            "/api/v1/platform/branches",
+            new SaveBranchRequest($"NB{tag}", $"Numbering {tag}", null, null, null, null));
+        opened.StatusCode.ShouldBe(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+
+        List<BranchSummary> branches =
+            (await admin.GetFromJsonAsync<List<BranchSummary>>("/api/v1/platform/branches"))!;
+        Guid headOffice = branches.Single(row => row.IsHeadOffice).BranchId;
+        Guid second = branches.Single(row => row.Code == $"NB{tag}").BranchId;
+
+        PurchaseInvoiceResponse inHeadOffice = await BuyInAsync(headOffice, masters);
+        PurchaseInvoiceResponse inSecond = await BuyInAsync(second, masters);
+
+        inSecond.Number.ShouldNotBe(inHeadOffice.Number);
+        (await BranchOfAsync(inHeadOffice.PurchaseInvoiceId)).ShouldBe(headOffice);
+        (await BranchOfAsync(inSecond.PurchaseInvoiceId)).ShouldBe(second);
+    }
+
+    [Fact]
     public async Task A_document_type_that_is_not_numbered_here_is_refused()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -157,5 +187,38 @@ public sealed class NumberingEndpointTests
         HttpResponseMessage response = await client.GetAsync($"{Numbering}/nonsense.type/next");
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>Records a purchase in a branch, through a sign-in that carries it.</summary>
+    private async Task<PurchaseInvoiceResponse> BuyInAsync(Guid branchId, TestMasters masters)
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        client.DefaultRequestHeaders.Add("X-Erp-Branch", branchId.ToString());
+
+        HttpResponseMessage bought = await client.PostAsJsonAsync("/api/v1/purchase/invoices", new
+        {
+            Date = Today,
+            SupplierLedgerId = masters.SupplierId,
+            masters.WarehouseId,
+            Kind = 1,
+            SupplierInvoiceNumber = $"S-{Guid.NewGuid():N}"[..12],
+            Lines = new[] { new { masters.ProductId, Quantity = 1m, Rate = 10m, TaxPercentage = 0m } },
+        });
+
+        bought.StatusCode.ShouldBe(HttpStatusCode.Created, await bought.Content.ReadAsStringAsync());
+        return (await bought.Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!;
+    }
+
+    /// <summary>The branch a purchase was recorded in.</summary>
+    private async Task<Guid> BranchOfAsync(Guid purchaseInvoiceId)
+    {
+        Guid branch = Guid.Empty;
+        await _factory.WithServiceAsync<ErpDbContext>(async context =>
+            branch = await context.Database
+                .SqlQueryRaw<Guid>(
+                    "SELECT branch_id AS \"Value\" FROM purchase_invoices WHERE id = {0}",
+                    purchaseInvoiceId)
+                .SingleAsync());
+        return branch;
     }
 }

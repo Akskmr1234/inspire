@@ -365,8 +365,8 @@ public sealed class SetDocumentNumberingCommandHandler
 
         if (series is null)
         {
-            Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, request.DocumentType, branchId: null, financialYearId: year.Id);
+            Result<NumberingSeries> created = NumberingSeries.CreateDefault(
+                _tenantContext.TenantId, firmId, request.DocumentType, year.Id);
 
             if (created.IsFailure)
             {

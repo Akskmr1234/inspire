@@ -487,8 +487,8 @@ public sealed class ConvertPurchaseOrderCommandHandler
 
         if (series is null)
         {
-            Result<NumberingSeries> created = NumberingSeries.Create(
-                _tenantContext.TenantId, firmId, DocumentTypes.PurchaseInvoice, branchId: null, financialYearId: year.Id);
+            Result<NumberingSeries> created = NumberingSeries.CreateDefault(
+                _tenantContext.TenantId, firmId, DocumentTypes.PurchaseInvoice, year.Id);
 
             if (created.IsFailure)
             {

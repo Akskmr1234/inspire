@@ -41,8 +41,8 @@ internal static class VoucherNumbering
 
         if (series is null)
         {
-            Result<NumberingSeries> created = NumberingSeries.Create(
-                tenantId, firmId, documentType, branchId: null, financialYearId: year.Id);
+            Result<NumberingSeries> created = NumberingSeries.CreateDefault(
+                tenantId, firmId, documentType, year.Id);
 
             if (created.IsFailure)
             {

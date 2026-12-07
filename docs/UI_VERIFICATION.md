@@ -107,9 +107,9 @@ Verified on 2026-12-06 in Cloud Environment with Chromium and an isolated Postgr
 
 The regression run also found that new branches created identical default document
 numbers. New series now use a shared firm/year counter; the API regression creates and
-posts purchases in two branches. Existing configured series are preserved. Before
-upgrading an existing installation, check that independently numbered branch series use
-distinct prefixes or suffixes; this change does not rewrite issued numbers or counters.
+posts purchases in two branches. The base branch's FirmWideNumbering migration consolidates existing same-format branch
+series into a firm-wide counter, continuing beyond the highest counter. Distinct custom
+branch formats remain separate. Issued document numbers are not rewritten.
 
 Simultaneous sign-ins could previously conflict while updating the account's last-login
 timestamp. Authentication now retries that transaction with freshly loaded account data,
