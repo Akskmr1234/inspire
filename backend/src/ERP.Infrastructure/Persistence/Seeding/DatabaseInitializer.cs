@@ -98,6 +98,14 @@ public static partial class DatabaseInitializer
             }
         }
 
+        // Every firm keeping its books in a schema or database of its own is brought to the
+        // same version as the configuration database, along with its copy of the firm.
+        if (applyMigrations)
+        {
+            await scope.ServiceProvider.GetRequiredService<ERP.Infrastructure.Tenancy.FirmStoreProvisioner>()
+                .MigrateAllAsync(cancellationToken);
+        }
+
         // The audit trail's own database: found, created, or failing both, kept beside
         // the books - and brought up to date where migrations are run at all.
         await scope.ServiceProvider.GetRequiredService<AuditStore>()

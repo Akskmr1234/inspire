@@ -86,8 +86,81 @@ public sealed class FirmDatabaseEndpointTests
         wrongPassword.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
+    [Fact]
+    public async Task A_new_firm_gets_a_schema_of_its_own_in_the_customers_database_by_default()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        HttpResponseMessage added = await admin.PostAsJsonAsync(Firms, new
+        {
+            Code = $"FS{tag}",
+            Name = $"Firm schema {tag}",
+            BaseCurrency = "SAR",
+        });
+        added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        Guid firmId = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("firmId").GetGuid();
+
+        FirmDatabaseView view = (await admin.GetFromJsonAsync<FirmDatabaseView>($"{Firms}/{firmId}/database"))!;
+        view.HasOwnDatabase.ShouldBeTrue();
+        string configuration = new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString).Database!;
+        view.Database.ShouldBe($"{configuration}_{ApiFactory.TenantCode}".ToLowerInvariant());
+
+        // Set up in its schema: a chart of accounts there, and none in the configuration database.
+        HttpClient inFirm = await _factory.CreateAuthenticatedClientAsync();
+        inFirm.DefaultRequestHeaders.Add("X-Erp-Firm", firmId.ToString());
+        (await CountLedgersAsync(inFirm)).ShouldBeGreaterThan(0);
+
+        string schema = $"firm_fs{tag.ToLowerInvariant()}";
+        (await CountAsync(view.Database!, $"SELECT count(*) FROM \"{schema}\".ledgers WHERE firm_id = @firm", firmId))
+            .ShouldBeGreaterThan(0);
+        (await CountAsync(configuration, "SELECT count(*) FROM ledgers WHERE firm_id = @firm", firmId)).ShouldBe(0);
+
+        // A branch added later reaches the copy its books refer to.
+        HttpResponseMessage branch = await admin.PostAsJsonAsync("/api/v1/platform/branches", new
+        {
+            Code = $"B{tag}",
+            Name = $"Branch {tag}",
+            FirmId = firmId,
+        });
+        branch.StatusCode.ShouldBe(HttpStatusCode.Created, await branch.Content.ReadAsStringAsync());
+        (await CountAsync(view.Database!, $"SELECT count(*) FROM \"{schema}\".branches WHERE firm_id = @firm", firmId))
+            .ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_firm_may_be_given_a_database_of_its_own_instead()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        Guid firmId = await AddFirmAsync(admin, tag, FirmStorage.Database);
+
+        FirmDatabaseView view = (await admin.GetFromJsonAsync<FirmDatabaseView>($"{Firms}/{firmId}/database"))!;
+        string configuration = new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString).Database!;
+        view.Database.ShouldBe($"{configuration}_{ApiFactory.TenantCode}_fd{tag}".ToLowerInvariant());
+
+        (await CountAsync(view.Database!, "SELECT count(*) FROM ledgers WHERE firm_id = @firm", firmId))
+            .ShouldBeGreaterThan(0);
+    }
+
+    private async Task<long> CountAsync(string database, string sql, Guid firmId)
+    {
+        string connectionString = new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString) { Database = database }
+            .ConnectionString;
+        await using NpgsqlConnection connection = new(connectionString);
+        await connection.OpenAsync();
+        await using NpgsqlCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("firm", firmId);
+
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>Adds a firm of its own, so moving it disturbs no other test.</summary>
-    private static async Task<Guid> AddFirmAsync(HttpClient admin, string? tag = null)
+    private static async Task<Guid> AddFirmAsync(
+        HttpClient admin,
+        string? tag = null,
+        FirmStorage storage = FirmStorage.Shared)
     {
         tag ??= Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
 
@@ -96,6 +169,7 @@ public sealed class FirmDatabaseEndpointTests
             Code = $"FD{tag}",
             Name = $"Firm database {tag}",
             BaseCurrency = "SAR",
+            Storage = storage,
         });
         added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
 

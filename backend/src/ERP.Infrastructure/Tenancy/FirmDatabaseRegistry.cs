@@ -11,7 +11,17 @@ namespace ERP.Infrastructure.Tenancy;
 /// <param name="Port">The port.</param>
 /// <param name="Database">The database name.</param>
 /// <param name="Username">The login the application uses for it.</param>
-public sealed record FirmDatabaseLocation(string Host, int Port, string Database, string Username);
+/// <param name="Schema">
+/// The schema the firm's books are in, where they share the customer's database with its
+/// other firms; <see langword="null"/> where the database is the firm's alone.
+/// </param>
+public sealed record FirmDatabaseLocation(string Host, int Port, string Database, string Username, string? Schema = null);
+
+/// <summary>A firm's entry in the register.</summary>
+/// <param name="TenantId">The firm's tenant.</param>
+/// <param name="FirmId">The firm.</param>
+/// <param name="Location">Where its books are.</param>
+public sealed record FirmDatabaseEntry(TenantId TenantId, FirmId FirmId, FirmDatabaseLocation Location);
 
 /// <summary>The register of firm databases, kept in the configuration database.</summary>
 /// <remarks>
@@ -112,12 +122,13 @@ public sealed class FirmDatabaseRegistry
         await using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO firm_databases
-                (firm_id, tenant_id, host, port, database_name, username, protected_password, created_at_utc)
-            VALUES (@firm, @tenant, @host, @port, @database, @username, @password, @now)
+                (firm_id, tenant_id, host, port, database_name, schema_name, username, protected_password, created_at_utc)
+            VALUES (@firm, @tenant, @host, @port, @database, @schema, @username, @password, @now)
             ON CONFLICT (firm_id) DO UPDATE SET
                 host = excluded.host,
                 port = excluded.port,
                 database_name = excluded.database_name,
+                schema_name = excluded.schema_name,
                 username = excluded.username,
                 protected_password = excluded.protected_password,
                 modified_at_utc = excluded.created_at_utc
@@ -127,6 +138,7 @@ public sealed class FirmDatabaseRegistry
         command.Parameters.AddWithValue("host", location.Host);
         command.Parameters.AddWithValue("port", location.Port);
         command.Parameters.AddWithValue("database", location.Database);
+        command.Parameters.AddWithValue("schema", (object?)location.Schema ?? DBNull.Value);
         command.Parameters.AddWithValue("username", location.Username);
         command.Parameters.AddWithValue("password", protectedPassword);
         command.Parameters.AddWithValue("now", _clock.UtcNow);
@@ -175,7 +187,67 @@ public sealed class FirmDatabaseRegistry
             Password = password,
         };
 
+        // A firm sharing the customer's database is found through the search path: every
+        // table is named without a schema, so its own schema comes first, and public after
+        // it for anything installed server-wide.
+        if (location.Schema is { Length: > 0 } schema)
+        {
+            builder.SearchPath = $"\"{schema}\", public";
+        }
+
         return builder.ConnectionString;
+    }
+
+    /// <summary>Lists every firm in the register, across every tenant.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The entries, each with its connection string.</returns>
+    /// <remarks>For bringing every firm's books up to date when the application starts.</remarks>
+    public async Task<IReadOnlyList<(FirmDatabaseEntry Entry, string ConnectionString)>> ListAllAsync(
+        CancellationToken cancellationToken = default)
+    {
+        List<TenantId> tenants = [];
+
+        await using (NpgsqlConnection connection = new(_configuration))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using NpgsqlCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT id FROM tenants";
+            await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                tenants.Add(new TenantId(reader.GetGuid(0)));
+            }
+        }
+
+        List<(FirmDatabaseEntry, string)> entries = [];
+
+        foreach (TenantId tenant in tenants)
+        {
+            await using NpgsqlConnection connection = await OpenAsync(tenant, cancellationToken);
+            await using NpgsqlCommand command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT firm_id, host, port, database_name, username, schema_name, protected_password
+                FROM firm_databases
+                """;
+            await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                FirmDatabaseLocation location = new(
+                    reader.GetString(1),
+                    reader.GetInt32(2),
+                    reader.GetString(3),
+                    reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5));
+
+                entries.Add((
+                    new FirmDatabaseEntry(tenant, new FirmId(reader.GetGuid(0)), location),
+                    Build(location, _secrets.Unprotect(reader.GetString(6)))));
+            }
+        }
+
+        return entries;
     }
 
     private async Task<(FirmDatabaseLocation Location, string ProtectedPassword)?> ReadAsync(
@@ -186,7 +258,7 @@ public sealed class FirmDatabaseRegistry
         await using NpgsqlConnection connection = await OpenAsync(tenantId, cancellationToken);
         await using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT host, port, database_name, username, protected_password
+            SELECT host, port, database_name, username, protected_password, schema_name
             FROM firm_databases
             WHERE firm_id = @firm
             """;
@@ -200,7 +272,12 @@ public sealed class FirmDatabaseRegistry
         }
 
         return (
-            new FirmDatabaseLocation(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3)),
+            new FirmDatabaseLocation(
+                reader.GetString(0),
+                reader.GetInt32(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.IsDBNull(5) ? null : reader.GetString(5)),
             reader.GetString(4));
     }
 

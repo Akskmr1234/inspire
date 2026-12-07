@@ -2707,6 +2707,12 @@ const en = {
     fixedHint: 'Code and currency are fixed once the firm is made.',
     setUpHint:
       'The firm is made with a head office, a chart of accounts and an open financial year, like the first one.',
+    storage: 'Where its data is kept',
+    storageSchema: 'Its own schema in the company database',
+    storageDatabase: 'A database of its own',
+    storageShared: 'Shared with the other firms',
+    storageHint:
+      'Fixed once the firm is made. Users and sign-in stay in the configuration database.',
     createdNotice: 'Firm {{name}} added. Sign in again to switch to it from the top bar.',
     updatedNotice: 'Firm {{name}} saved.',
   },
@@ -6017,6 +6023,12 @@ const ar = {
     hint: 'لكل شركة دفاترها الخاصة. اختر من يعمل فيها من الإعدادات › المستخدمون.',
     fixedHint: 'الرمز والعملة ثابتان بعد إنشاء الشركة.',
     setUpHint: 'تُنشأ الشركة بمركز رئيسي ودليل حسابات وسنة مالية مفتوحة، مثل الأولى.',
+    storage: 'مكان حفظ البيانات',
+    storageSchema: 'مخطط خاص بها في قاعدة بيانات الشركة',
+    storageDatabase: 'قاعدة بيانات خاصة بها',
+    storageShared: 'مشتركة مع الشركات الأخرى',
+    storageHint:
+      'لا يتغير بعد إنشاء الشركة. يبقى المستخدمون وتسجيل الدخول في قاعدة بيانات الإعدادات.',
     createdNotice:
       'تمت إضافة الشركة {{name}}. سجّل الدخول مرة أخرى للتبديل إليها من الشريط العلوي.',
     updatedNotice: 'تم حفظ الشركة {{name}}.',

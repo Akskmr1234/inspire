@@ -226,6 +226,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IClock>()));
         services.AddSingleton<FirmRoutingInterceptor>();
         services.AddScoped<IFirmDatabaseAdministration, FirmDatabaseAdministration>();
+        services.AddSingleton<FirmStoreProvisioner>();
 
         // The books: the firm's own database where it has one, else the configuration database.
         services.AddDbContext<ErpDbContext>((serviceProvider, options) =>

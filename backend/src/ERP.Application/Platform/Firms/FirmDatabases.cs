@@ -2,6 +2,19 @@ using ERP.SharedKernel.Results;
 
 namespace ERP.Application.Platform.Firms;
 
+/// <summary>Where a new firm keeps its books, chosen when it is added.</summary>
+public enum FirmStorage
+{
+    /// <summary>In the configuration database, with every other firm's - as before.</summary>
+    Shared = 0,
+
+    /// <summary>In a schema of its own, in the customer's database shared by the customer's firms.</summary>
+    Schema = 1,
+
+    /// <summary>In a database of its own.</summary>
+    Database = 2,
+}
+
 /// <summary>Where a firm's books are to be kept.</summary>
 /// <param name="Host">The PostgreSQL server.</param>
 /// <param name="Port">Its port; 5432 where not given.</param>
