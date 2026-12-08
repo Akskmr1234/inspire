@@ -20,6 +20,7 @@ import {
   type MyAccount,
   type MySession,
 } from '@/lib/account';
+import { accentRamp, isAccent, type ThemeSource } from '@/lib/themes';
 import { useSession, type Language, type Theme } from '@/stores/session';
 import {
   IconBuilding,
@@ -709,6 +710,83 @@ function SessionsCard({
    Preferences
    -------------------------------------------------------------------------- */
 
+/**
+ * The theme chosen for the person - by their role, their branch or the firm - and where
+ * each part of it came from. Where they picked light or dark for themselves, a way back.
+ */
+function AssignedTheme(): React.JSX.Element {
+  const { t } = useTranslation();
+  const assigned = useSession((state) => state.assignedTheme);
+  const ownTheme = useSession((state) => state.ownTheme);
+  const theme = useSession((state) => state.theme);
+  const follow = useSession((state) => state.followAssignedTheme);
+
+  const from = (source: ThemeSource | null): string => {
+    if (source?.level === 'role')
+      return t('themes.fromRole', { name: source.name ?? '' });
+    if (source?.level === 'branch') return t('themes.fromBranch');
+    return t('themes.fromFirm');
+  };
+
+  const rows: (readonly [string, React.ReactNode, string])[] = [];
+
+  if (assigned?.accent && isAccent(assigned.accent)) {
+    rows.push([
+      t('themes.accent'),
+      <span key="accent" className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="size-3.5 rounded-full ring-1 ring-black/10"
+          style={{ background: accentRamp(assigned.accent)[6] }}
+        />
+        {assigned.accent.startsWith('#')
+          ? assigned.accent.toUpperCase()
+          : t(`themes.accents.${assigned.accent}`)}
+      </span>,
+      from(assigned.accentFrom),
+    ]);
+  }
+  if (assigned?.mode)
+    rows.push([t('themes.mode'), t(`themes.${assigned.mode}`), from(assigned.modeFrom)]);
+  if (assigned?.textSize) {
+    rows.push([
+      t('themes.textSize'),
+      t(`themes.${assigned.textSize}`),
+      from(assigned.textSizeFrom),
+    ]);
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-surface-2 p-3">
+      <p className="text-sm font-medium text-ink">{t('themes.yours')}</p>
+      {rows.length === 0 ? (
+        <p className="text-xs text-ink-muted">{t('themes.nothingChosen')}</p>
+      ) : (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+          {rows.map(([label, value, source]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="text-ink">
+                {value} <span className="text-ink-muted">({source})</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {ownTheme && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <p className="text-xs text-ink-muted">
+            {t('themes.ownMode', { mode: t(`themes.${theme}`).toLowerCase() })}
+          </p>
+          <button type="button" className="btn-secondary btn-sm" onClick={follow}>
+            {t('themes.followAssigned')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PreferencesTab(): React.JSX.Element {
   const { t } = useTranslation();
   const { theme, language, setTheme, setLanguage } = useSession();
@@ -772,6 +850,7 @@ function PreferencesTab(): React.JSX.Element {
             </button>
           ))}
         </div>
+        <AssignedTheme />
       </section>
 
       <section className="card card-body space-y-4">

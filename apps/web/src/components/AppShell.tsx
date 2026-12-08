@@ -19,6 +19,7 @@ import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { FirmSwitcher } from '@/components/FirmSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
+import { fetchMyTheme } from '@/lib/themes';
 import { useSession, type Language, type Theme } from '@/stores/session';
 import { brand } from '@/lib/brand';
 import {
@@ -188,6 +189,15 @@ export function AppShell(): React.JSX.Element {
   // See `useSettings.hydrate` and `applyPrimaryDefaults`.
   useEffect(() => {
     void useSettings.getState().hydrate().then(applyPrimaryDefaults);
+  }, []);
+
+  // And the theme the person's role, branch or firm chose for them: the colour and text
+  // size over the application's own, and light or dark unless they picked one themselves.
+  // Kept for the next visit, so it is there from the first paint. See src/lib/themes.ts.
+  useEffect(() => {
+    void fetchMyTheme()
+      .then((theme) => useSession.getState().applyAssignedTheme(theme))
+      .catch(() => undefined);
   }, []);
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);

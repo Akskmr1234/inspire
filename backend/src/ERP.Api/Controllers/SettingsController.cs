@@ -64,6 +64,51 @@ public sealed class SettingsController : ApiControllerBase
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
 
+    /// <summary>Reads the firm's themes: its own, and its branches' and roles'.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The themes, or none where none were chosen.</returns>
+    [HttpGet("themes")]
+    [ProducesResponseType(typeof(FirmThemes), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetThemesAsync(CancellationToken cancellationToken)
+    {
+        Result<FirmThemes> result = await _sender.Send(new GetFirmThemesQuery(), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>Reads the theme of the person signed in, in the firm and branch they are working in.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Each part of the theme, with the role, branch or firm it came from.</returns>
+    /// <remarks>
+    /// Readable by anybody signed in: every screen asks for it as the application opens.
+    /// A part no level chose is null, and the screens keep their own.
+    /// </remarks>
+    [HttpGet("themes/mine")]
+    [ProducesResponseType(typeof(EffectiveTheme), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyThemeAsync(CancellationToken cancellationToken)
+    {
+        Result<EffectiveTheme> result = await _sender.Send(new GetMyThemeQuery(), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>Replaces the firm's themes.</summary>
+    /// <param name="request">The themes, whole.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>No content on success.</returns>
+    [HttpPut("themes")]
+    [RequiresPermission("platform", "setting", "edit")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SaveThemesAsync(
+        [FromBody] FirmThemes request,
+        CancellationToken cancellationToken)
+    {
+        Result result = await _sender.Send(new SaveFirmThemesCommand(request), cancellationToken);
+
+        return result.IsSuccess ? NoContent() : Problem(result.Error);
+    }
+
     /// <summary>Reads one block of the firm's configuration.</summary>
     /// <param name="key">The block's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

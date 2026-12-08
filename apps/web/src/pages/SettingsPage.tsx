@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { PosSettings } from '@/components/settings/PosSettings';
 import { BranchSettings } from '@/components/settings/BranchSettings';
 import { FirmSettings } from '@/components/settings/FirmSettings';
+import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeading } from '@/components/PageHeading';
 import { PageTabs } from '@/components/PageTabs';
@@ -33,6 +34,7 @@ const TABS = [
   'charges',
   'firms',
   'branches',
+  'themes',
   'printing',
   'numbering',
   'data',
@@ -85,6 +87,7 @@ export function SettingsPage(): React.JSX.Element {
       {tab === 'charges' && <AdditionalLedgerSettings />}
       {tab === 'firms' && <FirmSettings />}
       {tab === 'branches' && <BranchSettings />}
+      {tab === 'themes' && <ThemeSettings />}
       {tab === 'printing' && <PrintingSettings />}
       {tab === 'numbering' && <NumberingTab />}
       {tab === 'data' && <DataSettings />}

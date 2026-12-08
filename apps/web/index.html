@@ -31,8 +31,11 @@
         when a browser is set to block site data, and a theme preference is not worth
         failing to boot over.
 
-        The order is the session store's: the person's own choice, then the firm's,
-        then the build's VITE_DEFAULT_THEME (see src/lib/theme.ts), then light.
+        The order is the session store's: the person's own choice, then the one their
+        role, branch or firm chose for them (src/lib/themes.ts), then the firm's from
+        before there were themes, then the build's VITE_DEFAULT_THEME (see
+        src/lib/theme.ts), then light. The colour and text size chosen for them were kept
+        as a stylesheet at their last visit, and go on here too.
       */
       (function () {
         var deployment = '%VITE_DEFAULT_THEME%'.trim().toLowerCase();
@@ -43,8 +46,21 @@
             : 'light';
 
         try {
+          var assigned = localStorage.getItem('erp.assignedTheme');
+          if (assigned === 'system') assigned = prefersDark ? 'dark' : 'light';
+
           var chosen =
-            localStorage.getItem('erp.theme') || localStorage.getItem('erp.defaultTheme');
+            localStorage.getItem('erp.theme') ||
+            assigned ||
+            localStorage.getItem('erp.defaultTheme');
+
+          var css = localStorage.getItem('erp.themeCss');
+          if (css) {
+            var style = document.createElement('style');
+            style.id = 'erp-theme';
+            style.textContent = css;
+            document.head.appendChild(style);
+          }
 
           if (!chosen) {
             try {

@@ -15,14 +15,7 @@ import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
-import {
-  IconCheck,
-  IconClose,
-  IconMoon,
-  IconPlus,
-  IconSparkles,
-  IconSun,
-} from '@/components/icons';
+import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
 import { currentBranchId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import {
@@ -53,7 +46,7 @@ import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { populateSampleTransactions } from '@/lib/sampleData';
 import { statesFor, TaxRegime } from '@/lib/states';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { setDefaultAppTheme, useSession } from '@/stores/session';
+import { useSession } from '@/stores/session';
 import {
   DECIMAL_CHOICES,
   ratesFor,
@@ -109,7 +102,6 @@ function Cards({ children }: { readonly children: React.ReactNode }): React.JSX.
 export function GeneralSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
-  const theme = useSession((state) => state.theme);
   const [ratesDraft, setRatesDraft] = useState(settings.taxRates.join(', '));
 
   // The branch this session is working in, whose decimal places the control below
@@ -149,32 +141,15 @@ export function GeneralSettings(): React.JSX.Element {
         />
 
         <Field label={t('prefs.theme')} hint={t('prefs.themeHint')}>
-          <div className="flex flex-wrap gap-2">
-            {(['light', 'dark'] as const).map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                onClick={() => {
-                  settings.update({ firmTheme: choice });
-                  setDefaultAppTheme(choice);
-                }}
-                aria-pressed={theme === choice}
-                className={clsx(
-                  'flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition',
-                  theme === choice
-                    ? 'border-brand-600 bg-brand-500/10 text-brand-700 ring-1 ring-brand-600 dark:text-brand-300'
-                    : 'border-line bg-surface text-ink hover:bg-surface-2',
-                )}
-              >
-                {choice === 'light' ? (
-                  <IconSun className="size-4 text-amber-500" />
-                ) : (
-                  <IconMoon className="size-4 text-indigo-400" />
-                )}
-                {choice === 'light' ? t('prefs.light') : t('prefs.dark')}
-              </button>
-            ))}
-          </div>
+          <p className="text-sm text-ink-muted">
+            {t('themes.inGeneral')}{' '}
+            <Link
+              to="/settings?tab=themes"
+              className="font-medium text-brand-600 hover:underline dark:text-brand-300"
+            >
+              {t('themes.openThemes')}
+            </Link>
+          </p>
         </Field>
       </SettingsCard>
 
