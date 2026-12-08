@@ -165,6 +165,13 @@ public sealed class SaveFirmSettingCommandHandler : ICommandHandler<SaveFirmSett
                 "FirmSetting.Reserved", "The firm's policies are saved through their own endpoint."));
         }
 
+        // The themes, likewise: the screens apply them as they are, so they are read first.
+        if (key == FirmThemes.Key)
+        {
+            return Result.Failure(Error.Validation(
+                "FirmSetting.Reserved", "The firm's themes are saved through their own endpoint."));
+        }
+
         FirmSetting? existing = await _settings.FindAsync(firmId, key, cancellationToken);
 
         // Pictures in it - a logo on the printed documents - go to file storage when it is

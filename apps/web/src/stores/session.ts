@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import * as api from '@/lib/api';
 import { deploymentTheme, resolveThemeDefault } from '@/lib/theme';
+import {
+  ASSIGNED_MODE_KEY,
+  applyThemeCss,
+  rememberThemeCss,
+  themeCss,
+  type EffectiveTheme,
+} from '@/lib/themes';
 import { useSettings } from '@/stores/settings';
 
 export type Theme = 'light' | 'dark';
@@ -13,6 +20,13 @@ interface SessionState {
   readonly mustChangePassword: boolean;
   readonly permissions: ReadonlySet<string>;
   readonly theme: Theme;
+  /**
+   * The theme the person's role, branch or firm chose for them, as the server last said;
+   * null until it has. Their own light or dark, where they picked one, is over its mode.
+   */
+  readonly assignedTheme: EffectiveTheme | null;
+  /** Whether the person picked light or dark for themselves on this device. */
+  readonly ownTheme: boolean;
   readonly language: Language;
 
   restore: () => Promise<void>;
@@ -30,6 +44,10 @@ interface SessionState {
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
   setTheme: (theme: Theme) => void;
+  /** Applies the theme the person's role, branch or firm chose for them. */
+  applyAssignedTheme: (theme: EffectiveTheme) => void;
+  /** Drops the person's own light or dark, so the one chosen for them applies. */
+  followAssignedTheme: () => void;
   setDefaultTheme: (theme: Theme) => void;
   setDisplayName: (displayName: string) => void;
   setLanguage: (language: Language) => void;
@@ -58,10 +76,36 @@ const THEME_KEY = 'erp.theme';
 const DEFAULT_THEME_KEY = 'erp.defaultTheme';
 const LANGUAGE_KEY = 'erp.language';
 
+function prefersDark(): boolean {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function readOwnTheme(): Theme | null {
+  try {
+    const userStored = localStorage.getItem(THEME_KEY);
+    return userStored === 'light' || userStored === 'dark' ? userStored : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The theme to show: the person's own choice, then the one their role, branch or firm
+ * chose (see src/lib/themes.ts), then the firm's from before there were themes, then the
+ * deployment's. index.html makes the same decision before the first paint.
+ */
 function readTheme(): Theme {
-  const userStored = localStorage.getItem(THEME_KEY);
-  if (userStored === 'light' || userStored === 'dark') {
-    return userStored;
+  const own = readOwnTheme();
+  if (own) {
+    return own;
+  }
+
+  const assigned = localStorage.getItem(ASSIGNED_MODE_KEY);
+  if (assigned === 'light' || assigned === 'dark') {
+    return assigned;
+  }
+  if (assigned === 'system') {
+    return prefersDark() ? 'dark' : 'light';
   }
 
   const defaultStored = localStorage.getItem(DEFAULT_THEME_KEY);
@@ -74,10 +118,27 @@ function readTheme(): Theme {
     return firm;
   }
 
-  return resolveThemeDefault(
-    deploymentTheme,
-    window.matchMedia('(prefers-color-scheme: dark)').matches,
-  );
+  return resolveThemeDefault(deploymentTheme, prefersDark());
+}
+
+/** Keeps, or forgets, the mode chosen for the person, for readTheme and the next visit. */
+function rememberAssignedMode(mode: EffectiveTheme['mode']): void {
+  try {
+    if (mode) localStorage.setItem(ASSIGNED_MODE_KEY, mode);
+    else localStorage.removeItem(ASSIGNED_MODE_KEY);
+  } catch {
+    // Storage refused: the mode still applies for this visit.
+  }
+}
+
+/**
+ * Takes off whatever theme was chosen for the last person signed in here, so the next
+ * one - on a shared counter - does not open in it.
+ */
+function forgetAssignedTheme(): void {
+  rememberAssignedMode(null);
+  rememberThemeCss('');
+  applyThemeCss('');
 }
 
 /**
@@ -173,6 +234,8 @@ export const useSession = create<SessionState>((set, get) => ({
   mustChangePassword: false,
   permissions: new Set<string>(),
   theme: readTheme(),
+  assignedTheme: null,
+  ownTheme: readOwnTheme() !== null,
   language: readLanguage(),
 
   restore: async () => {
@@ -236,8 +299,12 @@ export const useSession = create<SessionState>((set, get) => ({
   changePassword: async (currentPassword, newPassword) => {
     await api.changePassword(currentPassword, newPassword);
     api.clearSession();
+    forgetAssignedTheme();
+    applyPresentation(readTheme(), get().language);
 
     set({
+      theme: readTheme(),
+      assignedTheme: null,
       status: 'signedOut',
       displayName: null,
       tenantCode: null,
@@ -248,8 +315,12 @@ export const useSession = create<SessionState>((set, get) => ({
 
   signOut: async () => {
     await api.logout();
+    forgetAssignedTheme();
+    applyPresentation(readTheme(), get().language);
 
     set({
+      theme: readTheme(),
+      assignedTheme: null,
       status: 'signedOut',
       displayName: null,
       tenantCode: null,
@@ -261,7 +332,34 @@ export const useSession = create<SessionState>((set, get) => ({
   setTheme: (theme) => {
     localStorage.setItem(THEME_KEY, theme);
     withThemeTransition(() => applyPresentation(theme, get().language));
-    set({ theme });
+    set({ theme, ownTheme: true });
+  },
+
+  applyAssignedTheme: (assigned) => {
+    rememberAssignedMode(assigned.mode);
+
+    const css = themeCss(assigned.accent, assigned.textSize);
+    applyThemeCss(css);
+    rememberThemeCss(css);
+
+    const theme = readTheme();
+    if (theme !== get().theme) {
+      withThemeTransition(() => applyPresentation(theme, get().language));
+    }
+
+    set({ assignedTheme: assigned, theme });
+  },
+
+  followAssignedTheme: () => {
+    try {
+      localStorage.removeItem(THEME_KEY);
+    } catch {
+      // Storage refused: nothing was kept to drop.
+    }
+
+    const theme = readTheme();
+    withThemeTransition(() => applyPresentation(theme, get().language));
+    set({ theme, ownTheme: false });
   },
 
   setDefaultTheme: (theme) => {

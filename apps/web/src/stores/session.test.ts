@@ -45,3 +45,51 @@ it('clears the requirement with the session', () => {
   api.clearSession();
   expect(api.currentPasswordChangeRequired()).toBe(false);
 });
+
+it('shows the theme chosen for the person unless they picked their own light or dark', () => {
+  localStorage.removeItem('erp.theme');
+  const assigned = {
+    mode: 'dark',
+    modeFrom: { level: 'branch' },
+    accent: 'teal',
+    accentFrom: { level: 'role', name: 'Cashier' },
+    textSize: null,
+    textSizeFrom: null,
+  } as const;
+
+  useSession.getState().applyAssignedTheme(assigned);
+  expect(useSession.getState().theme).toBe('dark');
+  expect(document.getElementById('erp-theme')?.textContent).toContain(
+    '--color-brand-600',
+  );
+  expect(localStorage.getItem('erp.themeCss')).toContain('--color-brand-600');
+
+  // Their own choice wins over it, and they can go back to it.
+  useSession.getState().setTheme('light');
+  useSession.getState().applyAssignedTheme(assigned);
+  expect(useSession.getState().theme).toBe('light');
+
+  useSession.getState().followAssignedTheme();
+  expect(useSession.getState().theme).toBe('dark');
+  expect(useSession.getState().ownTheme).toBe(false);
+});
+
+it('takes the theme off when the person signs out, for whoever signs in next', async () => {
+  localStorage.removeItem('erp.theme');
+  useSession.getState().applyAssignedTheme({
+    mode: 'dark',
+    modeFrom: { level: 'firm' },
+    accent: 'rose',
+    accentFrom: { level: 'firm' },
+    textSize: 'large',
+    textSizeFrom: { level: 'firm' },
+  });
+
+  await useSession.getState().signOut();
+
+  expect(document.getElementById('erp-theme')).toBeNull();
+  expect(localStorage.getItem('erp.themeCss')).toBeNull();
+  expect(localStorage.getItem('erp.assignedTheme')).toBeNull();
+  expect(useSession.getState().theme).toBe('light');
+  expect(document.documentElement.classList.contains('dark')).toBe(false);
+});

@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
 
         services.AddScoped<IFirmPolicyReader, FirmPolicyReader>();
+        services.AddScoped<IFirmThemeReader, FirmThemeReader>();
         services.AddScoped<IMasterCodes, MasterCodes>();
         services.AddScoped<IDocumentVisibility, DocumentVisibility>();
 

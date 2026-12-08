@@ -128,6 +128,7 @@ public static class DependencyInjection
         services.AddScoped<ICashFlowReader, CashFlowReader>();
         services.AddScoped<ITaxReturnReader, TaxReturnReader>();
         services.AddScoped<IMenuReader, MenuReader>();
+        services.AddScoped<IUserRoleReader, UserRoleReader>();
         services.AddScoped<IMenuAdministrationReader, MenuAdministrationReader>();
         services.AddScoped<IMenuItemRepository, MenuItemRepository>();
         services.AddScoped<IGridLayoutRepository, GridLayoutRepository>();
