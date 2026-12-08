@@ -17,7 +17,11 @@ public sealed class Brand : AggregateRoot<BrandId>, IFirmScoped, IAuditable
     public const int MaximumCodeLength = 30;
 
     /// <summary>The code the Primary brand is made with.</summary>
-    public const string PrimaryCode = "PRIMARY";
+    /// <remarks>The same as the Primary category's: see <see cref="Category.PrimaryCode"/>.</remarks>
+    public const string PrimaryCode = Category.PrimaryCode;
+
+    /// <summary>The code the Primary brand has where another brand already held <see cref="PrimaryCode"/>.</summary>
+    public const string FallbackPrimaryCode = Category.FallbackPrimaryCode;
 
     /// <summary>The name the Primary brand is made with.</summary>
     public const string PrimaryName = "Primary";

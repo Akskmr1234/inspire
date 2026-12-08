@@ -21,7 +21,19 @@ public sealed class Category : AggregateRoot<CategoryId>, IFirmScoped, IAuditabl
     public const int MaximumCodeLength = 30;
 
     /// <summary>The code the Primary category is made with.</summary>
-    public const string PrimaryCode = "PRIMARY";
+    /// <remarks>
+    /// A number, like the codes the master gives itself, and the one after the first of
+    /// those: the master's own numbering starts at 10000 and passes over it. A firm whose
+    /// 10001 was already taken when its Primary category was made has it as
+    /// <see cref="FallbackPrimaryCode"/> instead.
+    /// </remarks>
+    public const string PrimaryCode = "10001";
+
+    /// <summary>
+    /// The code the Primary category has where another category already held
+    /// <see cref="PrimaryCode"/>: the code every Primary category had before.
+    /// </summary>
+    public const string FallbackPrimaryCode = "PRIMARY";
 
     /// <summary>The name the Primary category is made with.</summary>
     public const string PrimaryName = "Primary";

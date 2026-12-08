@@ -150,7 +150,10 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
         INSERT INTO categories (
             id, tenant_id, firm_id, code, name, name_arabic, is_active, is_primary,
             created_at_utc, created_by)
-        SELECT gen_random_uuid(), firm.tenant_id, firm.id, @code, @name, @nameArabic, true, true,
+        SELECT gen_random_uuid(), firm.tenant_id, firm.id,
+               CASE WHEN EXISTS (SELECT 1 FROM categories WHERE firm_id = @firm AND code = @code)
+                    THEN @fallbackCode ELSE @code END,
+               @name, @nameArabic, true, true,
                now(), '00000000-0000-0000-0000-00000000513e'::uuid
         FROM firms firm
         WHERE firm.id = @firm
@@ -172,7 +175,10 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
         INSERT INTO brands (
             id, tenant_id, firm_id, code, name, name_arabic, is_active, is_primary,
             created_at_utc, created_by)
-        SELECT gen_random_uuid(), firm.tenant_id, firm.id, @code, @name, @nameArabic, true, true,
+        SELECT gen_random_uuid(), firm.tenant_id, firm.id,
+               CASE WHEN EXISTS (SELECT 1 FROM brands WHERE firm_id = @firm AND code = @code)
+                    THEN @fallbackCode ELSE @code END,
+               @name, @nameArabic, true, true,
                now(), '00000000-0000-0000-0000-00000000513e'::uuid
         FROM firms firm
         WHERE firm.id = @firm
@@ -188,7 +194,10 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
         INSERT INTO warehouses (
             id, tenant_id, firm_id, code, name, name_arabic, is_default, is_active, is_transit,
             created_at_utc, created_by)
-        SELECT gen_random_uuid(), firm.tenant_id, firm.id, @code, @name, @nameArabic,
+        SELECT gen_random_uuid(), firm.tenant_id, firm.id,
+               CASE WHEN EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND code = @code)
+                    THEN @fallbackCode ELSE @code END,
+               @name, @nameArabic,
                NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_default),
                true, false, now(), '00000000-0000-0000-0000-00000000513e'::uuid
         FROM firms firm
@@ -365,7 +374,9 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
     /// <para>
     /// A record somebody already called Primary is adopted rather than doubled: it
     /// becomes the Primary one, and is switched back on if it had been withdrawn.
-    /// Otherwise one is added. One statement, and a filtered unique index allows one
+    /// Otherwise one is added, coded <see cref="Category.PrimaryCode"/> - or, where
+    /// another record already holds that code, the <see cref="Category.FallbackPrimaryCode"/>
+    /// every Primary record had before. One statement, and a filtered unique index allows one
     /// Primary record per firm, so two lists read at the same moment cannot add two;
     /// the second finds nothing to do.
     /// </para>
@@ -373,14 +384,16 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
     private async Task EnsurePrimaryAsync(string table, FirmId firmId, CancellationToken cancellationToken)
     {
         // One statement per table, written out whole, so nothing is ever spliced into SQL.
-        string sql = table == "brands" ? PrimaryBrandSql : PrimaryCategorySql;
+        bool brands = table == "brands";
 
         await _context.Database.ExecuteSqlRawAsync(
-            sql,
+            brands ? PrimaryBrandSql : PrimaryCategorySql,
             [
                 new Npgsql.NpgsqlParameter("firm", firmId.Value),
-                new Npgsql.NpgsqlParameter("code", Category.PrimaryCode),
-                new Npgsql.NpgsqlParameter("name", Category.PrimaryName),
+                new Npgsql.NpgsqlParameter("code", brands ? Brand.PrimaryCode : Category.PrimaryCode),
+                new Npgsql.NpgsqlParameter(
+                    "fallbackCode", brands ? Brand.FallbackPrimaryCode : Category.FallbackPrimaryCode),
+                new Npgsql.NpgsqlParameter("name", brands ? Brand.PrimaryName : Category.PrimaryName),
                 new Npgsql.NpgsqlParameter("nameArabic", PrimaryNameArabic),
             ],
             cancellationToken);
@@ -396,8 +409,9 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
             PrimaryWarehouseSql,
             [
                 new Npgsql.NpgsqlParameter("firm", firmId.Value),
-                new Npgsql.NpgsqlParameter("code", Category.PrimaryCode),
-                new Npgsql.NpgsqlParameter("name", Category.PrimaryName),
+                new Npgsql.NpgsqlParameter("code", Warehouse.PrimaryCode),
+                new Npgsql.NpgsqlParameter("fallbackCode", Warehouse.FallbackPrimaryCode),
+                new Npgsql.NpgsqlParameter("name", Warehouse.PrimaryName),
                 new Npgsql.NpgsqlParameter("nameArabic", PrimaryNameArabic),
             ],
             cancellationToken);
