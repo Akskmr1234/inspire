@@ -31,13 +31,15 @@ public sealed class MasterCodeEndpointTests
 
         // A typed code is kept as typed, and the sequence does not move for it - even when
         // the code typed is the number the sequence would have issued next.
-        string typed = (issued + 1).ToString(CultureInfo.InvariantCulture);
+        string typed = await NextFreeBrandCodeAsync(client, issued);
         Guid manual = await CreateAsync(client, "brands", new { Name = $"Typed {tag}", Code = typed });
         (await BrandCodeAsync(client, manual)).ShouldBe(typed);
 
         // So the next issued code steps over it rather than clashing with it.
+        string stepped = await NextFreeBrandCodeAsync(client, issued);
+        stepped.ShouldNotBe(typed);
         Guid next = await CreateAsync(client, "brands", new { Name = $"Galaxy next {tag}" });
-        (await BrandCodeAsync(client, next)).ShouldBe((issued + 2).ToString(CultureInfo.InvariantCulture));
+        (await BrandCodeAsync(client, next)).ShouldBe(stepped);
 
         // A typed code another brand holds is refused, as is a name it holds in any case.
         (await client.PostAsJsonAsync($"{Inventory}/brands", new { Name = $"Other {tag}", Code = typed }))
@@ -46,8 +48,9 @@ public sealed class MasterCodeEndpointTests
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         // A name with no Latin letters is numbered like any other.
+        string following = await NextFreeBrandCodeAsync(client, long.Parse(stepped, CultureInfo.InvariantCulture));
         Guid arabic = await CreateAsync(client, "brands", new { Name = $"سامسونج {tag}" });
-        (await BrandCodeAsync(client, arabic)).ShouldBe((issued + 3).ToString(CultureInfo.InvariantCulture));
+        (await BrandCodeAsync(client, arabic)).ShouldBe(following);
     }
 
     [Fact]
@@ -100,6 +103,28 @@ public sealed class MasterCodeEndpointTests
             .StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await client.GetFromJsonAsync<List<CategorySummary>>($"{Inventory}/categories?includeInactive=true"))!
             .Single(category => category.Id == watches).ParentId.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// The first number past <paramref name="after"/> that no brand holds, which is the code
+    /// the sequence issues next: it passes over a typed code, and the Primary brand's 10001.
+    /// </summary>
+    private static async Task<string> NextFreeBrandCodeAsync(HttpClient client, long after)
+    {
+        HashSet<string> held =
+        [
+            .. (await client.GetFromJsonAsync<List<BrandSummary>>($"{Inventory}/brands?includeInactive=true"))!
+                .Select(brand => brand.Code),
+        ];
+
+        long candidate = after + 1;
+
+        while (held.Contains(candidate.ToString(CultureInfo.InvariantCulture)))
+        {
+            candidate++;
+        }
+
+        return candidate.ToString(CultureInfo.InvariantCulture);
     }
 
     private static async Task<string> BrandCodeAsync(HttpClient client, Guid id) =>

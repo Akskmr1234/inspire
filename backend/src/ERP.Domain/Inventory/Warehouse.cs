@@ -31,6 +31,18 @@ public sealed class Warehouse : AggregateRoot<WarehouseId>, IFirmScoped, IAudita
     /// <summary>The longest a warehouse name may be.</summary>
     public const int MaximumNameLength = 100;
 
+    /// <summary>
+    /// The code of the Primary warehouse, the one a firm with no warehouse of its own is
+    /// given. The same as the Primary category's: see <see cref="Category.PrimaryCode"/>.
+    /// </summary>
+    public const string PrimaryCode = Category.PrimaryCode;
+
+    /// <summary>The code the Primary warehouse has where another warehouse already held <see cref="PrimaryCode"/>.</summary>
+    public const string FallbackPrimaryCode = Category.FallbackPrimaryCode;
+
+    /// <summary>The name the Primary warehouse is made with.</summary>
+    public const string PrimaryName = Category.PrimaryName;
+
     /// <summary>The longest an address may be.</summary>
     public const int MaximumAddressLength = 500;
 
