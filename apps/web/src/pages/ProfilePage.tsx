@@ -748,6 +748,13 @@ function AssignedTheme(): React.JSX.Element {
   }
   if (assigned?.mode)
     rows.push([t('themes.mode'), t(`themes.${assigned.mode}`), from(assigned.modeFrom)]);
+  if (assigned?.sidebar) {
+    rows.push([
+      t('themes.sidebar'),
+      t(`themes.sidebarShort.${assigned.sidebar}`),
+      from(assigned.sidebarFrom ?? null),
+    ]);
+  }
   if (assigned?.textSize) {
     rows.push([
       t('themes.textSize'),

@@ -18,13 +18,21 @@ import { request } from '@/lib/api';
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 /** How large the text is drawn. */
-export type TextSize = 'small' | 'normal' | 'large';
+export type TextSize = 'xsmall' | 'small' | 'normal' | 'large';
+
+/**
+ * How the menu down the side is coloured: as the application has it, a light wash of the
+ * accent, or a deep shade of it with light text. The stylesheet draws each, from the
+ * accent's own ramp: see `.app-sidebar` in index.css.
+ */
+export type SidebarStyle = 'plain' | 'tinted' | 'solid';
 
 /** One level's theme; a part left null is the level below's. */
 export interface ThemeChoice {
   readonly mode?: ThemeMode | null;
   readonly accent?: string | null;
   readonly textSize?: TextSize | null;
+  readonly sidebar?: SidebarStyle | null;
 }
 
 /** A branch's theme. */
@@ -61,6 +69,8 @@ export interface EffectiveTheme {
   readonly accentFrom: ThemeSource | null;
   readonly textSize: TextSize | null;
   readonly textSizeFrom: ThemeSource | null;
+  readonly sidebar?: SidebarStyle | null;
+  readonly sidebarFrom?: ThemeSource | null;
 }
 
 /** A named accent: a hue, and how colourful it is beside the application's own. */
@@ -126,6 +136,7 @@ const DARK_SURFACES: readonly (readonly [string, number, number])[] = [
 
 /** The root font size for each text size. */
 const TEXT_SIZES: Readonly<Record<TextSize, string>> = {
+  xsmall: '87.5%',
   small: '93.75%',
   normal: '100%',
   large: '112.5%',
@@ -245,14 +256,19 @@ export function previewVariables(
     variables[`--color-brand-${STEPS[step]}`] = colour;
   });
 
+  // The --color- names the utilities read, as well as the --app- ones beneath them:
+  // those are resolved once, at the root, so setting them here alone would change nothing.
   for (const [name, lightness, c] of dark ? DARK_SURFACES : LIGHT_SURFACES) {
-    variables[`--app-${name}`] =
-      `oklch(${lightness} ${number(c * Math.min(chroma, 1))} ${hue})`;
+    const colour = `oklch(${lightness} ${number(c * Math.min(chroma, 1))} ${hue})`;
+    variables[`--app-${name}`] = colour;
+    variables[`--color-${name}`] = colour;
   }
 
-  variables['--app-surface'] = dark
+  const surface = dark
     ? `oklch(0.195 ${number(0.022 * Math.min(chroma, 1))} ${hue})`
     : 'oklch(1 0 0)';
+  variables['--app-surface'] = surface;
+  variables['--color-surface'] = surface;
 
   return variables;
 }
@@ -262,6 +278,14 @@ export const THEME_CSS_KEY = 'erp.themeCss';
 
 /** Where the mode the person's role, branch or firm chose is kept between visits. */
 export const ASSIGNED_MODE_KEY = 'erp.assignedTheme';
+
+/** Where the side menu's colouring chosen for the person is kept between visits. */
+export const ASSIGNED_SIDEBAR_KEY = 'erp.assignedSidebar';
+
+/** Whether a side menu colouring is one the stylesheet draws. */
+export function isSidebarStyle(value: unknown): value is SidebarStyle {
+  return value === 'plain' || value === 'tinted' || value === 'solid';
+}
 
 const STYLE_ID = 'erp-theme';
 
@@ -310,7 +334,9 @@ export function saveFirmThemes(themes: FirmThemes): Promise<void> {
 
 /** Whether a theme chooses nothing at all. */
 export function isEmptyChoice(choice: ThemeChoice | null | undefined): boolean {
-  return !choice || (!choice.mode && !choice.accent && !choice.textSize);
+  return (
+    !choice || (!choice.mode && !choice.accent && !choice.textSize && !choice.sidebar)
+  );
 }
 
 /**
@@ -325,5 +351,6 @@ export function layer(
     mode: over?.mode ?? under?.mode ?? null,
     accent: over?.accent ?? under?.accent ?? null,
     textSize: over?.textSize ?? under?.textSize ?? null,
+    sidebar: over?.sidebar ?? under?.sidebar ?? null,
   };
 }

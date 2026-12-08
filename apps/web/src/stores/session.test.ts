@@ -57,8 +57,14 @@ it('shows the theme chosen for the person unless they picked their own light or 
     textSizeFrom: null,
   } as const;
 
-  useSession.getState().applyAssignedTheme(assigned);
+  useSession.getState().applyAssignedTheme({
+    ...assigned,
+    sidebar: 'solid',
+    sidebarFrom: { level: 'firm' },
+  });
   expect(useSession.getState().theme).toBe('dark');
+  expect(useSession.getState().sidebar).toBe('solid');
+  expect(localStorage.getItem('erp.assignedSidebar')).toBe('solid');
   expect(document.getElementById('erp-theme')?.textContent).toContain(
     '--color-brand-600',
   );
@@ -83,9 +89,14 @@ it('takes the theme off when the person signs out, for whoever signs in next', a
     accentFrom: { level: 'firm' },
     textSize: 'large',
     textSizeFrom: { level: 'firm' },
+    sidebar: 'tinted',
+    sidebarFrom: { level: 'firm' },
   });
 
   await useSession.getState().signOut();
+
+  expect(useSession.getState().sidebar).toBeNull();
+  expect(localStorage.getItem('erp.assignedSidebar')).toBeNull();
 
   expect(document.getElementById('erp-theme')).toBeNull();
   expect(localStorage.getItem('erp.themeCss')).toBeNull();

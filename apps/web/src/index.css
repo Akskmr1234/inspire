@@ -1398,6 +1398,75 @@
 }
 
 /* ========================================================================
+   The side menu in a theme's colour
+
+   A firm, branch or role can colour the menu down the side (src/lib/themes.ts):
+   `tinted` washes it in the lightest steps of the accent, `solid` fills it with a
+   deep one and turns its text light. Both read the accent's ramp, so they follow
+   whatever colour the theme chose, or the application's own where it chose none.
+
+   Outside the layers on purpose: the sidebar's own background is a utility and the
+   links' colours are components, and a theme has to win over both. Inside the
+   sidebar the colour tokens are redefined rather than each element restyled, so
+   everything already drawn from them - hovers, hairlines, the account card in the
+   phone drawer - follows without a rule of its own. The --color- names, not the
+   --app- ones beneath them: those are read once, at the root, so redefining them
+   further down would change nothing.
+   ======================================================================== */
+
+.app-sidebar[data-sidebar='tinted'] {
+  background-color: var(--color-brand-50);
+  --color-surface-2: var(--color-brand-100);
+  --color-surface-3: var(--color-brand-100);
+  --color-line: color-mix(in oklab, var(--color-brand-200) 75%, transparent);
+}
+
+.app-sidebar[data-sidebar='tinted'] .nav-link-active {
+  background-color: var(--color-brand-100);
+}
+
+.dark .app-sidebar[data-sidebar='tinted'] {
+  background-color: color-mix(in oklab, var(--color-brand-900) 45%, var(--app-canvas));
+  --color-surface-2: color-mix(in oklab, var(--color-brand-800) 45%, var(--app-canvas));
+  --color-surface-3: color-mix(in oklab, var(--color-brand-800) 55%, var(--app-canvas));
+  --color-line: color-mix(in oklab, var(--color-brand-700) 45%, transparent);
+}
+
+.dark .app-sidebar[data-sidebar='tinted'] .nav-link-active {
+  background-color: color-mix(in oklab, var(--color-brand-500) 24%, transparent);
+}
+
+.app-sidebar[data-sidebar='solid'] {
+  color-scheme: dark;
+  background-color: var(--color-brand-800);
+  border-color: transparent;
+  --color-ink: oklch(0.99 0 0);
+  --color-ink-muted: oklch(1 0 0 / 0.8);
+  --color-ink-subtle: oklch(1 0 0 / 0.62);
+  --color-line: oklch(1 0 0 / 0.16);
+  --color-line-strong: oklch(1 0 0 / 0.3);
+  --color-surface-2: oklch(1 0 0 / 0.08);
+  --color-surface-3: oklch(1 0 0 / 0.13);
+}
+
+.dark .app-sidebar[data-sidebar='solid'] {
+  background-color: var(--color-brand-950);
+}
+
+.app-sidebar[data-sidebar='solid']
+  :is(.nav-link-active, .nav-group-active, .app-brand-badge) {
+  color: oklch(1 0 0);
+}
+
+.app-sidebar[data-sidebar='solid'] :is(.nav-link-active, .app-brand-badge) {
+  background-color: oklch(1 0 0 / 0.16);
+}
+
+.app-sidebar[data-sidebar='solid'] .nav-link-active::before {
+  background-color: oklch(1 0 0);
+}
+
+/* ========================================================================
    Print
 
    An accounting application is printed constantly: a trial balance goes to the

@@ -28,7 +28,7 @@ public sealed class ThemeEndpointTests
 
         HttpResponseMessage saved = await admin.PutAsJsonAsync(Themes, new FirmThemes(
             new ThemeChoice("dark", "teal"),
-            [new BranchTheme(branch, new ThemeChoice(Accent: "orange", TextSize: "large"))],
+            [new BranchTheme(branch, new ThemeChoice(Accent: "orange", TextSize: "large", Sidebar: "Solid"))],
             [new RoleTheme(role, new ThemeChoice(Accent: "#12AB34"))]));
         saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync());
 
@@ -46,6 +46,7 @@ public sealed class ThemeEndpointTests
         inBranch.Accent.ShouldBe("orange");
         inBranch.AccentFrom.ShouldBe(new ThemeSource("branch", branch));
         inBranch.TextSize.ShouldBe("large");
+        inBranch.Sidebar.ShouldBe("solid");
 
         // Somebody holding the role, in the same branch: the role's colour wins.
         EffectiveTheme withRole = (await clerk.GetFromJsonAsync<EffectiveTheme>($"{Themes}/mine"))!;
@@ -76,6 +77,11 @@ public sealed class ThemeEndpointTests
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await admin.PutAsJsonAsync(Themes, new FirmThemes(new ThemeChoice(TextSize: "huge"))))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(new ThemeChoice(Sidebar: "striped"))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(new ThemeChoice(TextSize: "xsmall"))))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await admin.PutAsJsonAsync(Themes, FirmThemes.Empty)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await admin.PutAsJsonAsync(Themes, new FirmThemes(
             null,
             [new BranchTheme(branch, new ThemeChoice(Accent: "blue")), new BranchTheme(branch, new ThemeChoice(Accent: "red"))])))
