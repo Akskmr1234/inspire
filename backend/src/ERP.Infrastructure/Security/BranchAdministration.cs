@@ -1,3 +1,4 @@
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Branches;
 using ERP.Domain.Identity;
@@ -22,22 +23,26 @@ public sealed class BranchAdministration : IBranchAdministration
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
     private readonly FirmStoreProvisioner _provisioner;
+    private readonly IAdministrativeReach _reach;
 
     /// <summary>Initialises a new instance of the <see cref="BranchAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
     /// <param name="provisioner">Keeps the copy of a firm's branches in its own books up to date.</param>
+    /// <param name="reach">Which firms the person signed in administers, whose branches are theirs to change.</param>
     public BranchAdministration(
         ConfigurationDbContext context,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
-        FirmStoreProvisioner provisioner)
+        FirmStoreProvisioner provisioner,
+        IAdministrativeReach reach)
     {
         _context = context;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
         _provisioner = provisioner;
+        _reach = reach;
     }
 
     /// <inheritdoc />
@@ -85,7 +90,7 @@ public sealed class BranchAdministration : IBranchAdministration
                 .FirstOrDefaultAsync(candidate => candidate.Id == FirmId.From(chosen), cancellationToken)
             : await FirmAsync(cancellationToken, tracked: true);
 
-        if (firm is null)
+        if (firm is null || !(await _reach.ReadAsync(cancellationToken)).Reaches(firm.Id))
         {
             return Result.Failure<BranchSummary>(Error.NotFound(
                 "Firm.NotFound", "There is no such firm to add a branch to."));
@@ -133,7 +138,7 @@ public sealed class BranchAdministration : IBranchAdministration
             .FirstOrDefaultAsync(candidate => candidate.Branches.Any(each => each.Id == id), cancellationToken);
         Branch? branch = firm?.Branches.FirstOrDefault(candidate => candidate.Id == id);
 
-        if (branch is null)
+        if (firm is null || branch is null || !(await _reach.ReadAsync(cancellationToken)).Reaches(firm.Id))
         {
             return Result.Failure<BranchSummary>(Error.NotFound(
                 "Branch.NotFound", "That branch does not exist."));
@@ -155,7 +160,7 @@ public sealed class BranchAdministration : IBranchAdministration
 
         Apply(branch, request);
         await _context.SaveChangesAsync(cancellationToken);
-        await _provisioner.SyncAsync(firm!.TenantId, firm.Id, cancellationToken);
+        await _provisioner.SyncAsync(firm.TenantId, firm.Id, cancellationToken);
 
         return Result.Success((await DescribeAsync([branch], cancellationToken))[0]);
     }

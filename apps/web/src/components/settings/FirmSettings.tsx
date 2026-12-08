@@ -26,6 +26,9 @@ export function FirmSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
+  // Adding a firm is the company's decision: a Firm Administrator manages their own firms,
+  // and the server refuses them a new one. Only a role that grants everything holds '*'.
+  const companyAdministrator = useSession((state) => state.permissions.has('*'));
   const [editing, setEditing] = useState<FirmSummary | 'new' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const current = currentFirmId();
@@ -45,7 +48,7 @@ export function FirmSettings(): React.JSX.Element {
       <SettingsCard title={t('firms.title')} wide>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-muted">{t('firms.hint')}</p>
-          {can('platform:firm:create') && (
+          {companyAdministrator && (
             <button
               type="button"
               className="btn-primary btn-sm"

@@ -18,6 +18,8 @@ const createUser = vi.fn<(body: SaveUser) => Promise<UserSummary>>();
 const updateUser = vi.fn<(id: string, body: SaveUser) => Promise<UserSummary>>();
 const renewSession = vi.fn<() => Promise<boolean>>();
 let users: UserSummary[] = [];
+/** The firm the session is working in; null where none is known. */
+let here: string | null = null;
 
 vi.mock('@/lib/users', async () => {
   const actual = await vi.importActual<typeof import('@/lib/users')>('@/lib/users');
@@ -39,6 +41,7 @@ vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
     ...actual,
+    currentFirmId: () => here,
     currentUserId: () => 'me',
     getStoredTenantCode: () => 'inspire',
     renewSession: () => renewSession(),
@@ -109,6 +112,7 @@ const echo = (body: SaveUser, userId = 'new'): UserSummary =>
 
 beforeEach(() => {
   users = [];
+  here = null;
   createUser.mockReset().mockImplementation(async (body) => echo(body));
   updateUser.mockReset().mockImplementation(async (id, body) => echo(body, id));
   renewSession.mockReset().mockResolvedValue(true);
@@ -122,6 +126,23 @@ const firmGroup = (firmId: string): HTMLElement => {
 };
 
 describe('UsersPage', () => {
+  it('starts a new user in the branches of the firm being worked in, and no other firm', async () => {
+    here = 'marasim';
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
+
+    for (const box of within(firmGroup('marasim')).getAllByRole('checkbox')) {
+      expect((box as HTMLInputElement).checked).toBe(true);
+    }
+    for (const firmId of ['inspire', 'startech']) {
+      for (const box of within(firmGroup(firmId)).getAllByRole('checkbox')) {
+        expect((box as HTMLInputElement).checked).toBe(false);
+      }
+    }
+  });
+
   it('lists every firm’s branches at once, and sends only those left ticked', async () => {
     const userEvents = userEvent.setup();
     renderPage(<UsersPage />);

@@ -24,14 +24,17 @@ public sealed class UsersController : ApiControllerBase
 {
     private readonly IUserAdministration _administration;
     private readonly IMfaAdministration _mfa;
+    private readonly IAdministrativeReach _reach;
 
     /// <summary>Initialises a new instance of the <see cref="UsersController"/> class.</summary>
     /// <param name="administration">User and role administration.</param>
     /// <param name="mfa">Users' second factors.</param>
-    public UsersController(IUserAdministration administration, IMfaAdministration mfa)
+    /// <param name="reach">Whom the person signed in may manage: the people of their own firms.</param>
+    public UsersController(IUserAdministration administration, IMfaAdministration mfa, IAdministrativeReach reach)
     {
         _administration = administration;
         _mfa = mfa;
+        _reach = reach;
     }
 
     /// <summary>Lists the users.</summary>
@@ -113,6 +116,13 @@ public sealed class UsersController : ApiControllerBase
     [ProducesResponseType(typeof(MfaResetResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> ResetMfaAsync(Guid id, CancellationToken cancellationToken)
     {
+        // Only somebody the administrator manages: another firm's people, or an
+        // administrator of the whole company, are not theirs to strip of a second factor.
+        if (!await _reach.ManagesAsync(UserId.From(id), cancellationToken))
+        {
+            return Problem(Error.NotFound("User.NotFound", "That user does not exist."));
+        }
+
         Result<int> result = await _mfa.ResetAsync(UserId.From(id), cancellationToken);
 
         return result.IsSuccess ? Ok(new MfaResetResponse(result.Value)) : Problem(result.Error);
