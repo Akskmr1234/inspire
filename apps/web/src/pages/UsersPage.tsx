@@ -8,6 +8,7 @@ import { CheckField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
 import { IconEye, IconEyeOff } from '@/components/icons';
 import {
+  currentFirmId,
   currentUserId,
   getStoredTenantCode,
   renewSession,
@@ -382,17 +383,19 @@ function UserDialog({
   const [password, setPassword] = useState('');
   const [roleIds, setRoleIds] = useState<readonly string[]>(user?.roleIds ?? []);
   const [active, setActive] = useState(user?.isActive ?? true);
-  // A new user starts in every active branch of every active firm, as before; untick
-  // the ones they keep out of.
+  // A new user starts in every active branch of the firm being worked in, and no other:
+  // tick another firm's branches to give them those too. Starting in every firm made each
+  // new user free of all of them unless somebody thought to untick the rest.
   const [branchIds, setBranchIds] = useState<readonly string[] | null>(
     user?.branchIds ?? null,
   );
   const branches = firms?.flatMap((firm) => firm.branches);
   const queryClient = useQueryClient();
+  const hereFirm = currentFirmId();
   const chosenBranches =
     branchIds ??
     (firms ?? [])
-      .filter((firm) => firm.isActive)
+      .filter((firm) => firm.isActive && (hereFirm === null || firm.firmId === hereFirm))
       .flatMap((firm) => firm.branches)
       .filter((branch) => branch.isActive)
       .map((branch) => branch.branchId);

@@ -32,6 +32,7 @@ public sealed class UserAdministration : IUserAdministration
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
+    private readonly IAdministrativeReach _reach;
 
     /// <summary>Initialises a new instance of the <see cref="UserAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
@@ -40,13 +41,18 @@ public sealed class UserAdministration : IUserAdministration
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The administrator making the change.</param>
     /// <param name="clock">The clock.</param>
+    /// <param name="reach">
+    /// How far the administrator making the change reaches: a Firm Administrator manages only
+    /// the people of their own firms, and gives no right they do not hold themselves.
+    /// </param>
     public UserAdministration(
         ConfigurationDbContext context,
         IPasswordHasher passwordHasher,
         IPermissionChecker permissionChecker,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
-        IClock clock)
+        IClock clock,
+        IAdministrativeReach reach)
     {
         _context = context;
         _passwordHasher = passwordHasher;
@@ -54,6 +60,7 @@ public sealed class UserAdministration : IUserAdministration
         _tenantContext = tenantContext;
         _currentUser = currentUser;
         _clock = clock;
+        _reach = reach;
     }
 
     /// <inheritdoc />
@@ -66,6 +73,23 @@ public sealed class UserAdministration : IUserAdministration
             .Include(user => user.FirmAccess)
             .OrderBy(user => user.UserName)
             .ToListAsync(cancellationToken);
+
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+
+        if (!reach.Unrestricted)
+        {
+            // Somebody who administers only their own firms sees the people of those firms,
+            // and not the administrators of the whole company, whom they cannot manage.
+            HashSet<RoleId> everything = [.. await _context.Roles
+                .Where(role => role.GrantsAllPermissions)
+                .Select(role => role.Id)
+                .ToListAsync(cancellationToken)];
+
+            users = users
+                .Where(user => user.FirmAccess.Any(access => reach.Reaches(access.FirmId))
+                    && !user.Roles.Any(link => everything.Contains(link.RoleId)))
+                .ToList();
+        }
 
         return [.. users.Select(Describe)];
     }
@@ -89,6 +113,13 @@ public sealed class UserAdministration : IUserAdministration
         if (roles.IsFailure)
         {
             return Result.Failure<UserSummary>(roles.Error);
+        }
+
+        Func<Role, bool> grantable = await GrantableAsync(cancellationToken);
+
+        if (roles.Value.FirstOrDefault(role => !grantable(role)) is { } beyond)
+        {
+            return Result.Failure<UserSummary>(Beyond(beyond));
         }
 
         Result<User> created = User.Create(
@@ -119,15 +150,26 @@ public sealed class UserAdministration : IUserAdministration
             user.AssignRole(role.Id);
         }
 
-        // Every firm and branch of the tenant, unless the branches were chosen. Most
-        // firms have one of each, and a user who could sign in but reach no firm would
-        // see an empty screen with no reason.
-        foreach (Firm firm in await _context.Firms.Include(firm => firm.Branches)
-            .ToListAsync(cancellationToken))
+        // Unless the branches were chosen, every branch of the firm the person adding them
+        // is working in - not every firm of the company, which made each new user free of
+        // all of them until somebody thought to untick the rest. A user who could sign in
+        // but reach no firm would see an empty screen with no reason, so it is never none.
+        if (request.BranchIds is null)
         {
-            foreach (Branch branch in firm.Branches)
+            AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+            FirmId? here = _tenantContext.FirmId;
+
+            foreach (Firm firm in await _context.Firms.Include(firm => firm.Branches)
+                .ToListAsync(cancellationToken))
             {
-                user.GrantFirmAccess(firm.Id, branch.Id);
+                bool given = here is { } current
+                    ? firm.Id == current && reach.Reaches(firm.Id)
+                    : reach.Reaches(firm.Id);
+
+                foreach (Branch branch in given ? firm.Branches : [])
+                {
+                    user.GrantFirmAccess(firm.Id, branch.Id);
+                }
             }
         }
 
@@ -162,7 +204,9 @@ public sealed class UserAdministration : IUserAdministration
             .Include(candidate => candidate.FirmAccess)
             .FirstOrDefaultAsync(candidate => candidate.Id == UserId.From(userId), cancellationToken);
 
-        if (user is null)
+        // Somebody outside the administrator's firms, or an administrator of the whole
+        // company, is not theirs to change - and not theirs to know of either.
+        if (user is null || !await _reach.ManagesAsync(user.Id, cancellationToken))
         {
             return Result.Failure<UserSummary>(Error.NotFound(
                 "User.NotFound", "That user does not exist."));
@@ -174,6 +218,21 @@ public sealed class UserAdministration : IUserAdministration
         {
             return Result.Failure<UserSummary>(roles.Error);
         }
+
+        // A role the user already holds may stay whoever saves them; one being given has
+        // to be within the rights of whoever gives it.
+        Func<Role, bool> grantable = await GrantableAsync(cancellationToken);
+        HashSet<RoleId> heldIds = [.. user.Roles.Select(link => link.RoleId)];
+
+        if (roles.Value.FirstOrDefault(role => !heldIds.Contains(role.Id) && !grantable(role)) is { } beyond)
+        {
+            return Result.Failure<UserSummary>(Beyond(beyond));
+        }
+
+        List<Role> heldRoles = await _context.Roles
+            .Include(role => role.Permissions)
+            .Where(role => heldIds.Contains(role.Id))
+            .ToListAsync(cancellationToken);
 
         if (!request.IsActive && user.Id == _currentUser.UserId)
         {
@@ -202,9 +261,14 @@ public sealed class UserAdministration : IUserAdministration
         // than removed and added back as a second row with the same key.
         HashSet<RoleId> wanted = [.. roles.Value.Select(role => role.Id)];
 
+        // And one being taken away, likewise: a role above the administrator's own rights is
+        // left where it is.
         foreach (RoleId held in user.Roles.Select(link => link.RoleId).Where(id => !wanted.Contains(id)).ToList())
         {
-            user.RemoveRole(held);
+            if (heldRoles.Find(role => role.Id == held) is not { } heldRole || grantable(heldRole))
+            {
+                user.RemoveRole(held);
+            }
         }
 
         foreach (RoleId missing in wanted.Where(id => user.Roles.All(link => link.RoleId != id)).ToList())
@@ -257,7 +321,7 @@ public sealed class UserAdministration : IUserAdministration
         User? user = await _context.Users
             .FirstOrDefaultAsync(candidate => candidate.Id == UserId.From(userId), cancellationToken);
 
-        if (user is null)
+        if (user is null || !await _reach.ManagesAsync(user.Id, cancellationToken))
         {
             return Result.Failure(Error.NotFound("User.NotFound", "That user does not exist."));
         }
@@ -309,6 +373,13 @@ public sealed class UserAdministration : IUserAdministration
 
         Role role = created.Value;
 
+        Result within = await EnsureWithinRightsAsync(request.PermissionCodes, cancellationToken);
+
+        if (within.IsFailure)
+        {
+            return Result.Failure<RoleSummary>(within.Error);
+        }
+
         Result named = await EnsureRoleNameFreeAsync(role.Name, null, cancellationToken);
 
         if (named.IsFailure)
@@ -347,6 +418,20 @@ public sealed class UserAdministration : IUserAdministration
             return Result.Failure<RoleSummary>(Error.NotFound("Role.NotFound", "That role does not exist."));
         }
 
+        // Neither a role that already holds more than the administrator's own rights, nor
+        // one changed to: either would let them reach past themselves through it.
+        if (!(await GrantableAsync(cancellationToken))(role))
+        {
+            return Result.Failure<RoleSummary>(BeyondToChange(role));
+        }
+
+        Result within = await EnsureWithinRightsAsync(request.PermissionCodes, cancellationToken);
+
+        if (within.IsFailure)
+        {
+            return Result.Failure<RoleSummary>(within.Error);
+        }
+
         Result renamed = role.Rename(request.Name, request.Description ?? string.Empty);
 
         if (renamed.IsFailure)
@@ -380,11 +465,17 @@ public sealed class UserAdministration : IUserAdministration
     public async Task<Result> DeleteRoleAsync(Guid roleId, CancellationToken cancellationToken = default)
     {
         Role? role = await _context.Roles
+            .Include(candidate => candidate.Permissions)
             .FirstOrDefaultAsync(candidate => candidate.Id == RoleId.From(roleId), cancellationToken);
 
         if (role is null)
         {
             return Result.Failure(Error.NotFound("Role.NotFound", "That role does not exist."));
+        }
+
+        if (!(await GrantableAsync(cancellationToken))(role))
+        {
+            return Result.Failure(BeyondToChange(role));
         }
 
         Result deletable = role.EnsureDeletable();
@@ -446,17 +537,40 @@ public sealed class UserAdministration : IUserAdministration
                 "User.BranchRequired", "Choose at least one branch the user may work in."));
         }
 
-        // Every firm of the tenant: the choice is of branches across all of them, and
-        // a firm left with none is a firm the user no longer works in.
-        List<Firm> firms = await _context.Firms.Include(candidate => candidate.Branches)
-            .ToListAsync(cancellationToken);
+        // Every firm the administrator manages - the whole company's, for its administrators:
+        // the choice is of branches across all of them, and a firm left with none is a firm
+        // the user no longer works in. Firms beyond them are left exactly as they are.
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+        List<Firm> firms = (await _context.Firms.Include(candidate => candidate.Branches)
+            .ToListAsync(cancellationToken))
+            .Where(firm => reach.Reaches(firm.Id))
+            .ToList();
 
-        HashSet<BranchId> wanted = [.. requested.Select(BranchId.From)];
+        // A branch of another firm that the user already works in is not the administrator's
+        // to give or take, so a list that names it - their screen sends back what it was
+        // given - leaves it alone rather than being refused.
+        HashSet<BranchId> wanted = [.. requested.Select(BranchId.From)
+            .Where(id => firms.Exists(firm => firm.Branches.Any(branch => branch.Id == id))
+                || !user.FirmAccess.Any(access => access.BranchId == id))];
 
         if (wanted.Any(id => !firms.Exists(firm => firm.Branches.Any(branch => branch.Id == id))))
         {
             return Result.Failure(Error.Validation(
-                "User.UnknownBranch", "One of the branches chosen is not a branch of any firm."));
+                "User.UnknownBranch",
+                reach.Unrestricted
+                    ? "One of the branches chosen is not a branch of any firm."
+                    : "One of the branches chosen is not a branch of a firm you manage."));
+        }
+
+        // None left here is fine for somebody who still works in a firm beyond these; for
+        // anybody else it would be a user who can do nothing.
+        bool elsewhere = user.FirmAccess.Any(
+            access => access.BranchId is not null && !firms.Exists(firm => firm.Id == access.FirmId));
+
+        if (wanted.Count == 0 && !elsewhere)
+        {
+            return Result.Failure(Error.Validation(
+                "User.BranchRequired", "Choose at least one branch the user may work in."));
         }
 
         foreach (Firm firm in firms)
@@ -556,6 +670,49 @@ public sealed class UserAdministration : IUserAdministration
         return Result.Success();
     }
 
+    /// <summary>
+    /// Which roles the person signed in may give: any, for the whole company's
+    /// administrators; for anybody else, none that grants everything and none holding a
+    /// right they do not hold themselves.
+    /// </summary>
+    private async Task<Func<Role, bool>> GrantableAsync(CancellationToken cancellationToken)
+    {
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+
+        if (reach.Unrestricted)
+        {
+            return _ => true;
+        }
+
+        Dictionary<PermissionId, string> codes = await PermissionCodesAsync(cancellationToken);
+
+        return role => !role.GrantsAllPermissions
+            && reach.MayGrant(role.Permissions.Select(link => codes.GetValueOrDefault(link.PermissionId, string.Empty)));
+    }
+
+    /// <summary>Refuses rights for a role beyond the person signed in's own.</summary>
+    private async Task<Result> EnsureWithinRightsAsync(
+        IReadOnlyList<string>? permissionCodes,
+        CancellationToken cancellationToken)
+    {
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+
+        return reach.MayGrant(permissionCodes ?? [])
+            ? Result.Success()
+            : Result.Failure(Error.Forbidden(
+                "Role.BeyondYourRights", "A role cannot be given rights you do not have yourself."));
+    }
+
+    private static Error Beyond(Role role) =>
+        Error.Forbidden(
+            "User.RoleBeyondYourRights",
+            $"You cannot give the role '{role.Name}': it holds rights you do not have yourself.");
+
+    private static Error BeyondToChange(Role role) =>
+        Error.Forbidden(
+            "Role.BeyondYourRights",
+            $"You cannot change the role '{role.Name}': it holds rights you do not have yourself.");
+
     private async Task<Result<IReadOnlyList<Role>>> LoadRolesAsync(
         IReadOnlyList<Guid>? roleIds,
         CancellationToken cancellationToken)
@@ -569,6 +726,7 @@ public sealed class UserAdministration : IUserAdministration
         }
 
         List<Role> roles = await _context.Roles
+            .Include(role => role.Permissions)
             .Where(role => wanted.Contains(role.Id))
             .ToListAsync(cancellationToken);
 

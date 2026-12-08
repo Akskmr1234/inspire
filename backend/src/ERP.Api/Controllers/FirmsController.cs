@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Platform.Firms;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
@@ -18,16 +19,26 @@ public sealed class FirmsController : ApiControllerBase
     private readonly IFirmAdministration _firms;
     private readonly IFirmDatabaseAdministration _databases;
     private readonly IFirmMoves _moves;
+    private readonly IAdministrativeReach _reach;
 
     /// <summary>Initialises a new instance of the <see cref="FirmsController"/> class.</summary>
     /// <param name="firms">The firm administration.</param>
     /// <param name="databases">The register of firm databases.</param>
     /// <param name="moves">Moves existing firms into stores of their own.</param>
-    public FirmsController(IFirmAdministration firms, IFirmDatabaseAdministration databases, IFirmMoves moves)
+    /// <param name="reach">
+    /// How far the person signed in administers: where a firm's books are kept is for the
+    /// administrators of the whole company, not one firm's.
+    /// </param>
+    public FirmsController(
+        IFirmAdministration firms,
+        IFirmDatabaseAdministration databases,
+        IFirmMoves moves,
+        IAdministrativeReach reach)
     {
         _firms = firms;
         _databases = databases;
         _moves = moves;
+        _reach = reach;
     }
 
     /// <summary>
@@ -49,6 +60,11 @@ public sealed class FirmsController : ApiControllerBase
         [FromBody] MoveFirmRequest request,
         CancellationToken cancellationToken)
     {
+        if (await CompanyOnlyAsync(cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
         Result<FirmMoveStatus> result = await _moves.StartAsync(id, request, cancellationToken);
 
         return result.IsSuccess ? Accepted($"{Request.Path.Value}", result.Value) : Problem(result.Error);
@@ -56,13 +72,14 @@ public sealed class FirmsController : ApiControllerBase
 
     /// <summary>How a firm's move is going.</summary>
     /// <param name="id">The firm.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The move, or 404 where none was started since the application started.</returns>
     [HttpGet("{id:guid}/move")]
     [RequiresPermission("platform", "firm", "edit")]
     [ProducesResponseType(typeof(FirmMoveStatus), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public IActionResult GetMove(Guid id) =>
-        _moves.Find(id) is { } status ? Ok(status) : NotFound();
+    public async Task<IActionResult> GetMoveAsync(Guid id, CancellationToken cancellationToken) =>
+        await CompanyOnlyAsync(cancellationToken) ?? (_moves.Find(id) is { } status ? Ok(status) : NotFound());
 
     /// <summary>Says which database a firm keeps its books in. The password is never returned.</summary>
     /// <param name="id">The firm.</param>
@@ -74,6 +91,11 @@ public sealed class FirmsController : ApiControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDatabaseAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await CompanyOnlyAsync(cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
         Result<FirmDatabaseView> result = await _databases.GetAsync(id, cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
@@ -95,6 +117,11 @@ public sealed class FirmsController : ApiControllerBase
         [FromBody] SaveFirmDatabaseRequest request,
         CancellationToken cancellationToken)
     {
+        if (await CompanyOnlyAsync(cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
         Result<FirmDatabaseView> result = await _databases.SaveAsync(id, request, cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
@@ -110,6 +137,11 @@ public sealed class FirmsController : ApiControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveDatabaseAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await CompanyOnlyAsync(cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
         Result<FirmDatabaseView> result = await _databases.RemoveAsync(id, cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
@@ -171,4 +203,15 @@ public sealed class FirmsController : ApiControllerBase
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
+
+    /// <summary>
+    /// Refuses somebody who administers only their own firms: which database a firm's books
+    /// are kept in, and moving them, are the company's decisions.
+    /// </summary>
+    private async Task<IActionResult?> CompanyOnlyAsync(CancellationToken cancellationToken) =>
+        (await _reach.ReadAsync(cancellationToken)).Unrestricted
+            ? null
+            : Problem(Error.Forbidden(
+                "Firm.CompanyAdministratorsOnly",
+                "Only an administrator of the whole company can change where a firm's books are kept."));
 }

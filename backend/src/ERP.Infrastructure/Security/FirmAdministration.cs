@@ -1,3 +1,4 @@
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Branches;
 using ERP.Application.Platform.Firms;
@@ -27,6 +28,7 @@ public sealed class FirmAdministration : IFirmAdministration
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
     private readonly FirmStoreProvisioner _provisioner;
+    private readonly IAdministrativeReach _reach;
 
     /// <summary>Initialises a new instance of the <see cref="FirmAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
@@ -34,18 +36,24 @@ public sealed class FirmAdministration : IFirmAdministration
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="currentUser">The signed-in user.</param>
     /// <param name="provisioner">Makes the schema or database a firm keeps its books in.</param>
+    /// <param name="reach">
+    /// Which firms the person signed in administers: a Firm Administrator sees and changes
+    /// only their own, and adding a firm is for the administrators of the whole company.
+    /// </param>
     public FirmAdministration(
         ConfigurationDbContext context,
         DatabaseSeeder seeder,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
-        FirmStoreProvisioner provisioner)
+        FirmStoreProvisioner provisioner,
+        IAdministrativeReach reach)
     {
         _context = context;
         _seeder = seeder;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
         _provisioner = provisioner;
+        _reach = reach;
     }
 
     /// <inheritdoc />
@@ -57,7 +65,10 @@ public sealed class FirmAdministration : IFirmAdministration
             .OrderBy(firm => firm.Code)
             .ToListAsync(cancellationToken);
 
-        return await DescribeAsync(firms, null, cancellationToken);
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+
+        return await DescribeAsync(
+            [.. firms.Where(firm => reach.Reaches(firm.Id))], null, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -95,6 +106,14 @@ public sealed class FirmAdministration : IFirmAdministration
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        // A new firm is the company's decision, not one firm's administrator's.
+        if (!(await _reach.ReadAsync(cancellationToken)).Unrestricted)
+        {
+            return Result.Failure<FirmSummary>(Error.Forbidden(
+                "Firm.CompanyAdministratorsOnly",
+                "Only an administrator of the whole company can add a firm."));
+        }
 
         TenantId tenantId = _tenantContext.TenantId;
 
@@ -202,7 +221,7 @@ public sealed class FirmAdministration : IFirmAdministration
             .Include(candidate => candidate.Branches)
             .FirstOrDefaultAsync(candidate => candidate.Id == FirmId.From(firmId), cancellationToken);
 
-        if (firm is null)
+        if (firm is null || !(await _reach.ReadAsync(cancellationToken)).Reaches(firm.Id))
         {
             return Result.Failure<FirmSummary>(Error.NotFound(
                 "Firm.NotFound", "That firm does not exist."));
