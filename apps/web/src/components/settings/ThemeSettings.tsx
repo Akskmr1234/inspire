@@ -19,6 +19,7 @@ import {
   type FirmThemes,
   type TextSize,
   type ThemeChoice,
+  type SidebarStyle,
   type ThemeMode,
 } from '@/lib/themes';
 import { listRoles, type RoleSummary } from '@/lib/users';
@@ -319,6 +320,7 @@ function LevelButton({
   const summary = [
     choice.mode ? t(`themes.${choice.mode}`) : null,
     choice.textSize ? t(`themes.${choice.textSize}`) : null,
+    choice.sidebar ? t(`themes.sidebarShort.${choice.sidebar}`) : null,
   ].filter(Boolean);
 
   return (
@@ -473,6 +475,13 @@ function ThemeEditor({
           inherit={inherit}
           options={[
             [
+              'xsmall',
+              t('themes.xsmall'),
+              <span key="xs" aria-hidden="true" className="text-[0.625rem] font-semibold">
+                A
+              </span>,
+            ],
+            [
               'small',
               t('themes.small'),
               <span key="s" aria-hidden="true" className="text-xs font-semibold">
@@ -495,6 +504,24 @@ function ThemeEditor({
             ],
           ]}
           onChange={(textSize) => onChange({ ...choice, textSize })}
+        />
+      </fieldset>
+
+      <fieldset className="space-y-2" disabled={disabled}>
+        <legend className="text-sm font-medium text-ink">{t('themes.sidebar')}</legend>
+        <Segments<SidebarStyle>
+          value={choice.sidebar ?? null}
+          inherit={inherit}
+          options={[
+            ['plain', t('themes.sidebarPlain'), <SidebarSample key="p" style="plain" />],
+            [
+              'tinted',
+              t('themes.sidebarTinted'),
+              <SidebarSample key="t" style="tinted" />,
+            ],
+            ['solid', t('themes.sidebarSolid'), <SidebarSample key="s" style="solid" />],
+          ]}
+          onChange={(sidebar) => onChange({ ...choice, sidebar })}
         />
       </fieldset>
     </div>
@@ -579,7 +606,31 @@ function Segments<TValue extends string>({
   );
 }
 
+/** A thumbnail of a side menu colouring, in the colours on the page now. */
+function SidebarSample({ style }: { readonly style: SidebarStyle }): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx(
+        'flex h-4 w-6 overflow-hidden rounded-sm border border-line',
+        style === 'plain' && 'bg-surface',
+      )}
+    >
+      <span
+        className={clsx(
+          'w-2 border-e border-line',
+          style === 'plain' && 'bg-surface-2',
+          style === 'tinted' && 'bg-brand-100',
+          style === 'solid' && 'bg-brand-800',
+        )}
+      />
+      <span className="flex-1 bg-surface" />
+    </span>
+  );
+}
+
 const PREVIEW_ZOOM: Readonly<Record<TextSize, number>> = {
+  xsmall: 0.875,
   small: 0.9375,
   normal: 1,
   large: 1.125,
@@ -616,13 +667,14 @@ function ThemePreview({ choice }: { readonly choice: ThemeChoice }): React.JSX.E
         <span className="ms-auto h-2 w-16 rounded bg-surface-3" />
       </div>
       <div className="flex">
-        <div className="hidden w-28 shrink-0 space-y-1 border-e border-line bg-surface p-2 sm:block">
-          <span className="block rounded-md bg-brand-500/10 px-2 py-1 text-xs font-medium text-brand-700 dark:text-brand-300">
+        <div
+          className="app-sidebar hidden w-28 shrink-0 space-y-1 border-e border-line bg-surface p-2 sm:block"
+          data-sidebar={choice.sidebar ?? undefined}
+        >
+          <span className="nav-link nav-link-active px-2 py-1 text-xs">
             {t('themes.sampleMenu')}
           </span>
-          <span className="block rounded-md px-2 py-1 text-xs text-ink-muted">
-            {t('themes.sampleOther')}
-          </span>
+          <span className="nav-link px-2 py-1 text-xs">{t('themes.sampleOther')}</span>
         </div>
         <div className="min-w-0 flex-1 space-y-3 p-3">
           <div className="rounded-lg border border-line bg-surface p-3">

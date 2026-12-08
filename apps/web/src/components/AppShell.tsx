@@ -202,6 +202,8 @@ export function AppShell(): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // How the menu down the side is coloured, as the person's theme says. See index.css.
+  const sidebar = useSession((state) => state.sidebar);
   // The bar carries the active screen's title. See `PageHeading` for the half of
   // this that lives at the other end.
   const { slot, setElement, occupied } = useHeadingSlot();
@@ -344,8 +346,9 @@ export function AppShell(): React.JSX.Element {
         viewport.
       */}
       <aside
+        data-sidebar={sidebar ?? undefined}
         className={clsx(
-          'no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line lg:flex',
+          'app-sidebar no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line lg:flex',
           'glass transition-[width] duration-300 ease-out',
           collapsed ? 'w-[4.5rem]' : 'w-64',
         )}
@@ -819,6 +822,7 @@ function NavDrawer({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const displayName = useSession((s) => s.displayName);
+  const sidebar = useSession((s) => s.sidebar);
   const effectiveName = displayName || currentDisplayName() || t('profile.user');
   const drawerInitials = initialsOf(effectiveName);
 
@@ -829,7 +833,8 @@ function NavDrawer({
 
         <Dialog.Content
           aria-describedby={undefined}
-          className="no-print fixed inset-y-0 start-0 z-50 flex w-[17rem] max-w-[85vw] animate-sheet-in flex-col border-e border-line bg-surface shadow-float outline-none lg:hidden"
+          data-sidebar={sidebar ?? undefined}
+          className="app-sidebar no-print fixed inset-y-0 start-0 z-50 flex w-[17rem] max-w-[85vw] animate-sheet-in flex-col border-e border-line bg-surface shadow-float outline-none lg:hidden"
         >
           <Dialog.Title className="sr-only">{t('nav.menu')}</Dialog.Title>
 
@@ -882,7 +887,7 @@ function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Elemen
           <span className="truncate text-sm font-bold tracking-tight text-ink">
             {t('app.name')}
           </span>
-          <span className="rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
+          <span className="app-brand-badge rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
             PRO
           </span>
         </div>

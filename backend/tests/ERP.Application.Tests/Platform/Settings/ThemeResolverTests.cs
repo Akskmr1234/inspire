@@ -60,6 +60,24 @@ public sealed class ThemeResolverTests
     }
 
     [Fact]
+    public void The_side_menu_and_extra_small_text_come_through_like_every_other_part()
+    {
+        FirmThemes themes = new(
+            new ThemeChoice(Sidebar: "tinted", TextSize: "xsmall"),
+            [new BranchTheme(Doha, new ThemeChoice(Sidebar: "solid"))],
+            []);
+
+        EffectiveTheme inDoha = ThemeResolver.Resolve(themes, Doha, []);
+        inDoha.Sidebar.ShouldBe("solid");
+        inDoha.SidebarFrom.ShouldBe(new ThemeSource("branch", Doha));
+        inDoha.TextSize.ShouldBe("xsmall");
+
+        EffectiveTheme elsewhere = ThemeResolver.Resolve(themes, Wakra, []);
+        elsewhere.Sidebar.ShouldBe("tinted");
+        elsewhere.SidebarFrom.ShouldBe(new ThemeSource("firm"));
+    }
+
+    [Fact]
     public void Nothing_chosen_anywhere_leaves_every_part_to_the_screens()
     {
         EffectiveTheme theme = ThemeResolver.Resolve(FirmThemes.Empty, Doha, [Cashier]);
@@ -72,7 +90,7 @@ public sealed class ThemeResolverTests
     {
         FirmThemes themes = new(
             new ThemeChoice("Light", "BLUE", "normal"),
-            [new BranchTheme(Doha, new ThemeChoice("sepia", "chartreuse", "huge"))],
+            [new BranchTheme(Doha, new ThemeChoice("sepia", "chartreuse", "huge", "striped"))],
             []);
 
         EffectiveTheme theme = ThemeResolver.Resolve(themes, Doha, []);
@@ -81,6 +99,7 @@ public sealed class ThemeResolverTests
         theme.Accent.ShouldBe("blue");
         theme.TextSize.ShouldBe("normal");
         theme.AccentFrom.ShouldBe(new ThemeSource("firm"));
+        theme.Sidebar.ShouldBeNull();
     }
 
     [Theory]

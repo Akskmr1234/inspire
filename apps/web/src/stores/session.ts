@@ -3,10 +3,13 @@ import * as api from '@/lib/api';
 import { deploymentTheme, resolveThemeDefault } from '@/lib/theme';
 import {
   ASSIGNED_MODE_KEY,
+  ASSIGNED_SIDEBAR_KEY,
   applyThemeCss,
+  isSidebarStyle,
   rememberThemeCss,
   themeCss,
   type EffectiveTheme,
+  type SidebarStyle,
 } from '@/lib/themes';
 import { useSettings } from '@/stores/settings';
 
@@ -27,6 +30,8 @@ interface SessionState {
   readonly assignedTheme: EffectiveTheme | null;
   /** Whether the person picked light or dark for themselves on this device. */
   readonly ownTheme: boolean;
+  /** How the side menu is coloured for the person; null for the application's own. */
+  readonly sidebar: SidebarStyle | null;
   readonly language: Language;
 
   restore: () => Promise<void>;
@@ -121,6 +126,26 @@ function readTheme(): Theme {
   return resolveThemeDefault(deploymentTheme, prefersDark());
 }
 
+/** The side menu's colouring chosen for the person at their last visit. */
+function readSidebar(): SidebarStyle | null {
+  try {
+    const stored = localStorage.getItem(ASSIGNED_SIDEBAR_KEY);
+    return isSidebarStyle(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps, or forgets, the side menu's colouring chosen for the person. */
+function rememberSidebar(sidebar: SidebarStyle | null): void {
+  try {
+    if (sidebar) localStorage.setItem(ASSIGNED_SIDEBAR_KEY, sidebar);
+    else localStorage.removeItem(ASSIGNED_SIDEBAR_KEY);
+  } catch {
+    // Storage refused: the colouring still applies for this visit.
+  }
+}
+
 /** Keeps, or forgets, the mode chosen for the person, for readTheme and the next visit. */
 function rememberAssignedMode(mode: EffectiveTheme['mode']): void {
   try {
@@ -137,6 +162,7 @@ function rememberAssignedMode(mode: EffectiveTheme['mode']): void {
  */
 function forgetAssignedTheme(): void {
   rememberAssignedMode(null);
+  rememberSidebar(null);
   rememberThemeCss('');
   applyThemeCss('');
 }
@@ -236,6 +262,7 @@ export const useSession = create<SessionState>((set, get) => ({
   theme: readTheme(),
   assignedTheme: null,
   ownTheme: readOwnTheme() !== null,
+  sidebar: readSidebar(),
   language: readLanguage(),
 
   restore: async () => {
@@ -305,6 +332,7 @@ export const useSession = create<SessionState>((set, get) => ({
     set({
       theme: readTheme(),
       assignedTheme: null,
+      sidebar: null,
       status: 'signedOut',
       displayName: null,
       tenantCode: null,
@@ -321,6 +349,7 @@ export const useSession = create<SessionState>((set, get) => ({
     set({
       theme: readTheme(),
       assignedTheme: null,
+      sidebar: null,
       status: 'signedOut',
       displayName: null,
       tenantCode: null,
@@ -338,7 +367,10 @@ export const useSession = create<SessionState>((set, get) => ({
   applyAssignedTheme: (assigned) => {
     rememberAssignedMode(assigned.mode);
 
-    const css = themeCss(assigned.accent, assigned.textSize);
+    const sidebar = isSidebarStyle(assigned.sidebar) ? assigned.sidebar : null;
+    rememberSidebar(sidebar);
+
+    const css = themeCss(assigned.accent ?? null, assigned.textSize ?? null);
     applyThemeCss(css);
     rememberThemeCss(css);
 
@@ -347,7 +379,7 @@ export const useSession = create<SessionState>((set, get) => ({
       withThemeTransition(() => applyPresentation(theme, get().language));
     }
 
-    set({ assignedTheme: assigned, theme });
+    set({ assignedTheme: assigned, theme, sidebar });
   },
 
   followAssignedTheme: () => {

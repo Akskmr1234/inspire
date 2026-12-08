@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { accentRamp, hexToOklch, isAccent, layer, themeCss } from '@/lib/themes';
+import {
+  accentRamp,
+  hexToOklch,
+  isAccent,
+  isSidebarStyle,
+  layer,
+  themeCss,
+} from '@/lib/themes';
 
 describe('an accent', () => {
   it('is a named colour or one written #rrggbb, and nothing else', () => {
@@ -63,6 +70,28 @@ describe('a branch or role over the firm', () => {
       mode: 'dark',
       accent: 'orange',
       textSize: 'small',
+      sidebar: null,
+    });
+  });
+});
+
+describe('the extra small text size', () => {
+  it('sets the root font a step below small', () => {
+    expect(themeCss(null, 'xsmall')).toBe('@media screen{html{font-size:87.5%;}}');
+  });
+});
+
+describe('the side menu', () => {
+  it('is plain, tinted or solid, and nothing else', () => {
+    expect(['plain', 'tinted', 'solid'].every(isSidebarStyle)).toBe(true);
+    expect(isSidebarStyle('striped')).toBe(false);
+    expect(isSidebarStyle(null)).toBe(false);
+  });
+
+  it('is laid over the firm’s like every other part', () => {
+    expect(layer({ accent: 'teal' }, { sidebar: 'solid' })).toMatchObject({
+      accent: 'teal',
+      sidebar: 'solid',
     });
   });
 });

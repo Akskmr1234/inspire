@@ -18,17 +18,25 @@ namespace ERP.Application.Platform.Settings;
 /// The colour of buttons, links and the current menu entry: one of <see cref="ThemeValues.Accents"/>,
 /// or a colour of its own as <c>#rrggbb</c>; null leaves it to the level below.
 /// </param>
-/// <param name="TextSize">Small, normal or large; null leaves it to the level below.</param>
+/// <param name="TextSize">Extra small, small, normal or large; null leaves it to the level below.</param>
+/// <param name="Sidebar">
+/// How the menu down the side is coloured: <c>plain</c>, a light <c>tinted</c> wash of the
+/// accent, or <c>solid</c> in a deep shade of it; null leaves it to the level below.
+/// </param>
 /// <remarks>
 /// Every part is optional, so a level changes only what it means to: a branch that picks a
 /// colour keeps the firm's light or dark, and a role that picks large text keeps the
 /// branch's colour.
 /// </remarks>
-public sealed record ThemeChoice(string? Mode = null, string? Accent = null, string? TextSize = null)
+public sealed record ThemeChoice(
+    string? Mode = null,
+    string? Accent = null,
+    string? TextSize = null,
+    string? Sidebar = null)
 {
     /// <summary>Gets whether the level chose nothing at all.</summary>
     [JsonIgnore]
-    public bool IsEmpty => Mode is null && Accent is null && TextSize is null;
+    public bool IsEmpty => Mode is null && Accent is null && TextSize is null && Sidebar is null;
 }
 
 /// <summary>A branch's theme.</summary>
@@ -87,13 +95,17 @@ public sealed record ThemeSource(string Level, Guid? Id = null, string? Name = n
 /// <param name="AccentFrom">Where the accent came from.</param>
 /// <param name="TextSize">The text size; null where no level chose.</param>
 /// <param name="TextSizeFrom">Where the text size came from.</param>
+/// <param name="Sidebar">How the side menu is coloured; null where no level chose.</param>
+/// <param name="SidebarFrom">Where the side menu's colouring came from.</param>
 public sealed record EffectiveTheme(
     string? Mode = null,
     ThemeSource? ModeFrom = null,
     string? Accent = null,
     ThemeSource? AccentFrom = null,
     string? TextSize = null,
-    ThemeSource? TextSizeFrom = null);
+    ThemeSource? TextSizeFrom = null,
+    string? Sidebar = null,
+    ThemeSource? SidebarFrom = null);
 
 /// <summary>What a theme may say.</summary>
 public static partial class ThemeValues
@@ -102,7 +114,10 @@ public static partial class ThemeValues
     public static IReadOnlyList<string> Modes { get; } = ["light", "dark", "system"];
 
     /// <summary>The text sizes.</summary>
-    public static IReadOnlyList<string> TextSizes { get; } = ["small", "normal", "large"];
+    public static IReadOnlyList<string> TextSizes { get; } = ["xsmall", "small", "normal", "large"];
+
+    /// <summary>How the side menu may be coloured.</summary>
+    public static IReadOnlyList<string> Sidebars { get; } = ["plain", "tinted", "solid"];
 
     /// <summary>The named accents the screens offer; indigo is the application's own.</summary>
     public static IReadOnlyList<string> Accents { get; } =
@@ -119,6 +134,11 @@ public static partial class ThemeValues
     /// <param name="size">The size.</param>
     /// <returns>True for small, normal or large.</returns>
     public static bool IsTextSize(string? size) => size is not null && TextSizes.Contains(size);
+
+    /// <summary>Whether a side menu colouring is one there is.</summary>
+    /// <param name="sidebar">The colouring.</param>
+    /// <returns>True for plain, tinted or solid.</returns>
+    public static bool IsSidebar(string? sidebar) => sidebar is not null && Sidebars.Contains(sidebar);
 
     /// <summary>Whether an accent is a named one or a colour written <c>#rrggbb</c>.</summary>
     /// <param name="accent">The accent.</param>
@@ -139,11 +159,13 @@ public static partial class ThemeValues
         string? mode = Clean(choice.Mode);
         string? accent = Clean(choice.Accent);
         string? size = Clean(choice.TextSize);
+        string? sidebar = Clean(choice.Sidebar);
 
         return new ThemeChoice(
             IsMode(mode) ? mode : null,
             IsAccent(accent) ? accent : null,
-            IsTextSize(size) ? size : null);
+            IsTextSize(size) ? size : null,
+            IsSidebar(sidebar) ? sidebar : null);
     }
 
     private static string? Clean(string? value) =>
@@ -198,8 +220,9 @@ public static class ThemeResolver
         (string? mode, ThemeSource? modeFrom) = First(levels, choice => choice.Mode);
         (string? accent, ThemeSource? accentFrom) = First(levels, choice => choice.Accent);
         (string? size, ThemeSource? sizeFrom) = First(levels, choice => choice.TextSize);
+        (string? sidebar, ThemeSource? sidebarFrom) = First(levels, choice => choice.Sidebar);
 
-        return new EffectiveTheme(mode, modeFrom, accent, accentFrom, size, sizeFrom);
+        return new EffectiveTheme(mode, modeFrom, accent, accentFrom, size, sizeFrom, sidebar, sidebarFrom);
     }
 
     private static (string? Value, ThemeSource? Source) First(
@@ -348,7 +371,11 @@ internal sealed class ThemeChoiceValidator : AbstractValidator<ThemeChoice>
         RuleFor(t => t.TextSize)
             .Must(size => ThemeValues.IsTextSize(size!.Trim().ToLowerInvariant()))
             .When(t => !string.IsNullOrWhiteSpace(t.TextSize))
-            .WithMessage("The text size must be small, normal or large.");
+            .WithMessage("The text size must be xsmall, small, normal or large.");
+        RuleFor(t => t.Sidebar)
+            .Must(sidebar => ThemeValues.IsSidebar(sidebar!.Trim().ToLowerInvariant()))
+            .When(t => !string.IsNullOrWhiteSpace(t.Sidebar))
+            .WithMessage("The side menu must be plain, tinted or solid.");
     }
 }
 
