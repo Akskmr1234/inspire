@@ -1021,7 +1021,7 @@
   /* Stacks label over control. `min-w-0` so a field inside a flex toolbar can be
      narrower than its placeholder rather than forcing the row to overflow. */
   .field {
-    @apply flex min-w-0 flex-col;
+    @apply relative flex min-w-0 flex-col;
   }
 
   /* ======================================================================
@@ -1870,6 +1870,88 @@
 }
 
 @layer utilities {
+  /*
+    The caption inside the box: a field's label sits in the top corner of the box it
+    names, small and quiet, with the value under it - one rounded box per field,
+    rather than a caption floating over a box.
+
+    For a field whose label is followed by its box, or by a row or a wrapper whose
+    first box is it (a picker with its +, an Arabic name with Translate, a password
+    with its eye): the label is lifted out of the flow onto the box, and the box is
+    made tall enough to hold both. A label over anything else - a group of ticks, a
+    table - stays where it was, above. Only the full-size box: a grid-density one has
+    no room for a caption inside it.
+
+    In the utilities layer, and specific, because the boxes carry padding utilities
+    of their own that would otherwise push the value up under the caption.
+  */
+  /* Under `:where`, so the rule for a box with an icon, below, can move it along. */
+  .field-label:where(
+    :has(
+      + .field-input,
+      + * > .field-input:first-child,
+      + * > :first-child > .field-input:first-child,
+      + * > :first-child > :first-child > .field-input:first-child,
+      + * > svg:first-child + .field-input
+    )
+  ) {
+    position: absolute;
+    inset-inline: calc(0.875rem + 1px);
+    top: 0.5rem;
+    z-index: 1;
+    margin: 0;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    /* The muted ink, not the subtle: at eleven pixels on the field's fill the subtle
+       one fell short of the 4.5:1 that small text needs. */
+    color: var(--color-ink-muted);
+    pointer-events: none;
+  }
+
+  /* The field the caption is lifted onto is what it is placed against. */
+  :has(
+    > .field-label + .field-input,
+    > .field-label + * > .field-input:first-child,
+    > .field-label + * > :first-child > .field-input:first-child,
+    > .field-label + * > :first-child > :first-child > .field-input:first-child,
+    > .field-label + * > svg:first-child + .field-input
+  ) {
+    position: relative;
+  }
+
+  /* Past the icon of a box that leads with one - the barcode box's - as its value is. */
+  .field-label:has(+ * > svg:first-child + .field-input) {
+    inset-inline-start: calc(2.25rem + 1px);
+  }
+
+  .field-label + .field-input,
+  .field-label + * > .field-input:first-child,
+  .field-label + * > :first-child > .field-input:first-child,
+  .field-label + * > :first-child > :first-child > .field-input:first-child,
+  .field-label + * > svg:first-child + .field-input {
+    min-height: 3.25rem;
+    padding-top: 1.5rem;
+    padding-bottom: 0.375rem;
+  }
+
+  /*
+    A button in a row of these boxes - Run beside a report's From and To - stands as
+    tall as they do, so the row has one top edge as well as one bottom edge.
+  */
+  :has(
+      > .field > .field-label + .field-input,
+      > .field > .field-label + * > .field-input:first-child
+    )
+    > :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-danger):not(.btn-sm, .btn-xs) {
+    min-height: 3.25rem;
+  }
+
+  /* A text area keeps room for its lines under the caption. */
+  .field-label + textarea.field-input {
+    min-height: 5.5rem;
+  }
+
   /*
     A list's filters on a phone: the page's own group of them joins the toolbar's
     row, and every box shares the width of the line it lands on - the two dates one
