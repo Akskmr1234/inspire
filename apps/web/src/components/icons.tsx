@@ -360,6 +360,43 @@ export function IconBuilding({ className }: IconProps): React.JSX.Element {
   );
 }
 
+export function IconImage({ className }: IconProps): React.JSX.Element {
+  return (
+    <Svg className={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m21 16-5-5-9 9" />
+    </Svg>
+  );
+}
+
+export function IconUpload({ className }: IconProps): React.JSX.Element {
+  return (
+    <Svg className={className}>
+      <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" />
+      <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+    </Svg>
+  );
+}
+
+export function IconCopy({ className }: IconProps): React.JSX.Element {
+  return (
+    <Svg className={className}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" />
+    </Svg>
+  );
+}
+
+export function IconLink({ className }: IconProps): React.JSX.Element {
+  return (
+    <Svg className={className}>
+      <path d="M10 14a4.5 4.5 0 0 0 6.36 0l3-3a4.5 4.5 0 0 0-6.36-6.36l-1 1" />
+      <path d="M14 10a4.5 4.5 0 0 0-6.36 0l-3 3a4.5 4.5 0 0 0 6.36 6.36l1-1" />
+    </Svg>
+  );
+}
+
 export function IconUser({ className }: IconProps): React.JSX.Element {
   return (
     <Svg className={className}>

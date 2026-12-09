@@ -1,10 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { IconCheck, IconMoon, IconSun } from '@/components/icons';
+import {
+  IconCheck,
+  IconCopy,
+  IconImage,
+  IconLink,
+  IconMoon,
+  IconSun,
+  IconTrash,
+  IconUpload,
+} from '@/components/icons';
 import { SettingsCard } from '@/components/settings/SettingsSections';
 import type { ApiError } from '@/lib/api';
+import {
+  LogoError,
+  fetchLoginBranding,
+  isLogo,
+  prepareLogo,
+  signInLink,
+  type LoginBranding,
+} from '@/lib/branding';
 import { listBranches, type BranchSummary } from '@/lib/branches';
 import {
   ACCENTS,
@@ -33,7 +50,7 @@ type Level =
   | { readonly kind: 'branch'; readonly id: string }
   | { readonly kind: 'role'; readonly id: string };
 
-const NO_THEMES: FirmThemes = { firm: {}, branches: [], roles: [] };
+const NO_THEMES: FirmThemes = { firm: {}, branches: [], roles: [], logo: null };
 
 /** How long after the last change the themes are saved. */
 const SAVE_AFTER_MS = 500;
@@ -80,14 +97,19 @@ export function ThemeSettings(): React.JSX.Element {
       firm: firm.mode || legacyMode === '' ? firm : { ...firm, mode: legacyMode },
       branches: stored.data.branches ?? [],
       roles: stored.data.roles ?? [],
+      logo: stored.data.logo ?? null,
     });
   }, [draft, stored.data, legacyMode]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const queryClient = useQueryClient();
   const save = useMutation<void, ApiError, FirmThemes>({
     mutationFn: saveFirmThemes,
     onSuccess: (_, saved) => {
+      // The sign-in page's look is read again, so it shows the logo and colour just saved.
+      void queryClient.invalidateQueries({ queryKey: ['login-branding'] });
+
       // Kept where the firm's light or dark used to live, too, so nothing that still
       // reads it from there disagrees.
       const mode = saved.firm?.mode;
@@ -164,6 +186,13 @@ export function ThemeSettings(): React.JSX.Element {
 
       {!editable && <p className="alert-warn text-sm">{t('themes.readOnly')}</p>}
       {stored.isError && <p className="alert-error text-sm">{stored.error.message}</p>}
+
+      <LogoAndSignIn
+        logo={themes.logo ?? null}
+        accent={firm.accent ?? null}
+        disabled={!editable || draft === null}
+        onChange={(logo) => change({ ...themes, logo })}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <SettingsCard title={t('themes.levels')}>
@@ -242,10 +271,224 @@ export function ThemeSettings(): React.JSX.Element {
             {level.kind !== 'firm' && (
               <p className="text-xs text-ink-muted">{t('themes.previewOver')}</p>
             )}
-            <ThemePreview choice={shown} />
+            <ThemePreview choice={shown} logo={themes.logo ?? null} />
           </div>
         </SettingsCard>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The firm's logo - in the menu and on the sign-in page - and the link to the company's
+ * own sign-in page, which opens in its logo and colours with its code filled in.
+ */
+function LogoAndSignIn({
+  logo,
+  accent,
+  disabled,
+  onChange,
+}: {
+  readonly logo: string | null;
+  /** The firm's colour, for the look of its sign-in page. */
+  readonly accent: string | null;
+  readonly disabled: boolean;
+  readonly onChange: (logo: string | null) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const tenantCode = useSession((state) => state.tenantCode);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const linkBox = useRef<HTMLInputElement>(null);
+
+  // Which firm's look the sign-in page shows: the company's first, which may not be the
+  // one being edited.
+  const signInLook = useQuery<LoginBranding, unknown>({
+    queryKey: ['login-branding', (tenantCode ?? '').trim().toLowerCase()],
+    queryFn: ({ signal }) => fetchLoginBranding((tenantCode ?? '').trim(), signal),
+    enabled: Boolean(tenantCode?.trim()),
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const choose = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    // Cleared, so choosing the same file again still reads it.
+    event.target.value = '';
+    if (!file) return;
+
+    setProblem(null);
+    setReading(true);
+    try {
+      onChange(await prepareLogo(file));
+    } catch (cause) {
+      setProblem(
+        cause instanceof LogoError && cause.reason === 'notPicture'
+          ? t('themes.logoNotPicture')
+          : t('themes.logoUnreadable'),
+      );
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const link = tenantCode?.trim() ? signInLink(tenantCode) : null;
+
+  const copy = async (): Promise<void> => {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      // No clipboard here (an address without HTTPS): the link is selected to copy by hand.
+      linkBox.current?.select();
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <SettingsCard title={t('themes.logo')}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div
+            className="inline-grid h-20 min-w-20 max-w-56 shrink-0 place-items-center overflow-hidden rounded-2xl border border-line bg-white px-3"
+            role="img"
+            aria-label={logo ? t('themes.logo') : t('themes.noLogo')}
+          >
+            {isLogo(logo) ? (
+              <img src={logo} alt="" className="h-14 w-auto max-w-full object-contain" />
+            ) : (
+              <IconImage className="size-7 text-slate-400" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-xs text-ink-muted">{t('themes.logoHint')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                className={clsx(
+                  'btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500/40',
+                  (disabled || reading) && 'pointer-events-none opacity-60',
+                )}
+              >
+                <IconUpload className="size-4" />
+                {logo ? t('themes.replaceLogo') : t('themes.uploadLogo')}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                  className="sr-only"
+                  disabled={disabled || reading}
+                  onChange={(event) => void choose(event)}
+                />
+              </label>
+              {logo && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  disabled={disabled || reading}
+                  onClick={() => {
+                    setProblem(null);
+                    onChange(null);
+                  }}
+                >
+                  <IconTrash className="size-4" />
+                  {t('themes.removeLogo')}
+                </button>
+              )}
+            </div>
+            {problem && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-red-700 dark:text-red-300"
+              >
+                {problem}
+              </p>
+            )}
+          </div>
+        </div>
+      </SettingsCard>
+
+      {link && (
+        <SettingsCard title={t('themes.signInPage')}>
+          <p className="text-xs text-ink-muted">{t('themes.signInLinkHint')}</p>
+          <div className="flex min-w-0 items-stretch">
+            <div className="relative min-w-0 flex-1">
+              <IconLink className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+              <input
+                ref={linkBox}
+                readOnly
+                value={link}
+                aria-label={t('themes.signInPage')}
+                onFocus={(event) => event.target.select()}
+                className="field-input rounded-e-none ps-9 font-mono text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              className="btn-secondary rounded-s-none"
+              onClick={() => void copy()}
+            >
+              {copied ? (
+                <IconCheck className="size-4 text-emerald-600" />
+              ) : (
+                <IconCopy className="size-4" />
+              )}
+              <span aria-live="polite">
+                {copied ? t('themes.copied') : t('themes.copyLink')}
+              </span>
+            </button>
+          </div>
+          <SignInPreview
+            logo={logo}
+            accent={accent}
+            name={signInLook.data?.firm ?? signInLook.data?.name ?? ''}
+          />
+          {signInLook.data?.firm && (
+            <p className="text-xs text-ink-muted">
+              {t('themes.signInShows', { firm: `\u2068${signInLook.data.firm}\u2069` })}
+            </p>
+          )}
+        </SettingsCard>
+      )}
+    </div>
+  );
+}
+
+/** The top of the sign-in page in the firm's colour, with its logo: how it greets people. */
+function SignInPreview({
+  logo,
+  accent,
+  name,
+}: {
+  readonly logo: string | null;
+  readonly accent: string | null;
+  readonly name: string;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const style = useMemo(
+    () => previewVariables(accent, false) as React.CSSProperties,
+    [accent],
+  );
+
+  return (
+    <div className="login-preview" style={style} aria-hidden="true">
+      <span className="login-logo login-logo-sm">
+        {isLogo(logo) ? (
+          <img src={logo} alt="" />
+        ) : (
+          <IconImage className="size-4 text-slate-400" />
+        )}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-semibold text-white">
+          <bdi>{name || t('app.name')}</bdi>
+        </span>
+        <span className="block truncate text-xs text-white/80">{t('signIn.title')}</span>
+      </span>
     </div>
   );
 }
@@ -640,7 +883,13 @@ const PREVIEW_ZOOM: Readonly<Record<TextSize, number>> = {
 };
 
 /** A small screen drawn in a theme: the bar, the menu, a document and its buttons. */
-function ThemePreview({ choice }: { readonly choice: ThemeChoice }): React.JSX.Element {
+function ThemePreview({
+  choice,
+  logo,
+}: {
+  readonly choice: ThemeChoice;
+  readonly logo: string | null;
+}): React.JSX.Element {
   const { t } = useTranslation();
   const prefersDark =
     typeof window !== 'undefined' &&
@@ -665,7 +914,11 @@ function ThemePreview({ choice }: { readonly choice: ThemeChoice }): React.JSX.E
       aria-hidden="true"
     >
       <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2">
-        <span className="size-5 rounded-md bg-brand-600" />
+        {isLogo(logo) ? (
+          <img src={logo} alt="" className="size-5 rounded-md bg-white object-contain" />
+        ) : (
+          <span className="size-5 rounded-md bg-brand-600" />
+        )}
         <span className="text-sm font-semibold text-ink">{t('themes.sampleTitle')}</span>
         <span className="ms-auto h-2 w-16 rounded bg-surface-3" />
       </div>

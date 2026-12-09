@@ -1,41 +1,80 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import i18next from 'i18next';
 import clsx from 'clsx';
 import { Spinner } from '@/components/ReportFrame';
 import {
   IconArrowRight,
   IconArrowUp,
+  IconBuilding,
+  IconCheck,
   IconEye,
   IconEyeOff,
   IconLock,
+  IconUser,
 } from '@/components/icons';
 import { MfaSignInStep } from '@/components/MfaSignInStep';
 import { ApiError, getStoredTenantCode, type MfaChallenge } from '@/lib/api';
 import { brand } from '@/lib/brand';
+import {
+  MAXIMUM_COMPANY_LENGTH,
+  brandingAccent,
+  brandingMode,
+  companyKey,
+  fetchLoginBranding,
+  forgetBranding,
+  initialsOf,
+  isLogo,
+  keepBranding,
+  readKeptBranding,
+  type LoginBranding,
+} from '@/lib/branding';
 import { useSession, type Language } from '@/stores/session';
 
+/** How long after the last key a typed company code is looked up. */
+const LOOKUP_AFTER_MS = 350;
+
 /**
- * The sign-in screen: the product on one side, the form on the other.
+ * A name set into a sentence keeps its own direction: "Trading Co." in an Arabic
+ * sentence keeps its full stop at its end, rather than the sentence's.
+ */
+const isolate = (name: string): string => `\u2068${name}\u2069`;
+
+/**
+ * The sign-in screen, in the look of the company being signed in to.
  *
- * The form asks for as little as it can. A company code remembered from the last
- * sign-in is shown as a line of text with a way to change it, not a box to retype
- * every morning, and the language can be switched before signing in, so nobody who
- * reads Arabic has to get through an English screen first.
+ * The company comes from the address - `/login/<code>`, a link a firm hands its people -
+ * or else from the last sign-in on this device, or as it is typed. Once it is known the
+ * screen takes on its first firm's logo and colour (and its light or dark, unless the
+ * person picked their own here), and the address follows the company, so it can be
+ * bookmarked or shared.
+ *
+ * The form asks for as little as it can: a remembered company is a line with a way to
+ * change it, not a box to retype every morning, and the language can be switched before
+ * signing in, so nobody who reads Arabic has to get through an English screen first.
  */
 export function LoginPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
+  const { company: routeCompany } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const signIn = useSession((s) => s.signIn);
+  const showBranding = useSession((s) => s.showBranding);
 
-  // A company code is an identifier, not a secret: it is kept from the last
-  // successful sign-in and offered again.
-  const [remembered] = useState(() => getStoredTenantCode() ?? '');
-  const [tenantCode, setTenantCode] = useState(remembered);
-  const [editingCompany, setEditingCompany] = useState(remembered === '');
+  // A company code is an identifier, not a secret: the address names it, or it is kept
+  // from the last successful sign-in and offered again.
+  const [initial] = useState(
+    () => (routeCompany ?? '').trim() || (getStoredTenantCode() ?? '').trim(),
+  );
+  const [tenantCode, setTenantCode] = useState(initial);
+  const [editingCompany, setEditingCompany] = useState(initial === '');
   // Only when somebody chose to change it does the company box take the focus.
   const [companyAsked, setCompanyAsked] = useState(false);
+  // The code asked about: the one typed, once typing has paused.
+  const [lookup, setLookup] = useState(() => companyKey(initial));
 
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
@@ -47,6 +86,93 @@ export function LoginPage(): React.JSX.Element {
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   const passwordBox = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
+  // Whether the person has typed in the company box, after which nothing fills it for them.
+  const typed = useRef(false);
+
+  // With no company named or remembered, the only company there is, where there is just
+  // one: signing in needs no code then, and the screen can be in its look from the start.
+  const [askOnly] = useState(initial === '');
+  const only = useQuery<LoginBranding, unknown>({
+    queryKey: ['login-branding', ''],
+    queryFn: ({ signal }) => fetchLoginBranding('', signal),
+    enabled: askOnly,
+    retry: false,
+  });
+  const onlyCompany = only.data?.company;
+
+  useEffect(() => {
+    if (!onlyCompany || typed.current) return;
+
+    setTenantCode(onlyCompany);
+    setLookup(companyKey(onlyCompany));
+    setEditingCompany(false);
+  }, [onlyCompany]);
+
+  useEffect(() => {
+    const key = companyKey(tenantCode);
+    if (key === lookup) return;
+
+    const timer = window.setTimeout(() => setLookup(key), LOOKUP_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [tenantCode, lookup]);
+
+  const askable = lookup !== '' && lookup.length <= MAXIMUM_COMPANY_LENGTH;
+  const kept = useMemo(() => readKeptBranding(lookup), [lookup]);
+  const branding = useQuery<LoginBranding, unknown>({
+    queryKey: ['login-branding', lookup],
+    queryFn: ({ signal }) => fetchLoginBranding(lookup, signal),
+    enabled: askable,
+    retry: false,
+  });
+
+  // Only the server's own answer that no company has the code: a 404 from anything in
+  // between - a proxy, an older server without this page - says nothing about the code.
+  const notFound =
+    askable &&
+    branding.error instanceof ApiError &&
+    branding.error.status === 404 &&
+    branding.error.code === 'Branding.NotFound';
+  const found = askable ? branding.data : undefined;
+  // What the server said, or - while it is asked, or when it cannot be reached - what
+  // this device kept from the last time. A code no company has shows the plain look.
+  const look: LoginBranding | null = !askable || notFound ? null : (found ?? kept);
+  const accent = brandingAccent(look);
+  const mode = brandingMode(look);
+
+  // Before the screen is painted, so it does not open in one colour and turn another.
+  useLayoutEffect(() => {
+    showBranding(accent || mode ? { accent, mode } : null);
+  }, [accent, mode, showBranding]);
+
+  // The look is kept for the next visit; one for a company that is gone, forgotten.
+  useEffect(() => {
+    if (found) keepBranding(found);
+  }, [found]);
+
+  useEffect(() => {
+    if (notFound && kept) forgetBranding();
+  }, [notFound, kept]);
+
+  // And the address follows the company the form signs in to, once the server has
+  // said which that is: `/login/<code>`, or `/login` for none.
+  const shownCompany = routeCompany ?? '';
+  const wantedCompany = found
+    ? companyKey(found.company)
+    : notFound || !askable
+      ? ''
+      : null;
+  useEffect(() => {
+    if (wantedCompany === null || wantedCompany === shownCompany) return;
+
+    const path = wantedCompany ? `/login/${encodeURIComponent(wantedCompany)}` : '/login';
+    navigate(`${path}${location.search}`, { replace: true });
+  }, [wantedCompany, shownCompany, location.search, navigate]);
+
+  // A code from a link, or from last time, that no company has any more: the box, with
+  // the code in it, to put right.
+  useEffect(() => {
+    if (notFound) setEditingCompany(true);
+  }, [notFound]);
 
   // Wait until the pending fieldset is enabled before returning focus on failure.
   useEffect(() => {
@@ -87,23 +213,43 @@ export function LoginPage(): React.JSX.Element {
   const readCapsLock = (event: React.KeyboardEvent<HTMLInputElement>): void =>
     setCapsLock(event.getModifierState('CapsLock'));
 
+  // What the box says about the code typed, once it has been asked about.
+  const settled = companyKey(tenantCode) === lookup;
+  const checking = askable && branding.isFetching && !found;
+  const title = look ? (look.firm ?? look.name) : null;
+
   return (
-    <div className="login-layout">
-      <BrandPanel />
+    <div className="login-shell">
+      <BrandPane look={look} />
 
       <main className="login-main">
-        <div className="login-topbar">
-          {/* The panel beside the form names the product on wide screens; here it
-              is the only place that does. */}
-          <BrandMark className="lg:invisible" />
-          <LanguageSwitch />
+        <div className="login-head">
+          <div className="login-topbar">
+            {/* The company's side names the product on wide screens; here this does. */}
+            <ProductMark />
+            <LanguageSwitch />
+          </div>
+
+          {/* On a phone or a tablet, the company's side of the screen is this band. */}
+          <div className="login-hero" key={look?.company ?? ''}>
+            <LogoTile look={look} size="md" />
+            <div className="min-w-0">
+              <p className="truncate text-xl leading-tight font-semibold tracking-tight text-white sm:text-2xl">
+                <bdi>{title ?? t('app.name')}</bdi>
+              </p>
+              <p className="mt-1 truncate text-sm text-white/80">
+                {look && look.firm && look.firm !== look.name ? (
+                  <bdi>{look.name}</bdi>
+                ) : (
+                  t('signIn.tagline')
+                )}
+              </p>
+            </div>
+          </div>
         </div>
 
         <div className="login-form-wrap">
           <div className="login-card">
-            <div className="login-emblem" aria-hidden="true">
-              <IconLock className="size-6" />
-            </div>
             {challenge ? (
               <MfaSignInStep
                 challenge={challenge}
@@ -115,55 +261,101 @@ export function LoginPage(): React.JSX.Element {
               />
             ) : (
               <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
-                <p className="login-eyebrow">{t('signIn.workspace')}</p>
-                <h1 className="mt-2 text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl">
+                <h1 className="text-2xl leading-tight font-bold tracking-tight text-ink sm:text-[1.75rem]">
                   {t('signIn.title')}
                 </h1>
-                <p className="mt-1.5 text-sm text-ink-muted">
-                  {t('signIn.welcome', { name: t('app.name') })}
+                <p className="mt-1 text-sm text-ink-muted">
+                  {title
+                    ? t('signIn.to', { name: isolate(title) })
+                    : t('signIn.welcome', { name: t('app.name') })}
                 </p>
 
                 {error !== null && (
-                  <p role="alert" className="alert-error mt-6">
+                  <p role="alert" className="alert-error mt-5">
                     {error}
                   </p>
                 )}
 
                 {error === null && searchParams.get('passwordChanged') === '1' && (
-                  <p role="status" className="alert-success mt-6">
+                  <p role="status" className="alert-success mt-5">
                     {t('signIn.passwordChanged')}
                   </p>
                 )}
 
-                <fieldset disabled={busy} className="login-fields mt-8 min-w-0 space-y-5">
+                <fieldset
+                  disabled={busy}
+                  className="login-fields mt-6 min-w-0 space-y-3.5"
+                >
                   <legend className="sr-only">{t('signIn.subtitle')}</legend>
                   {editingCompany ? (
-                    <div>
+                    <div className="field">
                       <label htmlFor="tenantCode" className="field-label">
                         {t('signIn.company')}
                       </label>
-                      <input
-                        id="tenantCode"
-                        className="field-input min-h-11"
-                        value={tenantCode}
-                        onChange={(e) => setTenantCode(e.target.value)}
-                        aria-describedby="tenantCodeHint"
-                        autoComplete="organization"
-                        autoCapitalize="none"
-                        autoFocus={companyAsked}
-                        spellCheck={false}
-                      />
-                      <p id="tenantCodeHint" className="mt-1.5 text-xs text-ink-muted">
-                        {t('signIn.companyHint')}
+                      <div className="relative min-w-0">
+                        <IconBuilding className="login-field-icon" />
+                        <input
+                          id="tenantCode"
+                          className="field-input ps-9 pe-10"
+                          value={tenantCode}
+                          onChange={(e) => {
+                            typed.current = true;
+                            setTenantCode(e.target.value);
+                          }}
+                          aria-describedby="tenantCodeHint"
+                          aria-invalid={notFound && settled ? true : undefined}
+                          autoComplete="organization"
+                          autoCapitalize="none"
+                          autoFocus={companyAsked}
+                          spellCheck={false}
+                          maxLength={MAXIMUM_COMPANY_LENGTH}
+                        />
+                        <span className="login-field-end" aria-hidden="true">
+                          {checking ? (
+                            <Spinner />
+                          ) : found && settled ? (
+                            <IconCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
+                          ) : null}
+                        </span>
+                      </div>
+                      <p
+                        id="tenantCodeHint"
+                        aria-live="polite"
+                        className={clsx(
+                          'mt-1.5 text-xs',
+                          notFound && settled
+                            ? 'font-medium text-red-700 dark:text-red-300'
+                            : found && settled
+                              ? 'font-medium text-emerald-700 dark:text-emerald-300'
+                              : 'text-ink-muted',
+                        )}
+                      >
+                        {notFound && settled
+                          ? t('signIn.notFound')
+                          : found && settled
+                            ? t('signIn.found', {
+                                name: isolate(found.firm ?? found.name),
+                              })
+                            : checking
+                              ? t('signIn.checking')
+                              : t('signIn.companyHint')}
                       </p>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3.5 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-xs text-ink-muted">{t('signIn.company')}</p>
-                        <p className="truncate font-mono text-sm font-semibold text-ink">
-                          {tenantCode}
+                    <div className="login-company">
+                      <LogoTile look={look} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] leading-4 text-ink-muted">
+                          {t('signIn.companyLabel')}
                         </p>
+                        <p className="truncate text-sm font-semibold text-ink">
+                          <bdi>{look?.name ?? tenantCode}</bdi>
+                        </p>
+                        {look && (
+                          <p className="truncate font-mono text-[11px] leading-4 text-ink-muted">
+                            {tenantCode}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -171,39 +363,43 @@ export function LoginPage(): React.JSX.Element {
                           setCompanyAsked(true);
                           setEditingCompany(true);
                         }}
-                        className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-brand-600 transition hover:bg-brand-500/10 dark:text-brand-300"
+                        className="login-change"
                       >
                         {t('signIn.changeCompany')}
                       </button>
                     </div>
                   )}
 
-                  <div>
+                  <div className="field">
                     <label htmlFor="userName" className="field-label">
                       {t('signIn.userName')}
                     </label>
-                    <input
-                      id="userName"
-                      className="field-input min-h-11"
-                      value={userName}
-                      onChange={(e) => setUserName(e.target.value)}
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      required
-                    />
+                    <div className="relative min-w-0">
+                      <IconUser className="login-field-icon" />
+                      <input
+                        id="userName"
+                        className="field-input ps-9"
+                        value={userName}
+                        onChange={(e) => setUserName(e.target.value)}
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        required
+                      />
+                    </div>
                   </div>
 
-                  <div>
+                  <div className="field">
                     <label htmlFor="password" className="field-label">
                       {t('signIn.password')}
                     </label>
-                    <div className="relative">
+                    <div className="relative min-w-0">
+                      <IconLock className="login-field-icon" />
                       <input
                         id="password"
                         ref={passwordBox}
                         type={showPassword ? 'text' : 'password'}
-                        className="field-input min-h-11 pe-11"
+                        className="field-input ps-9 pe-12"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         onKeyDown={readCapsLock}
@@ -216,7 +412,7 @@ export function LoginPage(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute inset-y-0 end-0 my-auto grid size-11 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-3 hover:text-ink"
+                        className="login-reveal"
                         aria-label={
                           showPassword
                             ? t('signIn.hidePassword')
@@ -251,7 +447,7 @@ export function LoginPage(): React.JSX.Element {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="btn-primary login-submit group mt-7 min-h-12 w-full text-[15px]"
+                  className="btn-primary login-submit group mt-6 min-h-12 w-full text-[15px]"
                 >
                   {busy ? (
                     <>
@@ -266,66 +462,97 @@ export function LoginPage(): React.JSX.Element {
                   )}
                 </button>
 
-                <p className="mt-6 text-center text-xs leading-relaxed text-ink-muted">
+                <p className="mt-5 text-center text-xs leading-relaxed text-ink-muted">
                   {t('signIn.forgot')}
                 </p>
               </form>
             )}
-
-            {secure && (
-              <p className="mt-8 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
-                <IconLock className="size-3.5" />
-                {t('signIn.secure')}
-              </p>
-            )}
           </div>
         </div>
+
+        <footer className="login-footer">
+          {secure && (
+            <span className="inline-flex items-center gap-1.5">
+              <IconLock className="size-3.5" />
+              {t('signIn.secure')}
+            </span>
+          )}
+          {look && <span>{t('signIn.poweredBy', { name: t('app.name') })}</span>}
+        </footer>
       </main>
     </div>
   );
 }
 
-/** The brand's tile and name, for the top of the form where the panel is not shown. */
-function BrandMark({ className }: { readonly className?: string }): React.JSX.Element {
-  const { t } = useTranslation();
+/**
+ * The company's logo on the white tile every logo is drawn to sit on; its initials where
+ * it has none, and the product's where no company is known yet.
+ */
+function LogoTile({
+  look,
+  size,
+}: {
+  readonly look: LoginBranding | null;
+  readonly size: 'sm' | 'md' | 'lg';
+}): React.JSX.Element {
+  const logo = look && isLogo(look.logo) ? look.logo : null;
+  const initials = look
+    ? initialsOf(look.firm ?? look.name) || brand.initials
+    : brand.initials;
+
   return (
-    <div className={clsx('flex min-w-0 items-center gap-2.5', className)}>
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 text-sm font-bold text-white shadow-card">
+    <span className={clsx('login-logo', `login-logo-${size}`)} aria-hidden="true">
+      {logo ? (
+        <img src={logo} alt="" />
+      ) : (
+        <span className="leading-none">{initials}</span>
+      )}
+    </span>
+  );
+}
+
+/** The product's tile and name, over the band at the top of a narrow screen. */
+function ProductMark(): React.JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex min-w-0 items-center gap-2 lg:invisible">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/15 text-xs font-bold text-white ring-1 ring-white/30">
         {brand.initials}
       </span>
-      <span className="truncate text-sm font-semibold text-ink">{t('app.name')}</span>
+      <span className="truncate text-sm font-semibold text-white">{t('app.name')}</span>
     </div>
   );
 }
 
 /**
- * The product's side of the screen, on wide screens only. Ruled like a ledger, with
- * the name in both languages and what it covers - the one place on this screen that
- * says what the product is.
+ * The company's side of the screen, on wide screens: its logo, its name and a word of
+ * welcome, on its own colour. Before any company is known, the product's.
  */
-function BrandPanel(): React.JSX.Element {
+function BrandPane({ look }: { readonly look: LoginBranding | null }): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const arabic = i18n.language === 'ar';
   const year = new Date().getFullYear();
+  const title = look ? (look.firm ?? look.name) : null;
+  const company = look && look.firm && look.firm !== look.name ? look.name : null;
 
   return (
     <aside className="login-brand">
-      {/* The rules of a ledger page and its margin line. Decoration only. */}
-      <div aria-hidden="true" className="login-brand-grid" />
-      <div aria-hidden="true" className="login-orb" />
+      <div aria-hidden="true" className="login-pattern" />
+      <div aria-hidden="true" className="login-glow" />
 
-      <div className="relative flex items-center gap-3.5">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-base font-bold text-brand-800">
+      <div className="relative flex items-center gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15 text-sm font-bold ring-1 ring-white/30">
           {brand.initials}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-lg leading-tight font-bold">{t('app.name')}</p>
+          <p className="truncate text-sm leading-tight font-semibold">{t('app.name')}</p>
           {/* The name in the other language as well: the product works in both. */}
           <p
             lang={arabic ? 'en' : 'ar'}
             dir={arabic ? 'ltr' : 'rtl'}
             className={clsx(
-              'mt-0.5 w-fit text-sm text-white/60',
+              'mt-0.5 w-fit text-xs text-white/80',
               !arabic && 'font-arabic',
             )}
           >
@@ -334,42 +561,23 @@ function BrandPanel(): React.JSX.Element {
         </div>
       </div>
 
-      <div className="login-story relative max-w-lg">
-        <p className="mb-5 text-xs font-semibold uppercase tracking-[0.2em] text-blue-200">
-          {t('signIn.connected')}
+      <div className="login-identity relative" key={look?.company ?? ''}>
+        <LogoTile look={look} size="lg" />
+        <p className="mt-8 text-4xl leading-[1.1] font-semibold tracking-tight text-balance xl:text-5xl">
+          {title ? <bdi>{title}</bdi> : t('signIn.tagline')}
         </p>
-        <p className="text-4xl leading-[1.12] font-semibold tracking-tight text-balance xl:text-5xl">
-          {t('signIn.tagline')}
+        {company && (
+          <p className="mt-3 text-lg text-white/85">
+            <bdi>{company}</bdi>
+          </p>
+        )}
+        <p className="mt-6 max-w-md text-sm leading-relaxed text-white/80">
+          {look ? t('signIn.brandNote') : t('signIn.modules')}
         </p>
-        <p className="mt-6 max-w-sm text-sm leading-relaxed text-blue-100/80">
-          {t('signIn.modules')}
-        </p>
-        <div className="login-workflow" aria-hidden="true">
-          <div className="login-workflow-top">
-            <span>{t('app.name')}</span>
-            <span className="login-status-dot" />
-          </div>
-          <div className="login-workflow-chart">
-            <svg viewBox="0 0 360 90" fill="none" preserveAspectRatio="none">
-              <path d="M0 75H360M0 40H360M0 5H360" stroke="currentColor" opacity=".12" />
-              <path
-                className="login-chart-line"
-                d="M0 72C30 72 35 49 65 52S100 75 130 42S175 53 200 28S230 39 260 18S310 35 360 3"
-                stroke="currentColor"
-                strokeWidth="2.5"
-              />
-            </svg>
-          </div>
-          <div className="login-workflow-labels">
-            <span>{t('nav.sales')}</span>
-            <span>{t('nav.products')}</span>
-            <span>{t('nav.accounting')}</span>
-          </div>
-        </div>
       </div>
 
-      <p className="relative text-xs text-blue-100/70">
-        © {year} {t('app.name')}
+      <p className="relative text-xs text-white/80">
+        © {year} <bdi>{look ? look.name : t('app.name')}</bdi>
       </p>
     </aside>
   );
@@ -396,11 +604,7 @@ function LanguageSwitch(): React.JSX.Element {
   };
 
   return (
-    <div
-      role="group"
-      aria-label={t('signIn.language')}
-      className="inline-flex shrink-0 rounded-lg border border-line bg-surface p-0.5"
-    >
+    <div role="group" aria-label={t('signIn.language')} className="login-language">
       {languages.map((option) => {
         const on = option.code === language;
         return (

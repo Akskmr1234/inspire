@@ -55,6 +55,11 @@ export interface FirmThemes {
   readonly firm: ThemeChoice | null;
   readonly branches: readonly BranchTheme[] | null;
   readonly roles: readonly RoleTheme[] | null;
+  /**
+   * The firm's logo, as an image data URL: in the menu and on the sign-in page. Null, or
+   * left out, for none. Sent back with every save, so a save that leaves it out drops it.
+   */
+  readonly logo?: string | null;
 }
 
 /** Where a part of somebody's theme came from. */
@@ -74,6 +79,8 @@ export interface EffectiveTheme {
   readonly textSizeFrom: ThemeSource | null;
   readonly sidebar?: SidebarStyle | null;
   readonly sidebarFrom?: ThemeSource | null;
+  /** The logo of the firm the person is working in, as an image data URL; null for none. */
+  readonly logo?: string | null;
 }
 
 /** A named accent: a hue, and how colourful it is beside the application's own. */
@@ -198,13 +205,67 @@ export function accentTone(accent: string): { hue: number; chroma: number } {
 
 const number = (value: number): string => String(Math.round(value * 10000) / 10000);
 
-/** The accent's eleven steps, lightest first, as CSS colours. */
+/**
+ * The light an OKLCH colour gives off as sRGB shows it (its relative luminance), for
+ * telling whether text on it can be read. Clipped into what a screen can show first.
+ */
+export function luminanceOf(lightness: number, chroma: number, hue: number): number {
+  const a = chroma * Math.cos((hue * Math.PI) / 180);
+  const b = chroma * Math.sin((hue * Math.PI) / 180);
+
+  // OKLab to linear sRGB, by the published matrices.
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const clip = (value: number): number => Math.min(1, Math.max(0, value));
+
+  return (
+    0.2126 * clip(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) +
+    0.7152 * clip(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) +
+    0.0722 * clip(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  );
+}
+
+/** How far white text stands out from a colour of this luminance. */
+export function contrastWithWhite(luminance: number): number {
+  return 1.05 / (luminance + 0.05);
+}
+
+/** The step the primary button is filled with and links are written in: 600. */
+const BUTTON_STEP = 6;
+
+/**
+ * What white on that step, and that step on white, must reach: the 4.5 to 1 that
+ * ordinary text needs, and a little over, as browsers bring a vivid colour into what
+ * the screen can show their own way.
+ */
+const BUTTON_CONTRAST = 4.6;
+
+/**
+ * The accent's eleven steps, lightest first, as CSS colours.
+ *
+ * Each step has the same lightness whatever the hue, except the button's: a teal, a
+ * sky or a green is brighter than a blue at the same lightness, and white on it fell
+ * short of being readable. That one step is darkened, as little as it takes.
+ */
 export function accentRamp(accent: string): readonly string[] {
   const { hue, chroma } = accentTone(accent);
 
-  return LIGHTNESS.map(
-    (lightness, step) => `oklch(${lightness} ${number(CHROMA[step]! * chroma)} ${hue})`,
-  );
+  return LIGHTNESS.map((lightness, step) => {
+    const c = CHROMA[step]! * chroma;
+    let l = lightness;
+
+    if (step === BUTTON_STEP) {
+      while (
+        l > LIGHTNESS[BUTTON_STEP + 1]! &&
+        contrastWithWhite(luminanceOf(l, c, hue)) < BUTTON_CONTRAST
+      ) {
+        l -= 0.005;
+      }
+    }
+
+    return `oklch(${number(l)} ${number(c)} ${hue})`;
+  });
 }
 
 /**

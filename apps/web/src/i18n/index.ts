@@ -36,6 +36,14 @@ const en = {
     secure: 'Secure connection',
     unreachable: 'Could not reach the server. Check your connection and try again.',
     language: 'Language',
+    to: 'to {{name}}',
+    companyLabel: 'Company',
+    checking: 'Looking up the company…',
+    found: 'Found: {{name}}',
+    notFound: 'No company has this code. Check it, or ask your administrator.',
+    brandNote:
+      'Sign in to pick up where you left off: sales, stock and accounts in one place.',
+    poweredBy: 'Powered by {{name}}',
   },
   nav: {
     productHistory: 'Product history',
@@ -2678,6 +2686,22 @@ const en = {
     saved: 'Saved',
     failed: 'Could not save: {{error}}',
     readOnly: 'You can see the themes but not change them.',
+    logo: 'Logo',
+    logoHint:
+      'Shown at the top of the menu and on the sign-in page. A PNG, JPEG, WebP or SVG picture; it is made smaller to fit.',
+    uploadLogo: 'Upload logo',
+    replaceLogo: 'Replace',
+    removeLogo: 'Remove',
+    noLogo: 'No logo yet',
+    logoNotPicture: 'That file is not a picture. Choose a PNG, JPEG, WebP or SVG.',
+    logoUnreadable: 'That picture could not be read. Try another file.',
+    signInPage: 'Sign-in page',
+    signInLinkHint:
+      'Share this link: it opens the sign-in page with the company already filled in, in its logo and colours.',
+    signInShows:
+      'The sign-in page shows the logo and colours of {{firm}}, the company’s first firm.',
+    copyLink: 'Copy link',
+    copied: 'Copied',
     clear: 'Clear this level',
     accents: {
       indigo: 'Indigo',
@@ -3456,6 +3480,14 @@ const ar = {
     secure: 'اتصال آمن',
     unreachable: 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال وحاول مرة أخرى.',
     language: 'اللغة',
+    to: 'إلى {{name}}',
+    companyLabel: 'الشركة',
+    checking: 'جارٍ البحث عن الشركة…',
+    found: 'تم العثور على: {{name}}',
+    notFound: 'لا توجد شركة بهذا الرمز. تحقّق منه أو اسأل المسؤول.',
+    brandNote:
+      'سجّل الدخول لتتابع من حيث توقفت: المبيعات والمخزون والحسابات في مكان واحد.',
+    poweredBy: 'يعمل بنظام {{name}}',
   },
   nav: {
     productHistory: 'سجل المنتج',
@@ -6120,6 +6152,22 @@ const ar = {
     saved: 'تم الحفظ',
     failed: 'تعذّر الحفظ: {{error}}',
     readOnly: 'يمكنك عرض المظاهر دون تغييرها.',
+    logo: 'الشعار',
+    logoHint:
+      'يظهر أعلى القائمة وفي صفحة تسجيل الدخول. صورة PNG أو JPEG أو WebP أو SVG، ويُصغَّر حجمها لتناسب.',
+    uploadLogo: 'رفع الشعار',
+    replaceLogo: 'استبدال',
+    removeLogo: 'إزالة',
+    noLogo: 'لا يوجد شعار بعد',
+    logoNotPicture: 'هذا الملف ليس صورة. اختر صورة PNG أو JPEG أو WebP أو SVG.',
+    logoUnreadable: 'تعذّرت قراءة هذه الصورة. جرّب ملفاً آخر.',
+    signInPage: 'صفحة تسجيل الدخول',
+    signInLinkHint:
+      'شارك هذا الرابط: يفتح صفحة تسجيل الدخول برمز الشركة جاهزاً، بشعارها وألوانها.',
+    signInShows:
+      'تعرض صفحة تسجيل الدخول شعار {{firm}} وألوانها، وهي أول منشأة في الشركة.',
+    copyLink: 'نسخ الرابط',
+    copied: 'تم النسخ',
     clear: 'مسح هذا المستوى',
     accents: {
       indigo: 'نيلي',

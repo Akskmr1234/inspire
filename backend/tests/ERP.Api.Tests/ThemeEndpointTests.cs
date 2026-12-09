@@ -12,6 +12,10 @@ public sealed class ThemeEndpointTests
 {
     private const string Themes = "/api/v1/settings/themes";
 
+    /// <summary>The smallest picture there is: one see-through dot, as a PNG.</summary>
+    internal const string Logo =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
     private readonly ApiFactory _factory;
 
     /// <summary>Initialises a new instance of the <see cref="ThemeEndpointTests"/> class.</summary>
@@ -61,6 +65,58 @@ public sealed class ThemeEndpointTests
         // Cleared, everybody sees the application's own again.
         (await admin.PutAsJsonAsync(Themes, FirmThemes.Empty)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await clerk.GetFromJsonAsync<EffectiveTheme>($"{Themes}/mine")).ShouldBe(new EffectiveTheme());
+    }
+
+    [Fact]
+    public async Task A_firms_logo_is_kept_with_its_themes_and_shown_to_everybody_in_it()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        FirmSummary firm = (await admin.GetFromJsonAsync<List<FirmSummary>>("/api/v1/platform/firms/mine"))![0];
+        Guid branch = firm.Branches[0].BranchId;
+        (_, _, HttpClient clerk) = await ClerkAsync(admin, firm.FirmId, branch);
+        admin.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
+
+        try
+        {
+            HttpResponseMessage saved = await admin.PutAsJsonAsync(
+                Themes, new FirmThemes(new ThemeChoice(Accent: "teal"), Logo: Logo));
+            saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync());
+
+            (await admin.GetFromJsonAsync<FirmThemes>(Themes))!.Logo.ShouldBe(Logo);
+
+            // Everybody in the firm gets it with their theme, whatever their role.
+            EffectiveTheme mine = (await clerk.GetFromJsonAsync<EffectiveTheme>($"{Themes}/mine"))!;
+            mine.Logo.ShouldBe(Logo);
+            mine.Accent.ShouldBe("teal");
+
+            // Saved again without it, it is gone.
+            (await admin.PutAsJsonAsync(Themes, new FirmThemes(new ThemeChoice(Accent: "teal"))))
+                .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            (await admin.GetFromJsonAsync<FirmThemes>(Themes))!.Logo.ShouldBeNull();
+            (await clerk.GetFromJsonAsync<EffectiveTheme>($"{Themes}/mine"))!.Logo.ShouldBeNull();
+        }
+        finally
+        {
+            (await admin.PutAsJsonAsync(Themes, FirmThemes.Empty)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+    }
+
+    [Fact]
+    public async Task A_logo_that_is_not_a_small_picture_is_refused()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+
+        // A drawing can carry script, and an address would be fetched from somewhere else.
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(Logo: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(Logo: "https://example.test/logo.png")))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(Logo: "DATA:IMAGE/PNG;BASE64,AAAA")))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        string tooLarge = "data:image/png;base64," + new string('A', FirmThemes.MaximumLogoLength);
+        (await admin.PutAsJsonAsync(Themes, new FirmThemes(Logo: tooLarge)))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]

@@ -4,8 +4,10 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Storage;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Platform;
+using ERP.SharedKernel.Files;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
 using FluentValidation;
@@ -54,6 +56,11 @@ public sealed record RoleTheme(Guid RoleId, ThemeChoice Theme);
 /// <param name="Firm">The firm's own, under everybody's.</param>
 /// <param name="Branches">The branches that chose one.</param>
 /// <param name="Roles">The roles that chose one, in this firm.</param>
+/// <param name="Logo">
+/// The firm's logo, as an image data URL: shown in the menu and on the sign-in screen with
+/// the firm's colours. Kept in file storage where that is switched on, and read back as a
+/// data URL, so the screen sees what it saved. Null for none.
+/// </param>
 /// <remarks>
 /// <para>
 /// Where two levels choose the same thing, the role's wins over the branch's and the
@@ -68,13 +75,24 @@ public sealed record RoleTheme(Guid RoleId, ThemeChoice Theme);
 public sealed record FirmThemes(
     ThemeChoice? Firm = null,
     IReadOnlyList<BranchTheme>? Branches = null,
-    IReadOnlyList<RoleTheme>? Roles = null)
+    IReadOnlyList<RoleTheme>? Roles = null,
+    string? Logo = null)
 {
     /// <summary>The key the themes are stored under.</summary>
     public const string Key = "themes";
 
     /// <summary>The most branches or roles one document holds a theme for.</summary>
     public const int MaximumEntries = 1000;
+
+    /// <summary>
+    /// The longest a logo's data URL may be: about 375 KB of picture. The screen shrinks a
+    /// logo to a small square before sending it, so this is room to spare, not a target.
+    /// </summary>
+    public const int MaximumLogoLength = 500_000;
+
+    /// <summary>The kinds of picture a logo may be.</summary>
+    public static IReadOnlyList<string> LogoTypes { get; } =
+        ["data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"];
 
     /// <summary>A firm with no themes: everybody sees the application's own.</summary>
     public static FirmThemes Empty { get; } = new(new ThemeChoice(), [], []);
@@ -98,6 +116,7 @@ public sealed record ThemeSource(string Level, Guid? Id = null, string? Name = n
 /// <param name="TextSizeFrom">Where the text size came from.</param>
 /// <param name="Sidebar">How the side menu is coloured; null where no level chose.</param>
 /// <param name="SidebarFrom">Where the side menu's colouring came from.</param>
+/// <param name="Logo">The firm's logo, as an image data URL; null for none.</param>
 public sealed record EffectiveTheme(
     string? Mode = null,
     ThemeSource? ModeFrom = null,
@@ -106,7 +125,8 @@ public sealed record EffectiveTheme(
     string? TextSize = null,
     ThemeSource? TextSizeFrom = null,
     string? Sidebar = null,
-    ThemeSource? SidebarFrom = null);
+    ThemeSource? SidebarFrom = null,
+    string? Logo = null);
 
 /// <summary>What a theme may say.</summary>
 public static partial class ThemeValues
@@ -275,10 +295,16 @@ public interface IFirmThemeReader
 public sealed class FirmThemeReader : IFirmThemeReader
 {
     private readonly IFirmSettingRepository _settings;
+    private readonly IFileStore _files;
 
     /// <summary>Initialises a new instance of the <see cref="FirmThemeReader"/> class.</summary>
     /// <param name="settings">The settings repository.</param>
-    public FirmThemeReader(IFirmSettingRepository settings) => _settings = settings;
+    /// <param name="files">Where the logo is kept.</param>
+    public FirmThemeReader(IFirmSettingRepository settings, IFileStore files)
+    {
+        _settings = settings;
+        _files = files;
+    }
 
     /// <inheritdoc />
     public async Task<FirmThemes> GetAsync(FirmId firmId, CancellationToken cancellationToken = default)
@@ -294,17 +320,40 @@ public sealed class FirmThemeReader : IFirmThemeReader
         {
             FirmThemes? read = JsonSerializer.Deserialize<FirmThemes>(stored.Value, FirmThemes.Json);
 
-            return read is null
-                ? FirmThemes.Empty
-                : new FirmThemes(
-                    ThemeValues.Normalise(read.Firm),
-                    [.. (read.Branches ?? []).Select(entry => entry with { Theme = ThemeValues.Normalise(entry.Theme) })],
-                    [.. (read.Roles ?? []).Select(entry => entry with { Theme = ThemeValues.Normalise(entry.Theme) })]);
+            if (read is null)
+            {
+                return FirmThemes.Empty;
+            }
+
+            return new FirmThemes(
+                ThemeValues.Normalise(read.Firm),
+                [.. (read.Branches ?? []).Select(entry => entry with { Theme = ThemeValues.Normalise(entry.Theme) })],
+                [.. (read.Roles ?? []).Select(entry => entry with { Theme = ThemeValues.Normalise(entry.Theme) })],
+                await PictureAsync(read.Logo, cancellationToken));
         }
         catch (JsonException)
         {
             return FirmThemes.Empty;
         }
+    }
+
+    /// <summary>
+    /// The logo as a picture: read back from file storage where it was put there, as it
+    /// is where it was kept in the setting itself. A file that can no longer be read is no
+    /// logo, not an error.
+    /// </summary>
+    private async Task<string?> PictureAsync(string? logo, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(logo))
+        {
+            return null;
+        }
+
+        string? picture = StoredFile.IsReference(logo)
+            ? await _files.ReadAsDataUrlAsync(logo, cancellationToken)
+            : logo;
+
+        return string.IsNullOrEmpty(picture) ? null : picture;
     }
 }
 
@@ -329,6 +378,15 @@ public sealed class SaveFirmThemesCommandValidator : AbstractValidator<SaveFirmT
         When(c => c.Themes is not null, () =>
         {
             RuleFor(c => c.Themes.Firm!).SetValidator(new ThemeChoiceValidator()).When(c => c.Themes.Firm is not null);
+
+            // A picture of a kind every browser shows and none can run anything in - not
+            // an SVG - and no bigger than a logo needs to be.
+            RuleFor(c => c.Themes.Logo)
+                .Must(logo => FirmThemes.LogoTypes.Any(type => logo!.StartsWith(type, StringComparison.Ordinal)))
+                .When(c => !string.IsNullOrWhiteSpace(c.Themes.Logo))
+                .WithMessage("The logo must be a PNG, JPEG or WebP picture.")
+                .MaximumLength(FirmThemes.MaximumLogoLength)
+                .WithMessage("The logo is too large; choose a smaller picture.");
 
             RuleFor(c => c.Themes.Branches)
                 .Must(entries => entries is null || entries.Count <= FirmThemes.MaximumEntries)
@@ -391,6 +449,7 @@ public sealed class FirmThemeHandlers
     private readonly IUserRoleReader _roles;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
+    private readonly IFileStore _files;
     private readonly IUnitOfWork _unitOfWork;
 
     /// <summary>Initialises a new instance of the <see cref="FirmThemeHandlers"/> class.</summary>
@@ -399,6 +458,7 @@ public sealed class FirmThemeHandlers
     /// <param name="roles">The roles people hold.</param>
     /// <param name="tenantContext">The ambient tenant, firm and branch.</param>
     /// <param name="currentUser">The person signed in.</param>
+    /// <param name="files">Where the logo is kept.</param>
     /// <param name="unitOfWork">The unit of work.</param>
     public FirmThemeHandlers(
         IFirmSettingRepository settings,
@@ -406,6 +466,7 @@ public sealed class FirmThemeHandlers
         IUserRoleReader roles,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
+        IFileStore files,
         IUnitOfWork unitOfWork)
     {
         _settings = settings;
@@ -413,6 +474,7 @@ public sealed class FirmThemeHandlers
         _roles = roles;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
+        _files = files;
         _unitOfWork = unitOfWork;
     }
 
@@ -443,7 +505,8 @@ public sealed class FirmThemeHandlers
             ? await _roles.ReadAsync(_currentUser.UserId, cancellationToken)
             : [];
 
-        return Result.Success(ThemeResolver.Resolve(themes, _tenantContext.BranchId?.Value, roles));
+        return Result.Success(
+            ThemeResolver.Resolve(themes, _tenantContext.BranchId?.Value, roles) with { Logo = themes.Logo });
     }
 
     /// <inheritdoc />
@@ -469,11 +532,46 @@ public sealed class FirmThemeHandlers
                 .. (request.Themes.Roles ?? [])
                     .Select(entry => entry with { Theme = ThemeValues.Normalise(entry.Theme) })
                     .Where(entry => !entry.Theme.IsEmpty),
-            ]);
+            ],
+            string.IsNullOrWhiteSpace(request.Themes.Logo) ? null : request.Themes.Logo);
 
-        string value = JsonSerializer.Serialize(kept, FirmThemes.Json);
         FirmSetting? existing = await _settings.FindAsync(firmId, FirmThemes.Key, cancellationToken);
 
+        // The logo goes to file storage, where that is switched on, as a printed
+        // document's does; the setting keeps a reference to it. The same picture saved
+        // again keeps the file it already has.
+        Result<StoredSetting> stored = await SettingFiles.StoreAsync(
+            _files, firmId, FirmThemes.Key, JsonSerializer.Serialize(kept, FirmThemes.Json), existing?.Value, cancellationToken);
+
+        if (stored.IsFailure)
+        {
+            return stored;
+        }
+
+        bool succeeded = false;
+
+        try
+        {
+            Result saved = await SaveAsync(existing, firmId, stored.Value.Value, cancellationToken);
+            succeeded = saved.IsSuccess;
+            return saved;
+        }
+        finally
+        {
+            // Saved, a logo it no longer uses goes; not saved, the one just stored does.
+            foreach (string file in succeeded ? stored.Value.Dropped : stored.Value.Added)
+            {
+                await _files.DeleteAsync(file, CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task<Result> SaveAsync(
+        FirmSetting? existing,
+        FirmId firmId,
+        string value,
+        CancellationToken cancellationToken)
+    {
         if (existing is not null)
         {
             Result replaced = existing.Replace(value);
