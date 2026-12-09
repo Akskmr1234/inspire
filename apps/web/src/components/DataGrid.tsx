@@ -963,7 +963,7 @@ export function DataGrid<TRow>({
                         onClick={() => toggleSort(column.key)}
                         className={clsx(
                           '-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5',
-                          'font-semibold tracking-wide uppercase transition-colors',
+                          'font-semibold tracking-wider uppercase transition-colors',
                           'hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-500/40',
                           /*
                             The caret goes on the outside of the heading, not the

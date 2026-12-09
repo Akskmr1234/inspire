@@ -1160,14 +1160,17 @@ function SidebarEntry({
     entry.route !== undefined &&
     yieldsToDeeper(entry.route, pathname, routesOf(menu?.items ?? []));
 
-  // Indented by depth so a nested group reads as nested, on the logical start edge so
-  // Arabic indents from the right without a second rule. Withdrawn when collapsed,
-  // where there is no room to spend on hierarchy. An empty object rather than
-  // undefined: the project compiles with exactOptionalPropertyTypes, which treats
-  // "explicitly undefined" and "absent" as different things.
+  // The links of a section and of a group inside it share one line of icons: the
+  // group's caption says what they belong to, so setting them in as well put them
+  // half a step out of line with their neighbours. Only a third level - a group
+  // inside a group - is set in, on the logical start edge so Arabic indents from the
+  // right. Withdrawn when collapsed, where there is no room to spend on hierarchy. An
+  // empty object rather than undefined: the project compiles with
+  // exactOptionalPropertyTypes, which treats "explicitly undefined" and "absent" as
+  // different things.
   const indent: React.CSSProperties =
-    !collapsed && depth > 1
-      ? { paddingInlineStart: `${0.75 + (depth - 1) * 0.5}rem` }
+    !collapsed && depth > 2
+      ? { paddingInlineStart: `${0.75 + (depth - 2) * 0.75}rem` }
       : {};
 
   const children = entry.children.map((child) => (
@@ -1278,7 +1281,7 @@ function SidebarSection({
         <span className="flex-1 truncate text-start">{label}</span>
         <IconChevron
           className={clsx(
-            'size-3 shrink-0 transition-transform duration-150 rtl:-scale-x-100',
+            'size-3.5 shrink-0 transition-transform duration-150 rtl:-scale-x-100',
             open && 'rotate-90 rtl:-rotate-90',
           )}
         />
