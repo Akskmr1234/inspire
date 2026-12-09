@@ -10,13 +10,24 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
       .toBeLessThanOrEqual(width);
+    // On a phone the firm and branch are one button, opening a panel with the two
+    // pickers at full width; from `sm` up they sit in the bar themselves.
+    const workplace = page.getByRole('button', { name: /^Where you work/ });
+    if (width < 640) await workplace.click();
+    else await expect(workplace).toBeHidden();
     await expect(page.getByRole('combobox', { name: 'Firm', exact: true })).toBeVisible();
     await expect(
       page.getByRole('combobox', { name: 'Branch', exact: true }),
     ).toBeVisible();
-    for (const select of await page.locator('.app-topbar select').all()) {
+    for (const select of await page
+      .getByRole('combobox', { name: /^(Firm|Branch)$/ })
+      .all()) {
       const bounds = await select.boundingBox();
-      expect(bounds!.width).toBeGreaterThanOrEqual(64);
+      expect(bounds!.width).toBeGreaterThanOrEqual(width < 640 ? 200 : 64);
+    }
+    if (width < 640) {
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Where you work' })).toHaveCount(0);
     }
     const search = page.getByPlaceholder('Search…', { exact: true });
     await search.fill('does not exist');
@@ -92,14 +103,22 @@ test('company, branch, theme, language, command search and sign-out controls', a
   await mockSession(page);
   await page.goto('/inventory/units');
   await expect(page.getByText('A master record', { exact: true })).toBeVisible();
+  // A phone reaches both through the one button; each choice reloads the screen.
+  const workplace = page.getByRole('button', { name: /^Where you work/ });
+  await workplace.click();
   await page.getByRole('combobox', { name: 'Firm', exact: true }).selectOption('f2');
+  await expect(page.getByText('A master record', { exact: true })).toBeVisible();
+  await workplace.click();
   await expect(page.getByRole('combobox', { name: 'Firm', exact: true })).toHaveValue(
     'f2',
   );
   await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption('b2');
+  await expect(page.getByText('A master record', { exact: true })).toBeVisible();
+  await workplace.click();
   await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(
     'b2',
   );
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /My profile$/ }).click();
   await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);

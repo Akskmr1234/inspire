@@ -598,7 +598,7 @@ export function DataGrid<TRow>({
         )}
 
         {(filters || (narrow && !paging)) && (
-          <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
+          <div className="grid-filters order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
             {filters}
 
             {/*
@@ -609,7 +609,7 @@ export function DataGrid<TRow>({
               reason it hides the search box.
             */}
             {narrow && !paging && (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="grid-sort flex shrink-0 items-center gap-1.5">
                 <SearchSelect
                   size="sm"
                   className="w-40"
@@ -1302,6 +1302,9 @@ function GridFooter({
   );
 }
 
+/** How many characters a card's value may run to before it takes the card's whole width. */
+const WIDE_CARD_VALUE = 22;
+
 /** Tailwind's `sm`. Below it the grid is a list of cards rather than a table. */
 const NARROW = '(max-width: 639px)';
 
@@ -1422,7 +1425,14 @@ function CardList<TRow>({
             </div>
           )}
 
-          <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          {/*
+            Two fields to a line, each label over its value, rather than one field a
+            line with the label beside it: a bill's ten fields were ten lines, and a
+            phone showed one and a half bills at a time. A value too long for half
+            the card - a customer's full name - takes the whole line, and the field
+            after it moves up into the gap it would leave.
+          */}
+          <dl className="grid grid-flow-row-dense grid-cols-2 gap-x-4 gap-y-2 text-sm">
             {labelled
               // `render` is kept even where the value is blank: a column drawing a
               // badge or a control has something to show that the value does not
@@ -1431,21 +1441,26 @@ function CardList<TRow>({
                 const value = column.value(row);
                 return column.render !== undefined || (value !== null && value !== '');
               })
-              .map((column) => (
-                <Fragment key={column.key}>
-                  <dt className="text-xs tracking-wide text-ink-muted uppercase">
-                    {column.header}
-                  </dt>
-                  <dd
-                    className={clsx(
-                      'min-w-0 text-end text-ink [overflow-wrap:anywhere]',
-                      column.numeric && 'font-mono tabular-nums',
-                    )}
-                  >
-                    {column.render ? column.render(row) : (column.value(row) ?? '')}
-                  </dd>
-                </Fragment>
-              ))}
+              .map((column) => {
+                const value = column.value(row);
+                const long = typeof value === 'string' && value.length > WIDE_CARD_VALUE;
+
+                return (
+                  <div key={column.key} className={clsx('min-w-0', long && 'col-span-2')}>
+                    <dt className="text-[0.6875rem] tracking-wide text-ink-muted uppercase">
+                      {column.header}
+                    </dt>
+                    <dd
+                      className={clsx(
+                        'mt-0.5 min-w-0 text-ink [overflow-wrap:anywhere]',
+                        column.numeric && 'font-mono tabular-nums',
+                      )}
+                    >
+                      {column.render ? column.render(row) : (value ?? '')}
+                    </dd>
+                  </div>
+                );
+              })}
           </dl>
 
           {actions.length > 0 && (

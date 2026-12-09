@@ -73,6 +73,10 @@
   --color-surface: var(--app-surface);
   --color-surface-2: var(--app-surface-2);
   --color-surface-3: var(--app-surface-3);
+  /* Where a value is typed or chosen: a soft fill, a fainter edge. */
+  --color-field: var(--app-field);
+  --color-field-hover: var(--app-field-hover);
+  --color-field-line: var(--app-field-line);
   --color-line: var(--app-line);
   --color-line-strong: var(--app-line-strong);
   --color-ink: var(--app-ink);
@@ -268,6 +272,9 @@
     --app-surface: oklch(1 0 0);
     --app-surface-2: oklch(0.975 0.004 260);
     --app-surface-3: oklch(0.952 0.008 260);
+    --app-field: oklch(0.966 0.005 260);
+    --app-field-hover: oklch(0.948 0.008 260);
+    --app-field-line: oklch(0.928 0.007 260);
     --app-line: oklch(0.915 0.007 260);
     --app-line-strong: oklch(0.845 0.012 260);
     --app-ink: oklch(0.2 0.024 260);
@@ -318,6 +325,9 @@
     --app-surface: oklch(0.195 0.022 264);
     --app-surface-2: oklch(0.228 0.024 264);
     --app-surface-3: oklch(0.265 0.026 264);
+    --app-field: oklch(0.235 0.024 264);
+    --app-field-hover: oklch(0.262 0.026 264);
+    --app-field-line: oklch(0.295 0.026 264);
     --app-line: oklch(0.285 0.024 264);
     --app-line-strong: oklch(0.355 0.027 264);
     --app-ink: oklch(0.97 0.005 264);
@@ -426,9 +436,39 @@
     }
   }
 
+  /*
+    Checkboxes and radios drawn rather than left to the browser: a round box that
+    fills with the theme's colour and a white tick, and a radio whose dot is a ring
+    of the surface inside the same fill. The native ones were a different shape and
+    shade in every browser, and on a dark form a bright square.
+  */
   input[type='checkbox'],
   input[type='radio'] {
-    @apply size-4 shrink-0 cursor-pointer accent-brand-600;
+    appearance: none;
+    @apply inline-grid size-[18px] shrink-0 cursor-pointer place-content-center rounded-full
+           border-[1.5px] border-line-strong bg-surface align-middle
+           transition duration-150
+           hover:border-brand-500
+           focus-visible:ring-4 focus-visible:ring-brand-500/20 focus-visible:outline-none
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  input[type='checkbox']:checked,
+  input[type='checkbox']:indeterminate {
+    @apply border-brand-600 bg-brand-600;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m6 12.5 4 4 8-9'/%3e%3c/svg%3e");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 72%;
+  }
+
+  input[type='checkbox']:indeterminate {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round'%3e%3cpath d='M7 12h10'/%3e%3c/svg%3e");
+  }
+
+  input[type='radio']:checked {
+    @apply border-brand-600 bg-brand-600;
+    box-shadow: inset 0 0 0 3.5px var(--color-surface);
   }
 
   /* Slim, themed scrollbars. The default on Windows is a wide light-grey trough
@@ -838,7 +878,7 @@
      once per field, and capitals at twelve pixels were the slowest text on the
      screen to read. */
   .field-label {
-    @apply mb-1.5 flex items-center gap-0.5 text-[13px] font-medium text-ink/80;
+    @apply mb-1.5 flex items-center gap-0.5 text-[13px] font-medium text-ink-muted;
   }
 
   /* The marker on a mandatory field. Red, beside the caption, and never the only
@@ -865,14 +905,21 @@
     width and the three line up by construction; a fixed width there needs
     `ms-auto`, not `text-end`.
   */
+  /*
+    Soft and filled: a light fill with a faint edge at rest, a darker fill under the
+    pointer, and on focus the card's own surface with the theme's colour round it -
+    so the box being typed in is the one that stands out, not every box on the form.
+    The edge stays, faintly, for a box that sits straight on the page's canvas, where
+    a fill alone would be the same grey as the ground.
+  */
   .field-input,
   .field-input-sm {
-    @apply block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm
-           leading-5 font-medium text-ink shadow-xs outline-none
+    @apply block w-full rounded-xl border border-field-line bg-field px-3.5 py-2 text-sm
+           leading-5 font-medium text-ink outline-none
            transition duration-150
            placeholder:font-normal placeholder:text-ink-subtle
-           hover:border-line-strong
-           focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15
+           hover:bg-field-hover
+           focus:border-brand-500 focus:bg-surface focus:ring-4 focus:ring-brand-500/12
            disabled:cursor-not-allowed disabled:bg-surface-3 disabled:opacity-60;
   }
 
@@ -883,7 +930,7 @@
   /* The same control at grid density, for the line-item tables where a full-height
      input would double the height of every row. */
   .field-input-sm {
-    @apply min-h-8 rounded-md px-2.5 py-1;
+    @apply min-h-8 rounded-lg px-2.5 py-1;
   }
 
   /* Custom SVG dropdown chevron for select elements, styled identically to SearchSelect. */
@@ -931,8 +978,9 @@
      screen that has one. Amber border and tint, a stronger ring when it has the cursor. */
   .field-barcode {
     @apply border-amber-400 bg-amber-50 font-mono tracking-wide
-           focus:border-amber-500 focus:ring-4 focus:ring-amber-400/30
-           dark:border-amber-500/70 dark:bg-amber-500/10;
+           hover:bg-amber-50 focus:border-amber-500 focus:bg-amber-50 focus:ring-4 focus:ring-amber-400/30
+           dark:border-amber-500/70 dark:bg-amber-500/10 dark:hover:bg-amber-500/10
+           dark:focus:bg-amber-500/10;
   }
 
   /* A box the form has something to say about. Red border, red focus ring — never a
@@ -967,13 +1015,13 @@
   /* The box itself, which is the part a finger aims at. 14px is a decoration on a
      phone; 18px with the label beside it is a control. */
   .field-check input[type='checkbox'] {
-    @apply size-4 max-sm:size-[18px];
+    @apply size-[18px] max-sm:size-5;
   }
 
   /* Stacks label over control. `min-w-0` so a field inside a flex toolbar can be
      narrower than its placeholder rather than forcing the row to overflow. */
   .field {
-    @apply flex min-w-0 flex-col;
+    @apply relative flex min-w-0 flex-col;
   }
 
   /* ======================================================================
@@ -993,25 +1041,36 @@
   .btn-secondary,
   .btn-ghost,
   .btn-danger {
-    @apply inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg
+    @apply inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl
            px-4 py-2 text-sm font-semibold whitespace-nowrap
            transition duration-150 ease-out
            active:scale-[0.98]
            disabled:pointer-events-none disabled:opacity-50;
   }
 
+  /* Solid, with a soft glow of its own colour under it: the one action on the form. */
   .btn-primary {
-    @apply bg-gradient-to-b from-brand-500 to-brand-600 text-white shadow-xs
-           hover:from-brand-600 hover:to-brand-700 hover:shadow-card
+    @apply bg-brand-600 text-white
+           shadow-[0_6px_16px_-6px_color-mix(in_oklab,var(--color-brand-600)_60%,transparent)]
+           hover:bg-brand-700
+           hover:shadow-[0_8px_20px_-6px_color-mix(in_oklab,var(--color-brand-600)_65%,transparent)]
            focus-visible:ring-4 focus-visible:ring-brand-500/30;
   }
 
   /* The second action on a form: cancel, go back, withdraw. Outlined rather than
      filled, so the primary action stays the one the eye lands on. */
   .btn-secondary {
-    @apply border border-line-strong bg-surface text-ink shadow-xs
-           hover:bg-surface-3 hover:border-line-strong
+    @apply border border-line bg-surface text-ink shadow-xs
+           hover:border-line-strong hover:bg-surface-2
            focus-visible:ring-4 focus-visible:ring-brand-500/20;
+  }
+
+  /*
+    A button joined to the end of a field - the + that adds a new customer beside
+    the customer picker - wears the field's fill, so the two read as one control.
+  */
+  .btn-secondary.rounded-s-none {
+    @apply border-field-line bg-field shadow-none hover:bg-field-hover;
   }
 
   .btn-ghost {
@@ -1019,13 +1078,15 @@
   }
 
   .btn-danger {
-    @apply bg-gradient-to-b from-red-500 to-red-600 text-white shadow-xs hover:from-red-600 hover:to-red-700
+    @apply bg-red-600 text-white
+           shadow-[0_6px_16px_-6px_color-mix(in_oklab,var(--color-red-600)_55%,transparent)]
+           hover:bg-red-700
            focus-visible:ring-4 focus-visible:ring-red-500/30;
   }
 
   /* The small size, on the floor `.field-input-sm` uses, for the same reason. */
   .btn-sm {
-    @apply min-h-8 gap-1.5 rounded-md px-2.5 py-1 text-xs;
+    @apply min-h-8 gap-1.5 rounded-lg px-2.5 py-1 text-xs;
   }
 
   /*
@@ -1077,7 +1138,7 @@
   /* A square button holding a single glyph. Sized to the 40px minimum that makes a
      control reliably tappable. */
   .btn-icon {
-    @apply grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted
+    @apply grid size-9 shrink-0 place-items-center rounded-xl text-ink-muted
            transition duration-150 hover:bg-surface-3 hover:text-ink
            active:scale-95 disabled:pointer-events-none disabled:opacity-40;
   }
@@ -1642,6 +1703,9 @@
     --app-surface: #fff;
     --app-surface-2: #fff;
     --app-surface-3: #f3f4f6;
+    --app-field: #fff;
+    --app-field-hover: #fff;
+    --app-field-line: #d1d5db;
     --app-line: #d1d5db;
     --app-line-strong: #9ca3af;
     --app-ink: #000;
@@ -1796,7 +1860,133 @@
   }
 }
 
+/* A row that scrolls sideways under a finger without a scrollbar across it. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer utilities {
+  /*
+    The caption inside the box: a field's label sits in the top corner of the box it
+    names, small and quiet, with the value under it - one rounded box per field,
+    rather than a caption floating over a box.
+
+    For a field whose label is followed by its box, or by a row or a wrapper whose
+    first box is it (a picker with its +, an Arabic name with Translate, a password
+    with its eye): the label is lifted out of the flow onto the box, and the box is
+    made tall enough to hold both. A label over anything else - a group of ticks, a
+    table - stays where it was, above. Only the full-size box: a grid-density one has
+    no room for a caption inside it.
+
+    In the utilities layer, and specific, because the boxes carry padding utilities
+    of their own that would otherwise push the value up under the caption.
+  */
+  /* Under `:where`, so the rule for a box with an icon, below, can move it along. */
+  .field-label:where(
+    :has(
+      + .field-input,
+      + * > .field-input:first-child,
+      + * > :first-child > .field-input:first-child,
+      + * > :first-child > :first-child > .field-input:first-child,
+      + * > svg:first-child + .field-input
+    )
+  ) {
+    position: absolute;
+    inset-inline: calc(0.875rem + 1px);
+    top: 0.5rem;
+    z-index: 1;
+    margin: 0;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    /* The muted ink, not the subtle: at eleven pixels on the field's fill the subtle
+       one fell short of the 4.5:1 that small text needs. */
+    color: var(--color-ink-muted);
+    pointer-events: none;
+  }
+
+  /* The field the caption is lifted onto is what it is placed against. */
+  :has(
+    > .field-label + .field-input,
+    > .field-label + * > .field-input:first-child,
+    > .field-label + * > :first-child > .field-input:first-child,
+    > .field-label + * > :first-child > :first-child > .field-input:first-child,
+    > .field-label + * > svg:first-child + .field-input
+  ) {
+    position: relative;
+  }
+
+  /* Past the icon of a box that leads with one - the barcode box's - as its value is. */
+  .field-label:has(+ * > svg:first-child + .field-input) {
+    inset-inline-start: calc(2.25rem + 1px);
+  }
+
+  .field-label + .field-input,
+  .field-label + * > .field-input:first-child,
+  .field-label + * > :first-child > .field-input:first-child,
+  .field-label + * > :first-child > :first-child > .field-input:first-child,
+  .field-label + * > svg:first-child + .field-input {
+    min-height: 3.25rem;
+    padding-top: 1.5rem;
+    padding-bottom: 0.375rem;
+  }
+
+  /*
+    A button in a row of these boxes - Run beside a report's From and To - stands as
+    tall as they do, so the row has one top edge as well as one bottom edge.
+  */
+  :has(
+      > .field > .field-label + .field-input,
+      > .field > .field-label + * > .field-input:first-child
+    )
+    > :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-danger):not(.btn-sm, .btn-xs) {
+    min-height: 3.25rem;
+  }
+
+  /* A text area keeps room for its lines under the caption. */
+  .field-label + textarea.field-input {
+    min-height: 5.5rem;
+  }
+
+  /*
+    A list's filters on a phone: the page's own group of them joins the toolbar's
+    row, and every box shares the width of the line it lands on - the two dates one
+    line, the status and the sort the next - rather than each sitting at its own
+    width on a line of its own.
+
+    In the utilities layer because the group carries a `flex` of its own, which a
+    rule in the components layer would lose to.
+  */
+  @media (width < 40rem) {
+    .grid-filters > div:not(.grid-sort) {
+      display: contents;
+    }
+    .grid-filters
+      > :is(select, input[type='date'], input[type='text'], input[type='number']),
+    .grid-filters
+      > div:not(.grid-sort)
+      > :is(select, input[type='date'], input[type='text'], input[type='number']) {
+      flex: 1 1 8rem;
+      width: auto;
+      min-width: 0;
+    }
+    /* The sort, as wide as what is left of its line, however long its box's own
+       idea of its width. */
+    .grid-filters > .grid-sort {
+      flex: 1 1 9rem;
+      min-width: 0;
+    }
+    .grid-filters > .grid-sort > :first-child {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+    }
+  }
+
   /*
     The document lines as a stack of cards, below `sm`. See `.line-table`.
 
@@ -2131,42 +2321,11 @@
   }
 
   @media (width < 40rem) {
-    .app-shell .app-topbar {
-      display: grid;
-      grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 2.75rem;
-    }
-    .app-topbar .app-heading-slot {
-      display: none;
-    }
-    .app-topbar .app-topbar-controls {
-      display: contents;
-    }
+    /* The bar's layout on a phone is the header's own: see WorkplaceSwitcher. */
     .app-topbar .app-search-trigger {
-      grid-area: 1 / 3;
-      justify-self: end;
       min-width: 2.75rem;
       min-height: 2.75rem;
       justify-content: center;
-    }
-    .app-topbar .app-profile {
-      grid-area: 1 / 4;
-    }
-    .app-topbar .app-context-switchers {
-      display: flex;
-      grid-area: 2 / 1 / 3 / -1;
-      gap: 0.5rem;
-      padding-bottom: 0.25rem;
-    }
-    .app-topbar .app-context-switchers:empty {
-      display: none;
-    }
-    .app-context-switchers > label {
-      flex: 1;
-      min-width: 4rem;
-    }
-    .app-context-switchers select {
-      width: 100%;
-      max-width: 100%;
     }
     .btn-icon {
       min-width: 2.75rem;
