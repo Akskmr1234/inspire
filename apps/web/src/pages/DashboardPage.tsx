@@ -110,9 +110,9 @@ export function DashboardPage(): React.JSX.Element {
 
   if (dashboards.isPending) {
     return (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         {Array.from({ length: 8 }, (_, index) => (
-          <div key={index} className="card card-body h-32" aria-hidden="true">
+          <div key={index} className="card card-body h-24 sm:h-32" aria-hidden="true">
             <span className="skeleton block h-2.5 w-2/5 rounded" />
             <span className="skeleton mt-4 block h-7 w-3/5 rounded" />
             <span className="skeleton mt-3 block h-2 w-1/4 rounded" />
@@ -161,36 +161,41 @@ export function DashboardPage(): React.JSX.Element {
         </div>
       )}
 
-      {/* Quick Navigation Action Chips */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/accounting/journals/new"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-        >
-          <span className="size-2 rounded-full bg-brand-500" />
-          {t('voucherList.newJournal')}
-        </Link>
-        <Link
-          to="/accounting/day-book"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-        >
-          <span className="size-2 rounded-full bg-emerald-500" />
-          {t('nav.dayBook')}
-        </Link>
-        <Link
-          to="/sales/invoices"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-        >
-          <span className="size-2 rounded-full bg-sky-500" />
-          {t('nav.sales')}
-        </Link>
-        <Link
-          to="/inventory/valuation"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-        >
-          <span className="size-2 rounded-full bg-amber-500" />
-          {t('nav.stockValuation')}
-        </Link>
+      {/*
+        Quick Navigation Action Chips. One row on a phone, scrolled sideways, rather
+        than two and a half rows pushing the figures down; Customize stays beside it.
+      */}
+      <div className="flex items-center gap-2">
+        <div className="no-scrollbar -my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 max-sm:flex-nowrap sm:flex-wrap">
+          <Link
+            to="/accounting/journals/new"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
+          >
+            <span className="size-2 rounded-full bg-brand-500" />
+            {t('voucherList.newJournal')}
+          </Link>
+          <Link
+            to="/accounting/day-book"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
+          >
+            <span className="size-2 rounded-full bg-emerald-500" />
+            {t('nav.dayBook')}
+          </Link>
+          <Link
+            to="/sales/invoices"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
+          >
+            <span className="size-2 rounded-full bg-sky-500" />
+            {t('nav.sales')}
+          </Link>
+          <Link
+            to="/inventory/valuation"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
+          >
+            <span className="size-2 rounded-full bg-amber-500" />
+            {t('nav.stockValuation')}
+          </Link>
+        </div>
         {customizeButton}
       </div>
 
@@ -201,9 +206,11 @@ export function DashboardPage(): React.JSX.Element {
       {/*
         Four across only at `xl`. A dashboard tile carries a currency figure of up
         to twelve characters plus its unit, and at `lg` on a laptop four of them
-        leaves each one too narrow to hold that on a single line.
+        leaves each one too narrow to hold that on a single line. Two across on a
+        phone too, figures being short: one a row spent a whole screen on four of
+        them. A chart or a list keeps the full width there.
       */}
-      <div className="stagger grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+      <div className="stagger grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         {dashboard.widgets.map((widget) => (
           <Panel
             key={widget.id}
@@ -265,6 +272,11 @@ function Panel({
       3: 'sm:col-span-2 xl:col-span-3',
       4: 'sm:col-span-2 xl:col-span-4',
     }[widget.span] ?? '';
+  // A figure takes half a phone's width; a chart, a split or a list needs all of it.
+  const figure =
+    widget.kind !== KIND.Series &&
+    widget.kind !== KIND.Breakdown &&
+    widget.kind !== KIND.List;
 
   return (
     <div
@@ -272,7 +284,8 @@ function Panel({
         // `justify-between` with a floor height: a KPI tile holding one figure and a
         // chart tile holding twelve bars sit in the same row, and without a floor the
         // short one collapses to half the height of its neighbour.
-        'card card-body group/panel relative flex min-h-28 flex-col justify-between overflow-hidden',
+        'card card-body group/panel relative flex min-h-28 flex-col justify-between overflow-hidden max-sm:min-h-0 max-sm:p-3',
+        !figure && 'max-sm:col-span-2',
         span,
       )}
     >
@@ -284,10 +297,10 @@ function Panel({
       />
 
       <div className="relative flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
+        <p className="text-xs font-semibold tracking-wide text-ink-muted uppercase max-sm:text-[0.6875rem] max-sm:tracking-normal">
           {title}
         </p>
-        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-3/80 text-ink-subtle">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-3/80 text-ink-subtle max-sm:hidden">
           {widget.kind === KIND.Series ? (
             <IconChart className="size-3.5" />
           ) : widget.kind === KIND.Breakdown ? (
@@ -331,9 +344,11 @@ function Panel({
           />
         ) : (
           <>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-ink">
+            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-ink max-sm:mt-1.5 max-sm:text-lg max-sm:leading-snug">
               {moneyAlways(metric.value)}{' '}
-              <span className="text-sm font-normal text-ink-subtle">{currency}</span>
+              <span className="text-sm font-normal text-ink-subtle max-sm:text-xs">
+                {currency}
+              </span>
             </p>
             {/*
               The line under the figure keeps its height whether or not it has
@@ -341,7 +356,7 @@ function Panel({
               a tile with no count drew its figure a line lower than its
               neighbours — four headline numbers on three different baselines.
             */}
-            <p className="mt-1 min-h-4 text-xs text-ink-muted">
+            <p className="mt-1 min-h-4 text-xs text-ink-muted max-sm:mt-0.5">
               {metric.count > 0 ? t('dashboard.itemCount', { count: metric.count }) : ''}
             </p>
           </>

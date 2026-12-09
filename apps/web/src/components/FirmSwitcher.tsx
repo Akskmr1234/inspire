@@ -12,27 +12,20 @@ import { useSessionGrants } from '@/lib/useSessionGrants';
  * user may work there - and reloads: a firm is a set of books of its own, and nothing
  * on the screen carries over from the last one.
  */
-export function FirmSwitcher(): React.JSX.Element | null {
+export function FirmSwitcher({
+  wide = false,
+}: {
+  /** Full width with its label showing, as the phone's workplace panel lays it out. */
+  readonly wide?: boolean;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
-  const firms = useQuery<readonly FirmSummary[], ApiError>({
-    queryKey: ['my-firms'],
-    queryFn: listMyFirms,
-    staleTime: 5 * 60_000,
-  });
-
-  // Only the firms the session carries, as the server accepts no other; one granted
-  // since sign-in renews the session first, and is offered once it has.
-  const granted = useSessionGrants(
-    firms.data?.map((firm) => firm.firmId),
-    sessionFirmIds,
-  );
-  const usable = (firms.data ?? []).filter((firm) => granted.includes(firm.firmId));
+  const usable = useSwitchableFirms();
 
   if (usable.length < 2) return null;
 
   return (
-    <label className="flex min-w-0 items-center">
-      <span className="sr-only">{t('firms.switch')}</span>
+    <label className={wide ? 'field' : 'flex min-w-0 items-center'}>
+      <span className={wide ? 'field-label' : 'sr-only'}>{t('firms.switch')}</span>
       <select
         value={currentFirmId() ?? ''}
         title={t('firms.switch')}
@@ -44,7 +37,11 @@ export function FirmSwitcher(): React.JSX.Element | null {
           chooseFirm(firm.firmId, firm.branches[0]?.branchId ?? null);
           window.location.reload();
         }}
-        className="field-input-sm max-w-24 truncate sm:max-w-48 py-1 text-xs font-semibold"
+        className={
+          wide
+            ? 'field-input w-full'
+            : 'field-input-sm max-w-24 truncate sm:max-w-48 py-1 text-xs font-semibold'
+        }
       >
         {usable.map((firm) => (
           <option key={firm.firmId} value={firm.firmId}>
@@ -54,4 +51,23 @@ export function FirmSwitcher(): React.JSX.Element | null {
       </select>
     </label>
   );
+}
+
+/**
+ * The firms the session may switch between: those it carries, as the server accepts
+ * no other. One granted since sign-in renews the session first, and is offered once it
+ * has.
+ */
+export function useSwitchableFirms(): readonly FirmSummary[] {
+  const firms = useQuery<readonly FirmSummary[], ApiError>({
+    queryKey: ['my-firms'],
+    queryFn: listMyFirms,
+    staleTime: 5 * 60_000,
+  });
+  const granted = useSessionGrants(
+    firms.data?.map((firm) => firm.firmId),
+    sessionFirmIds,
+  );
+
+  return (firms.data ?? []).filter((firm) => granted.includes(firm.firmId));
 }

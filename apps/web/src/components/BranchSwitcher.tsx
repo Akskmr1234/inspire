@@ -17,31 +17,22 @@ import { useSessionGrants } from '@/lib/useSessionGrants';
  * listed - belongs to the branch, and a page half of one branch and half of another
  * would be worse than the second it takes to draw it again.
  */
-export function BranchSwitcher(): React.JSX.Element | null {
+export function BranchSwitcher({
+  wide = false,
+}: {
+  /** Full width with its label showing, as the phone's workplace panel lays it out. */
+  readonly wide?: boolean;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
-  const branches = useQuery<readonly BranchSummary[], ApiError>({
-    queryKey: ['my-branches'],
-    queryFn: listMyBranches,
-    staleTime: 5 * 60_000,
-  });
-
-  // Only the branches the session carries, as the server accepts no other; one granted
-  // since sign-in renews the session first, and is offered once it has.
-  const granted = useSessionGrants(
-    branches.data?.map((branch) => branch.branchId),
-    sessionBranchIds,
-  );
-  const usable = (branches.data ?? []).filter((branch) =>
-    granted.includes(branch.branchId),
-  );
+  const usable = useSwitchableBranches();
 
   if (usable.length < 2) return null;
 
   const current = currentBranchId();
 
   return (
-    <label className="flex min-w-0 items-center">
-      <span className="sr-only">{t('branches.switch')}</span>
+    <label className={wide ? 'field' : 'flex min-w-0 items-center'}>
+      <span className={wide ? 'field-label' : 'sr-only'}>{t('branches.switch')}</span>
       <select
         value={current ?? ''}
         title={t('branches.switch')}
@@ -49,7 +40,11 @@ export function BranchSwitcher(): React.JSX.Element | null {
           chooseBranch(event.target.value);
           window.location.reload();
         }}
-        className="field-input-sm max-w-24 truncate sm:max-w-44 py-1 text-xs font-medium"
+        className={
+          wide
+            ? 'field-input w-full'
+            : 'field-input-sm max-w-24 truncate sm:max-w-44 py-1 text-xs font-medium'
+        }
       >
         {usable.map((branch) => (
           <option key={branch.branchId} value={branch.branchId}>
@@ -59,4 +54,23 @@ export function BranchSwitcher(): React.JSX.Element | null {
       </select>
     </label>
   );
+}
+
+/**
+ * The branches the session may switch between: those it carries, as the server
+ * accepts no other. One granted since sign-in renews the session first, and is offered
+ * once it has.
+ */
+export function useSwitchableBranches(): readonly BranchSummary[] {
+  const branches = useQuery<readonly BranchSummary[], ApiError>({
+    queryKey: ['my-branches'],
+    queryFn: listMyBranches,
+    staleTime: 5 * 60_000,
+  });
+  const granted = useSessionGrants(
+    branches.data?.map((branch) => branch.branchId),
+    sessionBranchIds,
+  );
+
+  return (branches.data ?? []).filter((branch) => granted.includes(branch.branchId));
 }

@@ -2817,6 +2817,9 @@ const en = {
     createdNotice: 'Firm {{name}} added. Sign in again to switch to it from the top bar.',
     updatedNotice: 'Firm {{name}} saved.',
   },
+  workplace: {
+    title: 'Where you work',
+  },
   branches: {
     title: 'Branches',
     add: 'Add branch',
@@ -6254,6 +6257,9 @@ const ar = {
     createdNotice:
       'تمت إضافة الشركة {{name}}. سجّل الدخول مرة أخرى للتبديل إليها من الشريط العلوي.',
     updatedNotice: 'تم حفظ الشركة {{name}}.',
+  },
+  workplace: {
+    title: 'مكان العمل',
   },
   branches: {
     title: 'الفروع',

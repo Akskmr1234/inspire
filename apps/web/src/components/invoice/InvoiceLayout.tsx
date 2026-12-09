@@ -432,12 +432,23 @@ export function InvoiceCard({
         className,
       )}
     >
+      {/*
+        The heading wraps, so on a phone the buttons go under the title rather than
+        off the edge: "Items", its count, the catalogue, Add item and Line columns are
+        wider than 390px together.
+      */}
       {title && (
-        <div className="flex items-center gap-2.5 border-b border-line/70 px-3 py-1.5 sm:px-4 short:py-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line/70 px-3 py-1.5 sm:px-4 short:py-1">
           <span className="shrink-0 text-brand-600 dark:text-brand-300">{icon}</span>
           <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
-          {meta && <span className="text-xs text-ink-muted">{meta}</span>}
-          {actions && <div className="ms-auto flex items-center gap-2">{actions}</div>}
+          {meta && (
+            <span className="text-xs whitespace-nowrap text-ink-muted">{meta}</span>
+          )}
+          {actions && (
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+              {actions}
+            </div>
+          )}
         </div>
       )}
       <div

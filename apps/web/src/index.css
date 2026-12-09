@@ -1796,6 +1796,15 @@
   }
 }
 
+/* A row that scrolls sideways under a finger without a scrollbar across it. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer utilities {
   /*
     The document lines as a stack of cards, below `sm`. See `.line-table`.
@@ -2131,42 +2140,11 @@
   }
 
   @media (width < 40rem) {
-    .app-shell .app-topbar {
-      display: grid;
-      grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 2.75rem;
-    }
-    .app-topbar .app-heading-slot {
-      display: none;
-    }
-    .app-topbar .app-topbar-controls {
-      display: contents;
-    }
+    /* The bar's layout on a phone is the header's own: see WorkplaceSwitcher. */
     .app-topbar .app-search-trigger {
-      grid-area: 1 / 3;
-      justify-self: end;
       min-width: 2.75rem;
       min-height: 2.75rem;
       justify-content: center;
-    }
-    .app-topbar .app-profile {
-      grid-area: 1 / 4;
-    }
-    .app-topbar .app-context-switchers {
-      display: flex;
-      grid-area: 2 / 1 / 3 / -1;
-      gap: 0.5rem;
-      padding-bottom: 0.25rem;
-    }
-    .app-topbar .app-context-switchers:empty {
-      display: none;
-    }
-    .app-context-switchers > label {
-      flex: 1;
-      min-width: 4rem;
-    }
-    .app-context-switchers select {
-      width: 100%;
-      max-width: 100%;
     }
     .btn-icon {
       min-width: 2.75rem;

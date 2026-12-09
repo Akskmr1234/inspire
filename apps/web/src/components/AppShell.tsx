@@ -18,6 +18,7 @@ import { NavFlyout, useNavFlyout } from '@/components/NavFlyout';
 import { KeyboardShortcuts } from '@/components/KeyboardShortcuts';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { FirmSwitcher } from '@/components/FirmSwitcher';
+import { WorkplaceSwitcher } from '@/components/WorkplaceSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
 import { DEFAULT_SIDEBAR, fetchMyTheme } from '@/lib/themes';
@@ -458,12 +459,19 @@ export function AppShell(): React.JSX.Element {
             by appending them, so a node holding both would have the two sets
             fighting over the same positions.
           */}
+          {/*
+            On a phone the screen keeps its title in the page, so the slot stands
+            aside and the controls take the width: where the session works, then
+            search and the profile.
+          */}
           <div
             ref={setElement}
-            className="app-heading-slot flex min-w-0 flex-1 items-center gap-2"
+            className="app-heading-slot flex min-w-0 flex-1 items-center gap-2 max-sm:hidden"
           />
 
-          <div className="app-topbar-controls flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="app-topbar-controls flex min-w-0 items-center gap-1.5 max-sm:flex-1 max-sm:justify-end sm:flex-wrap sm:gap-2">
+            <WorkplaceSwitcher className="flex-1 sm:hidden" />
+
             {/*
               The palette's own doorway. A shortcut nobody is told about is a
               shortcut nobody uses, and a button is also the only way to reach it
@@ -506,7 +514,7 @@ export function AppShell(): React.JSX.Element {
               the whole page sideways, and on a 768px tablet they cut every title to
               a few letters and sat on top of the screen's own button.
             */}
-            <div className="app-context-switchers contents">
+            <div className="app-context-switchers contents max-sm:hidden">
               <FirmSwitcher />
               <BranchSwitcher />
             </div>
