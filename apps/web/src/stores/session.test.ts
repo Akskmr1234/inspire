@@ -104,3 +104,55 @@ it('takes the theme off when the person signs out, for whoever signs in next', a
   expect(useSession.getState().theme).toBe('light');
   expect(document.documentElement.classList.contains('dark')).toBe(false);
 });
+
+/** A token naming the firms and branches it lets its holder work in. */
+function tokenFor(firms: readonly string[], branches: readonly string[]): string {
+  const payload = btoa(
+    JSON.stringify({ sub: 'user', firm_id: firms, branch_id: branches }),
+  )
+    .replace(/=+$/, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return `header.${payload}.signature`;
+}
+
+it('opens the firm whose code the person signed in with, in a branch they may work in', async () => {
+  localStorage.removeItem('erp.firm');
+  localStorage.removeItem('erp.branch');
+  vi.spyOn(api, 'login').mockImplementation(async () => {
+    const auth = {
+      accessToken: tokenFor(['firm-main', 'firm-strt'], ['branch-main', 'branch-strt']),
+      refreshToken: 'test',
+      displayName: 'Test user',
+      expiresAtUtc: '2099-01-01T00:00:00Z',
+      mustChangePassword: false,
+    };
+    api.setSession(auth, 'STRT');
+    return auth;
+  });
+  vi.spyOn(api, 'request').mockImplementation(async (path: string) => {
+    if (path === '/platform/firms/mine') {
+      return [
+        {
+          firmId: 'firm-main',
+          code: 'MAIN',
+          name: 'Inspire Trading',
+          branches: [{ branchId: 'branch-main' }],
+        },
+        {
+          firmId: 'firm-strt',
+          code: 'STRT',
+          name: 'Startech',
+          branches: [{ branchId: 'branch-other' }, { branchId: 'branch-strt' }],
+        },
+      ];
+    }
+    return [];
+  });
+
+  await useSession.getState().signIn('admin', 'secret', 'STRT', 'strt');
+
+  expect(useSession.getState().status).toBe('signedIn');
+  expect(api.currentFirmId()).toBe('firm-strt');
+  expect(api.currentBranchId()).toBe('branch-strt');
+});

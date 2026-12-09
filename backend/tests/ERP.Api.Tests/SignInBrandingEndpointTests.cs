@@ -5,12 +5,15 @@ using ERP.Application.Platform.Settings;
 
 namespace ERP.Api.Tests;
 
-/// <summary>A company's look on the sign-in screen, read before anybody signs in.</summary>
+/// <summary>A company's or a firm's look on the sign-in screen, read before anybody signs in.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class SignInBrandingEndpointTests
 {
     private const string Branding = "/api/v1/auth/branding";
     private const string Themes = "/api/v1/settings/themes";
+
+    /// <summary>The firm the test host is set up with.</summary>
+    private const string SeedFirmCode = "MAIN";
 
     private readonly ApiFactory _factory;
 
@@ -19,18 +22,19 @@ public sealed class SignInBrandingEndpointTests
     public SignInBrandingEndpointTests(ApiFactory factory) => _factory = factory;
 
     [Fact]
-    public async Task Anybody_can_read_a_companys_name_logo_and_colours_by_its_code()
+    public async Task A_firms_code_shows_that_firms_look_and_the_companys_code_its_name_alone()
     {
         HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
-
-        // The firm that stands for the company: its first active one by code.
-        FirmSummary firm = (await admin.GetFromJsonAsync<List<FirmSummary>>("/api/v1/platform/firms"))!
-            .Where(row => row.IsActive)
-            .OrderBy(row => row.Code, StringComparer.Ordinal)
-            .First();
-        admin.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
-
         HttpClient visitor = _factory.CreateAnonymousClient();
+
+        // A company of more than one firm, whatever other tests have added.
+        string extra = $"Z{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        (await admin.PostAsJsonAsync("/api/v1/platform/firms", new SaveFirmRequest(extra, "Second Business", null, "QAR", null)))
+            .StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        FirmSummary firm = (await admin.GetFromJsonAsync<List<FirmSummary>>("/api/v1/platform/firms/mine"))!
+            .Single(row => row.Code == SeedFirmCode);
+        admin.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
 
         try
         {
@@ -38,31 +42,60 @@ public sealed class SignInBrandingEndpointTests
                 Themes, new FirmThemes(new ThemeChoice("dark", "teal"), Logo: ThemeEndpointTests.Logo));
             saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync());
 
-            // In any case, as the sign-in form takes it.
-            HttpResponseMessage response = await visitor.GetAsync($"{Branding}/{ApiFactory.TenantCode.ToUpperInvariant()}");
+            // The firm's code, in any case: that firm's logo and colours, in its company.
+            HttpResponseMessage response = await visitor.GetAsync($"{Branding}/{SeedFirmCode.ToLowerInvariant()}");
             response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
             // Asked again each time, so a logo just saved shows at once.
             response.Headers.CacheControl!.NoCache.ShouldBeTrue();
 
-            LoginBranding branding = (await response.Content.ReadFromJsonAsync<LoginBranding>())!;
-            branding.Company.ShouldBe(ApiFactory.TenantCode);
-            branding.Name.ShouldNotBeNullOrWhiteSpace();
-            branding.Firm.ShouldBe(firm.Name);
-            branding.Logo.ShouldBe(ThemeEndpointTests.Logo);
-            branding.Accent.ShouldBe("teal");
-            branding.Mode.ShouldBe("dark");
+            LoginBranding byFirm = (await response.Content.ReadFromJsonAsync<LoginBranding>())!;
+            byFirm.Company.ShouldBe(ApiFactory.TenantCode);
+            byFirm.Name.ShouldNotBeNullOrWhiteSpace();
+            byFirm.Firm.ShouldBe(firm.Name);
+            byFirm.FirmCode.ShouldBe(SeedFirmCode);
+            byFirm.Logo.ShouldBe(ThemeEndpointTests.Logo);
+            byFirm.Accent.ShouldBe("teal");
+            byFirm.Mode.ShouldBe("dark");
+
+            // The company's code: several firms, several businesses - its name, no one logo.
+            LoginBranding byCompany =
+                (await visitor.GetFromJsonAsync<LoginBranding>($"{Branding}/{ApiFactory.TenantCode.ToUpperInvariant()}"))!;
+            byCompany.Company.ShouldBe(ApiFactory.TenantCode);
+            byCompany.Name.ShouldBe(byFirm.Name);
+            byCompany.Firm.ShouldBeNull();
+            byCompany.FirmCode.ShouldBeNull();
+            byCompany.Logo.ShouldBeNull();
+            byCompany.Accent.ShouldBeNull();
         }
         finally
         {
             (await admin.PutAsJsonAsync(Themes, FirmThemes.Empty)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }
 
-        // With no theme, the application's own colours and no logo.
-        LoginBranding plain = (await visitor.GetFromJsonAsync<LoginBranding>($"{Branding}/{ApiFactory.TenantCode}"))!;
+        // With no theme, the firm still has its name, in the application's own colours.
+        LoginBranding plain = (await visitor.GetFromJsonAsync<LoginBranding>($"{Branding}/{SeedFirmCode}"))!;
         plain.Firm.ShouldBe(firm.Name);
         plain.Logo.ShouldBeNull();
         plain.Accent.ShouldBeNull();
         plain.Mode.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_firms_code_signs_in_to_its_company()
+    {
+        HttpClient visitor = _factory.CreateAnonymousClient();
+
+        HttpResponseMessage response = await visitor.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new { userName = ApiFactory.AdminUserName, password = ApiFactory.AdminPassword, tenantCode = "main" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+
+        // And a code that is neither a company's nor a firm's still signs in to nothing.
+        (await visitor.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new { userName = ApiFactory.AdminUserName, password = ApiFactory.AdminPassword, tenantCode = "nobody" }))
+            .StatusCode.ShouldNotBe(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -77,7 +110,7 @@ public sealed class SignInBrandingEndpointTests
     }
 
     [Fact]
-    public async Task A_code_no_company_has_is_not_found()
+    public async Task A_code_no_company_or_firm_has_is_not_found()
     {
         HttpClient visitor = _factory.CreateAnonymousClient();
 

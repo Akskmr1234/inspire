@@ -3,13 +3,20 @@ using ERP.SharedKernel.Results;
 
 namespace ERP.Application.Platform.Settings;
 
-/// <summary>How a company's sign-in screen looks: its name, its logo and its colours.</summary>
+/// <summary>How a company's or a firm's sign-in screen looks: its name, logo and colours.</summary>
 /// <param name="Company">The company code, as the sign-in form takes it.</param>
 /// <param name="Name">The company's name.</param>
-/// <param name="Firm">The name of the firm whose look it is: the company's first.</param>
+/// <param name="Firm">
+/// The name of the firm whose look it is: the one asked for by its code, or the company's
+/// only firm. Null for a company of several firms, which shows its name alone.
+/// </param>
 /// <param name="Logo">That firm's logo, as an image data URL; null for none.</param>
 /// <param name="Accent">That firm's colour; null for the application's own.</param>
 /// <param name="Mode">That firm's light or dark; null for the device's own.</param>
+/// <param name="FirmCode">
+/// The firm's code, where the code asked about was the firm's rather than the company's:
+/// signing in with it signs in to the company and opens that firm.
+/// </param>
 /// <remarks>
 /// Shown before anybody has signed in, so it says nothing a visitor should not see:
 /// what a company's sign-in page would show on its own wall. No people, no figures.
@@ -20,7 +27,8 @@ public sealed record LoginBranding(
     string? Firm,
     string? Logo,
     string? Accent,
-    string? Mode);
+    string? Mode,
+    string? FirmCode = null);
 
 /// <summary>
 /// Reads a company's sign-in look by its code; with no code, the look of the only company

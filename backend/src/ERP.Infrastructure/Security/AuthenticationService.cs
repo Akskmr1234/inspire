@@ -112,9 +112,19 @@ public sealed partial class AuthenticationService : IAuthenticationService
             Tenant? byCode = await _context.Tenants
                 .FirstOrDefaultAsync(t => t.Code == code, cancellationToken);
 
-            return byCode is null
-                ? Result.Failure<Tenant>(AuthenticationErrors.TenantNotResolved)
-                : Result.Success(byCode);
+            if (byCode is not null)
+            {
+                return Result.Success(byCode);
+            }
+
+            // No company has the code: a firm's code signs in to the company that has it.
+            // See SignInCodes.
+            (Tenant Tenant, Firm Firm)? firm =
+                await SignInCodes.FindFirmAsync(_context, _tenantContext, tenantCode, cancellationToken);
+
+            return firm is { } match
+                ? Result.Success(match.Tenant)
+                : Result.Failure<Tenant>(AuthenticationErrors.TenantNotResolved);
         }
 
         // Take two so "exactly one" can be distinguished from "several" without a

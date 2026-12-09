@@ -22,6 +22,7 @@ import { WorkplaceSwitcher } from '@/components/WorkplaceSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
 import { isLogo } from '@/lib/branding';
+import { showFavicon } from '@/lib/favicon';
 import { DEFAULT_SIDEBAR, fetchMyTheme } from '@/lib/themes';
 import { useSession, type Language, type Theme } from '@/stores/session';
 import { brand } from '@/lib/brand';
@@ -233,6 +234,9 @@ export function AppShell(): React.JSX.Element {
       .then((theme) => useSession.getState().applyAssignedTheme(theme))
       .catch(() => undefined);
   }, []);
+  // The firm's logo in the browser tab, the product's icon where it has none.
+  const firmLogo = useSession((state) => state.logo);
+  useEffect(() => showFavicon(isLogo(firmLogo) ? firmLogo : null), [firmLogo]);
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);

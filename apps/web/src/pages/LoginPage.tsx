@@ -21,6 +21,7 @@ import { brand } from '@/lib/brand';
 import {
   MAXIMUM_COMPANY_LENGTH,
   brandingAccent,
+  brandingCode,
   brandingMode,
   companyKey,
   fetchLoginBranding,
@@ -31,6 +32,7 @@ import {
   readKeptBranding,
   type LoginBranding,
 } from '@/lib/branding';
+import { showFavicon } from '@/lib/favicon';
 import { useSession, type Language } from '@/stores/session';
 
 /** How long after the last key a typed company code is looked up. */
@@ -144,6 +146,10 @@ export function LoginPage(): React.JSX.Element {
     showBranding(accent || mode ? { accent, mode } : null);
   }, [accent, mode, showBranding]);
 
+  // The browser tab carries the logo too.
+  const logo = look && isLogo(look.logo) ? look.logo : null;
+  useEffect(() => showFavicon(logo), [logo]);
+
   // The look is kept for the next visit; one for a company that is gone, forgotten.
   useEffect(() => {
     if (found) keepBranding(found);
@@ -156,11 +162,7 @@ export function LoginPage(): React.JSX.Element {
   // And the address follows the company the form signs in to, once the server has
   // said which that is: `/login/<code>`, or `/login` for none.
   const shownCompany = routeCompany ?? '';
-  const wantedCompany = found
-    ? companyKey(found.company)
-    : notFound || !askable
-      ? ''
-      : null;
+  const wantedCompany = found ? brandingCode(found) : notFound || !askable ? '' : null;
   useEffect(() => {
     if (wantedCompany === null || wantedCompany === shownCompany) return;
 
@@ -194,7 +196,13 @@ export function LoginPage(): React.JSX.Element {
     setBusy(true);
 
     try {
-      const pending = await signIn(userName.trim(), password, tenantCode.trim());
+      // A firm's code opens that firm once signed in.
+      const pending = await signIn(
+        userName.trim(),
+        password,
+        tenantCode.trim(),
+        look?.firmCode ?? null,
+      );
       if (pending) {
         setPassword('');
         setChallenge(pending);
@@ -349,7 +357,11 @@ export function LoginPage(): React.JSX.Element {
                           {t('signIn.companyLabel')}
                         </p>
                         <p className="truncate text-sm font-semibold text-ink">
-                          <bdi>{look?.name ?? tenantCode}</bdi>
+                          <bdi>
+                            {look?.firmCode
+                              ? (look.firm ?? look.name)
+                              : (look?.name ?? tenantCode)}
+                          </bdi>
                         </p>
                         {look && (
                           <p className="truncate font-mono text-[11px] leading-4 text-ink-muted">

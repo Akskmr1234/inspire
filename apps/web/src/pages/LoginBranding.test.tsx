@@ -108,7 +108,7 @@ describe('a company’s sign-in page', () => {
     await user.type(box, 'acmx');
     expect(
       await screen.findByText(
-        'No company has this code. Check it, or ask your administrator.',
+        'No company or firm has this code. Check it, or ask your administrator.',
       ),
     ).toBeTruthy();
     expect(box.getAttribute('aria-invalid')).toBe('true');
@@ -163,6 +163,37 @@ describe('a company’s sign-in page', () => {
     );
   });
 
+  it('takes a firm’s code, shows that firm, and signs in asking for it', async () => {
+    const startech: LoginBranding = {
+      company: 'acme',
+      name: 'Acme Group',
+      firm: 'Startech',
+      firmCode: 'STRT',
+      logo: LOGO,
+      accent: 'orange',
+      mode: null,
+    };
+    vi.mocked(fetchLoginBranding).mockResolvedValue(startech);
+    const signIn = vi.fn(async () => null);
+    useSession.setState({ signIn });
+
+    open('/login/STRT');
+
+    expect(await screen.findByText('to \u2068Startech\u2069')).toBeTruthy();
+    // The address keeps the firm's code, which is what the people of the firm know.
+    await waitFor(() => expect(address()).toBe('/login/strt'));
+    expect(JSON.parse(localStorage.getItem('erp.loginBranding') ?? '{}').firmCode).toBe(
+      'STRT',
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('User name or email'), 'clerk');
+    await user.type(screen.getByLabelText('Password', { exact: true }), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(signIn).toHaveBeenCalledWith('clerk', 'secret', 'STRT', 'STRT');
+  });
+
   it('keeps the rest of the address, such as the screen to go to once signed in', async () => {
     localStorage.setItem('erp.tenantCode', 'acme');
     vi.mocked(fetchLoginBranding).mockResolvedValue(acme);
@@ -179,7 +210,7 @@ describe('a company’s sign-in page', () => {
 
     expect(
       await screen.findByText(
-        'No company has this code. Check it, or ask your administrator.',
+        'No company or firm has this code. Check it, or ask your administrator.',
       ),
     ).toBeTruthy();
     expect((screen.getByLabelText('Company code') as HTMLInputElement).value).toBe(
