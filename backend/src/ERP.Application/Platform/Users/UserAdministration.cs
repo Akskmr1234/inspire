@@ -37,6 +37,14 @@ public sealed record UserSummary(
 /// <param name="RestrictsMenu">Whether it shows only the menus it names.</param>
 /// <param name="MenuCodes">The menus it shows, when it restricts its menu.</param>
 /// <param name="UserCount">How many users hold it.</param>
+/// <param name="Level">
+/// Where it stands in the chain of administration: <c>company</c>, <c>firm</c>, <c>branch</c>
+/// or <c>staff</c>, read from what it may do.
+/// </param>
+/// <param name="IsAssignable">
+/// Whether the person reading the list may give it to somebody: only a role below their own,
+/// unless they administer the whole company.
+/// </param>
 public sealed record RoleSummary(
     Guid RoleId,
     string Name,
@@ -46,7 +54,9 @@ public sealed record RoleSummary(
     IReadOnlyList<string> PermissionCodes,
     bool RestrictsMenu,
     IReadOnlyList<string> MenuCodes,
-    int UserCount);
+    int UserCount,
+    string Level = "staff",
+    bool IsAssignable = true);
 
 /// <summary>One permission in the catalogue.</summary>
 /// <param name="Code">Its code, as a role grants it: module:resource:verb.</param>

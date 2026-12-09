@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -14,12 +14,13 @@ import { currentDisplayName, type ApiError } from '@/lib/api';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { HeadingSlotProvider, useHeadingSlot } from '@/components/PageHeading';
 import { CommandPalette, opensPalette } from '@/components/CommandPalette';
+import { NavFlyout, useNavFlyout } from '@/components/NavFlyout';
 import { KeyboardShortcuts } from '@/components/KeyboardShortcuts';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { FirmSwitcher } from '@/components/FirmSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
-import { fetchMyTheme } from '@/lib/themes';
+import { DEFAULT_SIDEBAR, fetchMyTheme } from '@/lib/themes';
 import { useSession, type Language, type Theme } from '@/stores/session';
 import { brand } from '@/lib/brand';
 import {
@@ -65,6 +66,37 @@ function writeOpenGroups(open: ReadonlySet<string>): void {
     localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify([...open]));
   } catch {
     // Storage switched off: the sections simply start closed next time.
+  }
+}
+
+/** Where this browser remembers which headings inside a section were opened or closed. */
+const SECTIONS_KEY = 'erp.sidebar.sections';
+
+function readSections(): Readonly<Record<string, boolean>> {
+  try {
+    const stored = localStorage.getItem(SECTIONS_KEY);
+    const parsed: unknown = stored ? JSON.parse(stored) : {};
+
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? Object.fromEntries(
+          Object.entries(parsed).filter(
+            (pair): pair is [string, boolean] => typeof pair[1] === 'boolean',
+          ),
+        )
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSection(code: string, open: boolean): void {
+  try {
+    localStorage.setItem(
+      SECTIONS_KEY,
+      JSON.stringify({ ...readSections(), [code]: open }),
+    );
+  } catch {
+    // Storage switched off: the heading simply starts as it would have next time.
   }
 }
 
@@ -346,7 +378,7 @@ export function AppShell(): React.JSX.Element {
         viewport.
       */}
       <aside
-        data-sidebar={sidebar ?? undefined}
+        data-sidebar={sidebar ?? DEFAULT_SIDEBAR}
         className={clsx(
           'app-sidebar no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-line lg:flex',
           'glass transition-[width] duration-300 ease-out',
@@ -833,7 +865,7 @@ function NavDrawer({
 
         <Dialog.Content
           aria-describedby={undefined}
-          data-sidebar={sidebar ?? undefined}
+          data-sidebar={sidebar ?? DEFAULT_SIDEBAR}
           className="app-sidebar no-print fixed inset-y-0 start-0 z-50 flex w-[17rem] max-w-[85vw] animate-sheet-in flex-col border-e border-line bg-surface shadow-float outline-none lg:hidden"
         >
           <Dialog.Title className="sr-only">{t('nav.menu')}</Dialog.Title>
@@ -925,16 +957,27 @@ function Navigation({
 
   // One section open at a time: opening Masters folds Sales, Purchase and the rest,
   // so only the chosen menu's entries are listed.
-  const toggle = (code: string): void =>
+  const toggle = (code: string): void => {
+    flyout.close();
     setOpen((current) => {
       const next = current.has(code) ? new Set<string>() : new Set([code]);
 
       writeOpenGroups(next);
       return next;
     });
+  };
+
+  // A folded section pointed at lays its screens out in a panel beside the sidebar.
+  const flyout = useNavFlyout();
+  const flown = flyout.anchor
+    ? menu.data?.items.find((entry) => entry.code === flyout.anchor?.code)
+    : undefined;
 
   return (
-    <nav className="flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-2">
+    <nav
+      className="flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-2"
+      onScroll={flyout.close}
+    >
       {/*
         A skeleton rather than the word "Loading". The menu is the same handful of
         rows every time, so holding its shape means the screen does not jump when it
@@ -966,8 +1009,14 @@ function Navigation({
             language={language}
             open={open.has(entry.code)}
             active={entry.code === activeGroup}
+            flown={flyout.anchor?.code === entry.code}
             onToggle={() => toggle(entry.code)}
             onNavigate={onNavigate}
+            onHover={(element) =>
+              // An open section shows its entries already; the panel is for the folded.
+              open.has(entry.code) ? flyout.leave() : flyout.hover(entry.code, element)
+            }
+            onLeave={flyout.leave}
           />
         ) : (
           <SidebarEntry
@@ -978,6 +1027,20 @@ function Navigation({
             onNavigate={onNavigate}
           />
         ),
+      )}
+
+      {flown && flyout.anchor && !collapsed && (
+        <NavFlyout
+          entry={flown}
+          anchor={flyout.anchor}
+          language={language}
+          onKeep={flyout.keep}
+          onLeave={flyout.leave}
+          onNavigate={() => {
+            flyout.close();
+            onNavigate();
+          }}
+        />
       )}
     </nav>
   );
@@ -996,15 +1059,22 @@ function SidebarGroup({
   language,
   open,
   active,
+  flown,
   onToggle,
   onNavigate,
+  onHover,
+  onLeave,
 }: {
   readonly entry: MenuEntry;
   readonly language: string;
   readonly open: boolean;
   readonly active: boolean;
+  /** Whether its panel is showing beside the sidebar. */
+  readonly flown: boolean;
   readonly onToggle: () => void;
   readonly onNavigate: () => void;
+  readonly onHover: (element: HTMLElement) => void;
+  readonly onLeave: () => void;
 }): React.JSX.Element {
   const Icon = headingIconFor(entry.icon, entry.code);
 
@@ -1013,8 +1083,14 @@ function SidebarGroup({
       <button
         type="button"
         onClick={onToggle}
+        onMouseEnter={(event) => onHover(event.currentTarget)}
+        onMouseLeave={onLeave}
         aria-expanded={open}
-        className={clsx('nav-group', active && 'nav-group-active')}
+        className={clsx(
+          'nav-group',
+          active && 'nav-group-active',
+          flown && 'nav-group-flown',
+        )}
       >
         <Icon />
         <span className="flex-1 truncate text-start">{labelFor(entry, language)}</span>
@@ -1098,6 +1174,16 @@ function SidebarEntry({
   ));
 
   if (!entry.route) {
+    // A heading inside a section - Product, Ledger and General under Masters - folds and
+    // unfolds its own entries, each on its own. See `SidebarSection`.
+    if (!collapsed && depth > 0) {
+      return (
+        <SidebarSection entry={entry} label={label} active={holdsRoute(entry, pathname)}>
+          {children}
+        </SidebarSection>
+      );
+    }
+
     return (
       <div className="space-y-0.5">
         {/*
@@ -1136,6 +1222,62 @@ function SidebarEntry({
         {!collapsed && <span className="truncate">{label}</span>}
       </NavLink>
       {children}
+    </div>
+  );
+}
+
+/**
+ * A heading inside a section, folding its own entries away: Product, Ledger and General
+ * under Masters each show or hide theirs, independently of one another.
+ *
+ * Remembered in this browser, each on its own. One never touched starts open where it
+ * holds the screen on show and closed otherwise, and arriving at a screen inside a closed
+ * one opens it, so the link to where you are is never folded out of sight.
+ */
+function SidebarSection({
+  entry,
+  label,
+  active,
+  children,
+}: {
+  readonly entry: MenuEntry;
+  readonly label: string;
+  readonly active: boolean;
+  readonly children: React.ReactNode;
+}): React.JSX.Element {
+  const id = useId();
+  const [open, setOpen] = useState(() => readSections()[entry.code] ?? active);
+
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+
+  const toggle = (): void =>
+    setOpen((current) => {
+      writeSection(entry.code, !current);
+      return !current;
+    });
+
+  return (
+    <div className="space-y-0.5">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={id}
+        className="nav-subheading nav-subheading-toggle w-full"
+      >
+        <span className="flex-1 truncate text-start">{label}</span>
+        <IconChevron
+          className={clsx(
+            'size-3 shrink-0 transition-transform duration-150 rtl:-scale-x-100',
+            open && 'rotate-90 rtl:-rotate-90',
+          )}
+        />
+      </button>
+      <div id={id} hidden={!open} className="space-y-0.5">
+        {children}
+      </div>
     </div>
   );
 }

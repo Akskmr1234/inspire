@@ -90,7 +90,10 @@ public sealed class BranchAdministration : IBranchAdministration
                 .FirstOrDefaultAsync(candidate => candidate.Id == FirmId.From(chosen), cancellationToken)
             : await FirmAsync(cancellationToken, tracked: true);
 
-        if (firm is null || !(await _reach.ReadAsync(cancellationToken)).Reaches(firm.Id))
+        // Adding a branch is for those who administer the firm, not one of its branches.
+        AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
+
+        if (firm is null || reach.Level > RoleLevel.Firm || !reach.Reaches(firm.Id))
         {
             return Result.Failure<BranchSummary>(Error.NotFound(
                 "Firm.NotFound", "There is no such firm to add a branch to."));
@@ -138,7 +141,7 @@ public sealed class BranchAdministration : IBranchAdministration
             .FirstOrDefaultAsync(candidate => candidate.Branches.Any(each => each.Id == id), cancellationToken);
         Branch? branch = firm?.Branches.FirstOrDefault(candidate => candidate.Id == id);
 
-        if (firm is null || branch is null || !(await _reach.ReadAsync(cancellationToken)).Reaches(firm.Id))
+        if (firm is null || branch is null || !(await _reach.ReadAsync(cancellationToken)).ReachesBranch(firm.Id, branch.Id))
         {
             return Result.Failure<BranchSummary>(Error.NotFound(
                 "Branch.NotFound", "That branch does not exist."));

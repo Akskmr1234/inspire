@@ -20,8 +20,9 @@ namespace ERP.Application.Platform.Settings;
 /// </param>
 /// <param name="TextSize">Extra small, small, normal or large; null leaves it to the level below.</param>
 /// <param name="Sidebar">
-/// How the menu down the side is coloured: <c>plain</c>, a light <c>tinted</c> wash of the
-/// accent, or <c>solid</c> in a deep shade of it; null leaves it to the level below.
+/// How the menu down the side is coloured: <c>dark</c>, the application's own, a dark menu
+/// beside the page; <c>plain</c>, as light as the page; a light <c>tinted</c> wash of the
+/// accent; or <c>solid</c> in a deep shade of it. Null leaves it to the level below.
 /// </param>
 /// <remarks>
 /// Every part is optional, so a level changes only what it means to: a branch that picks a
@@ -117,7 +118,7 @@ public static partial class ThemeValues
     public static IReadOnlyList<string> TextSizes { get; } = ["xsmall", "small", "normal", "large"];
 
     /// <summary>How the side menu may be coloured.</summary>
-    public static IReadOnlyList<string> Sidebars { get; } = ["plain", "tinted", "solid"];
+    public static IReadOnlyList<string> Sidebars { get; } = ["dark", "plain", "tinted", "solid"];
 
     /// <summary>The named accents the screens offer; indigo is the application's own.</summary>
     public static IReadOnlyList<string> Accents { get; } =
@@ -137,7 +138,7 @@ public static partial class ThemeValues
 
     /// <summary>Whether a side menu colouring is one there is.</summary>
     /// <param name="sidebar">The colouring.</param>
-    /// <returns>True for plain, tinted or solid.</returns>
+    /// <returns>True for dark, plain, tinted or solid.</returns>
     public static bool IsSidebar(string? sidebar) => sidebar is not null && Sidebars.Contains(sidebar);
 
     /// <summary>Whether an accent is a named one or a colour written <c>#rrggbb</c>.</summary>
@@ -375,7 +376,7 @@ internal sealed class ThemeChoiceValidator : AbstractValidator<ThemeChoice>
         RuleFor(t => t.Sidebar)
             .Must(sidebar => ThemeValues.IsSidebar(sidebar!.Trim().ToLowerInvariant()))
             .When(t => !string.IsNullOrWhiteSpace(t.Sidebar))
-            .WithMessage("The side menu must be plain, tinted or solid.");
+            .WithMessage("The side menu must be dark, plain, tinted or solid.");
     }
 }
 

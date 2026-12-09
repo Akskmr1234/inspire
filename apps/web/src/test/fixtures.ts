@@ -566,6 +566,11 @@ export const fixtures: Readonly<Record<string, unknown>> = {
       { fromDays: 0, toDays: 0, amount: 50 },
       { fromDays: 91, toDays: null, amount: 25 },
     ],
+    from: '2026-08-17',
+    employees: [
+      { name: 'Asha', sales: 120, profit: 30, bills: 2 },
+      { name: 'Bilal', sales: 80, profit: -5, bills: 1 },
+    ],
   },
 
   '/admin/menu': {

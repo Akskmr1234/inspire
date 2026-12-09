@@ -12,6 +12,12 @@ namespace ERP.Application.Platform.Dashboards;
 
 /// <summary>The charts under a dashboard's figures: how trading has gone over time.</summary>
 /// <param name="AsAt">The last day the charts cover. Defaults to today when omitted.</param>
+/// <param name="From">
+/// The first day of the period the person chose - today, this week, last month or days of
+/// their own - or nothing for this month. The period's charts cover it; the trend by month
+/// and what customers owe stay as at its last day.
+/// </param>
+/// <param name="To">The period's last day; <paramref name="AsAt"/> when omitted.</param>
 /// <remarks>
 /// <para>
 /// Not panels of a dashboard but one fixed set of charts beside them, so every firm has
@@ -27,7 +33,8 @@ namespace ERP.Application.Platform.Dashboards;
 /// say there were no sales.
 /// </para>
 /// </remarks>
-public sealed record GetDashboardChartsQuery(DateOnly? AsAt = null) : IQuery<DashboardChartsResponse>;
+public sealed record GetDashboardChartsQuery(DateOnly? AsAt = null, DateOnly? From = null, DateOnly? To = null)
+    : IQuery<DashboardChartsResponse>;
 
 /// <summary>One day's sales.</summary>
 /// <param name="Date">The day.</param>
@@ -58,6 +65,15 @@ public sealed record PaymentModeShare(SalesPaymentMode Mode, decimal Amount, int
 /// <param name="Quantity">How much of it went out, net of returns.</param>
 public sealed record RankedSales(string Label, string? Detail, decimal Amount, decimal Quantity);
 
+/// <summary>What one employee sold in the period, as the sales register by salesman has it.</summary>
+/// <param name="Name">
+/// The salesman named on the bills or, on a bill that names none, the user who entered it.
+/// </param>
+/// <param name="Sales">What they sold, before tax, net of returns.</param>
+/// <param name="Profit">What that made over what the goods cost; null for whoever may not read the accounts.</param>
+/// <param name="Bills">How many bills.</param>
+public sealed record EmployeeSales(string Name, decimal Sales, decimal? Profit, int Bills);
+
 /// <summary>What customers owe, by how late it is: the age-wise debtors report's columns.</summary>
 /// <param name="FromDays">The fewest days overdue the bucket holds: zero for what is not yet due.</param>
 /// <param name="ToDays">The most, inclusive; null for the open-ended last bucket.</param>
@@ -67,12 +83,21 @@ public sealed record ReceivableAge(int FromDays, int? ToDays, decimal Amount);
 /// <summary>The charts, each null where the caller may not read the report behind it.</summary>
 /// <param name="AsAt">The last day covered.</param>
 /// <param name="Currency">The firm's base currency.</param>
-/// <param name="DailySales">Sales on each of the last thirty days, quiet days included.</param>
+/// <param name="DailySales">
+/// Sales on each day of the period, quiet days included: the last thirty days when no
+/// period was chosen, and never fewer than the last seven, so one day still has its week
+/// beside it.
+/// </param>
 /// <param name="Months">The last twelve months' sales, purchases and profit.</param>
-/// <param name="PaymentModes">This month's sales by how they were paid.</param>
-/// <param name="TopProducts">This month's best-selling products.</param>
-/// <param name="TopCategories">This month's best-selling categories.</param>
+/// <param name="PaymentModes">The period's sales by how they were paid.</param>
+/// <param name="TopProducts">The period's best-selling products.</param>
+/// <param name="TopCategories">The period's best-selling categories.</param>
 /// <param name="Receivables">What customers owe, aged.</param>
+/// <param name="From">The period's first day: the first of the month when none was chosen.</param>
+/// <param name="Employees">
+/// The period's sales by employee, for whoever may see everyone's sales; null for a
+/// salesman, who sees only his own bills.
+/// </param>
 public sealed record DashboardChartsResponse(
     DateOnly AsAt,
     string Currency,
@@ -81,16 +106,21 @@ public sealed record DashboardChartsResponse(
     IReadOnlyList<PaymentModeShare>? PaymentModes,
     IReadOnlyList<RankedSales>? TopProducts,
     IReadOnlyList<RankedSales>? TopCategories,
-    IReadOnlyList<ReceivableAge>? Receivables);
+    IReadOnlyList<ReceivableAge>? Receivables,
+    DateOnly? From = null,
+    IReadOnlyList<EmployeeSales>? Employees = null);
 
 /// <summary>Which charts the caller may read, by the report each comes from.</summary>
 /// <param name="Sales">The sales register: daily sales, payment modes and the rankings.</param>
 /// <param name="Purchases">The purchase register: purchases by month.</param>
 /// <param name="Accounts">
-/// The books: sales and profit by month - as the sales and profit tiles read them - and
-/// what customers owe, by age.
+/// The books: sales and profit by month - as the sales and profit tiles read them - what
+/// customers owe, by age, and what each employee's sales made.
 /// </param>
-public sealed record DashboardChartAccess(bool Sales, bool Purchases, bool Accounts)
+/// <param name="Employees">
+/// Everyone's sales, employee by employee: for whoever may see the bills others entered.
+/// </param>
+public sealed record DashboardChartAccess(bool Sales, bool Purchases, bool Accounts, bool Employees = false)
 {
     /// <summary>Gets a value indicating whether there is anything at all to read.</summary>
     public bool Any => Sales || Purchases || Accounts;
@@ -102,12 +132,14 @@ public interface IDashboardChartReader
     /// <summary>Reads the charts the caller may read.</summary>
     /// <param name="firmId">The firm.</param>
     /// <param name="asAt">The last day covered.</param>
+    /// <param name="from">The period's first day; null for this month, with the last thirty days drawn day by day.</param>
     /// <param name="access">Which charts to read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The charts; one the caller may not read is null.</returns>
     Task<DashboardChartsResponse> ReadAsync(
         FirmId firmId,
         DateOnly asAt,
+        DateOnly? from,
         DashboardChartAccess access,
         CancellationToken cancellationToken = default);
 }
@@ -118,6 +150,9 @@ public sealed class GetDashboardChartsQueryHandler
 {
     /// <summary>The permission code standing for every permission.</summary>
     private const string WildcardPermission = "*";
+
+    /// <summary>The longest period the charts cover: a year, a leap year's included.</summary>
+    private const int LongestPeriod = 366;
 
     private readonly IDashboardChartReader _charts;
     private readonly IOutstandingBillsReader _bills;
@@ -182,28 +217,40 @@ public sealed class GetDashboardChartsQueryHandler
 
         // As the dashboard's tiles have it: whoever may open the bills may see what they
         // add up to, and the books need the accounts' own permission.
+        // Everyone's sales by employee only to whoever may open the bills others entered:
+        // a salesman who sees only his own would otherwise read his colleagues' takings.
         DashboardChartAccess access = new(
             Sales: Holds("sales:invoice:view"),
             Purchases: Holds("purchase:invoice:view"),
-            Accounts: Holds("accounting:report:view"));
+            Accounts: Holds("accounting:report:view"),
+            Employees: Holds("sales:invoice:view") && Holds(DocumentVisibility.SeeEveryonesSales));
 
-        DateOnly asAt = request.AsAt ?? DateOnly.FromDateTime(_clock.UtcNow.UtcDateTime);
+        DateOnly asAt = request.To ?? request.AsAt ?? DateOnly.FromDateTime(_clock.UtcNow.UtcDateTime);
         string currency = firm.Value.BaseCurrency.Code;
+
+        if (request.From is { } from && (from > asAt || asAt.DayNumber - from.DayNumber >= LongestPeriod))
+        {
+            return Result.Failure<DashboardChartsResponse>(Error.Validation(
+                "Dashboard.Period",
+                $"A dashboard's period runs forwards, from its first day to its last, and covers at most {LongestPeriod} days."));
+        }
+
+        DateOnly periodStart = request.From ?? new DateOnly(asAt.Year, asAt.Month, 1);
 
         if (!access.Any)
         {
             return Result.Success(new DashboardChartsResponse(
-                asAt, currency, null, null, null, null, null, null));
+                asAt, currency, null, null, null, null, null, null, periodStart));
         }
 
         DashboardChartsResponse charts = await _charts.ReadAsync(
-            firm.Value.Id, asAt, access, cancellationToken);
+            firm.Value.Id, asAt, request.From, access, cancellationToken);
 
         IReadOnlyList<ReceivableAge>? receivables = access.Accounts
             ? await AgeReceivablesAsync(firm.Value.Id, asAt, cancellationToken)
             : null;
 
-        return Result.Success(charts with { Currency = currency, Receivables = receivables });
+        return Result.Success(charts with { Currency = currency, Receivables = receivables, From = periodStart });
     }
 
     /// <summary>

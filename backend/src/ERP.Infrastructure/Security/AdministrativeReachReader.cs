@@ -10,13 +10,11 @@ namespace ERP.Infrastructure.Security;
 /// <summary>Reads how far the person signed in may administer, from the configuration database.</summary>
 public sealed class AdministrativeReachReader : IAdministrativeReach
 {
-    /// <summary>What the permission checker returns for a role that grants everything.</summary>
-    private const string Everything = "*";
-
     private readonly ConfigurationDbContext _context;
     private readonly ICurrentUser _currentUser;
     private readonly IPermissionChecker _permissions;
     private AdministrativeReach? _read;
+    private IReadOnlyDictionary<Guid, RoleLevel>? _levels;
 
     /// <summary>Initialises a new instance of the <see cref="AdministrativeReachReader"/> class.</summary>
     /// <param name="context">The configuration database, where users, roles and firm access are kept.</param>
@@ -45,24 +43,23 @@ public sealed class AdministrativeReachReader : IAdministrativeReach
         // The platform acting for itself - seeding, a job - is not somebody to be confined.
         if (caller == UserId.System)
         {
-            return _read = new AdministrativeReach(true, new HashSet<FirmId>(), new HashSet<string>());
+            return _read = new AdministrativeReach(
+                RoleLevel.Company, new HashSet<FirmId>(), new HashSet<BranchId>(), new HashSet<string>());
         }
 
         IReadOnlySet<string> held = await _permissions.GetPermissionsAsync(caller, cancellationToken);
+        RoleLevel level = await LevelOfUserAsync(caller, cancellationToken);
 
-        bool everything = held.Contains(Everything)
-            || await _context.Roles.AnyAsync(
-                role => role.GrantsAllPermissions
-                    && _context.Set<UserRole>().Any(link => link.UserId == caller && link.RoleId == role.Id),
-                cancellationToken);
-
-        List<FirmId> firms = await _context.Users
+        List<UserFirmAccess> access = await _context.Users
             .Where(user => user.Id == caller)
-            .SelectMany(user => user.FirmAccess.Select(access => access.FirmId))
-            .Distinct()
+            .SelectMany(user => user.FirmAccess)
             .ToListAsync(cancellationToken);
 
-        return _read = new AdministrativeReach(everything, firms.ToHashSet(), held);
+        return _read = new AdministrativeReach(
+            level,
+            access.Select(row => row.FirmId).ToHashSet(),
+            access.Where(row => row.BranchId.HasValue).Select(row => row.BranchId!.Value).ToHashSet(),
+            held);
     }
 
     /// <inheritdoc />
@@ -75,18 +72,46 @@ public sealed class AdministrativeReachReader : IAdministrativeReach
             return true;
         }
 
-        List<FirmId> firms = [.. reach.Firms];
-
-        bool inMyFirms = await _context.Users
+        List<UserFirmAccess> access = await _context.Users
             .Where(user => user.Id == userId)
             .SelectMany(user => user.FirmAccess)
-            .AnyAsync(access => firms.Contains(access.FirmId), cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        bool companyAdministrator = await _context.Roles.AnyAsync(
-            role => role.GrantsAllPermissions
-                && _context.Set<UserRole>().Any(link => link.UserId == userId && link.RoleId == role.Id),
-            cancellationToken);
+        bool within = access.Exists(row => row.BranchId is { } branch
+            ? reach.ReachesBranch(row.FirmId, branch)
+            : reach.Level == RoleLevel.Firm && reach.Reaches(row.FirmId));
 
-        return inMyFirms && !companyAdministrator;
+        if (!within)
+        {
+            return false;
+        }
+
+        // Themselves, or somebody below them: never a peer or anybody above.
+        return userId == _currentUser.UserId
+            || await LevelOfUserAsync(userId, cancellationToken) > reach.Level;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, RoleLevel>> RoleLevelsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_levels is not null)
+        {
+            return _levels;
+        }
+
+        return _levels = await RoleLevels.ReadAsync(_context, cancellationToken);
+    }
+
+    /// <summary>A user's level: the highest of their roles, or staff for one with none.</summary>
+    private async Task<RoleLevel> LevelOfUserAsync(UserId userId, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, RoleLevel> levels = await RoleLevelsAsync(cancellationToken);
+
+        List<RoleId> held = await _context.Set<UserRole>()
+            .Where(link => link.UserId == userId)
+            .Select(link => link.RoleId)
+            .ToListAsync(cancellationToken);
+
+        return RoleLevels.Of(held, levels);
     }
 }

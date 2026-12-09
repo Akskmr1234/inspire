@@ -83,6 +83,8 @@ public sealed class DashboardsController : ApiControllerBase
 
     /// <summary>Reads the charts under the dashboard: how trading has gone over time.</summary>
     /// <param name="asAt">The last day the charts cover. Defaults to today.</param>
+    /// <param name="from">The first day of a period chosen on the dashboard; this month when omitted.</param>
+    /// <param name="to">The period's last day; <paramref name="asAt"/> when omitted.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>Every chart the caller may read.</returns>
     /// <remarks>
@@ -92,14 +94,18 @@ public sealed class DashboardsController : ApiControllerBase
     /// than drawn as a flat line that reads as "nothing was sold".
     /// </remarks>
     /// <response code="200">The charts.</response>
+    /// <response code="400">The period runs backwards or is longer than a year.</response>
     [HttpGet("charts")]
     [ProducesResponseType(typeof(DashboardChartsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetChartsAsync(
         [FromQuery] DateOnly? asAt,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
         CancellationToken cancellationToken)
     {
         Result<DashboardChartsResponse> result = await _sender.Send(
-            new GetDashboardChartsQuery(asAt), cancellationToken);
+            new GetDashboardChartsQuery(asAt, from, to), cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }

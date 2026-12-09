@@ -194,7 +194,11 @@ internal static class PermissionCatalogue
             GrantsEverything: false,
             Grants:
             [
-                new("platform", ["branch", "user"], ReadOnly),
+                new("platform", ["branch", "role"], ReadOnly),
+
+                // The people of their branches: added and changed, and given the staff's
+                // roles - Sales Executive, Store Keeper, Accountant - but never deleted.
+                new("platform", ["user"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit]),
                 new("accounting", ["voucher", "cheque", "bill-allocation", "report"], AllVerbs),
                 new("accounting", ["ledger", "sub-ledger"], ReadOnly),
                 new("inventory", null, AllVerbs),

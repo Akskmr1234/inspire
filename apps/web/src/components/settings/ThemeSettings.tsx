@@ -8,6 +8,7 @@ import type { ApiError } from '@/lib/api';
 import { listBranches, type BranchSummary } from '@/lib/branches';
 import {
   ACCENTS,
+  DEFAULT_SIDEBAR,
   accentRamp,
   fetchFirmThemes,
   fetchMyTheme,
@@ -513,6 +514,7 @@ function ThemeEditor({
           value={choice.sidebar ?? null}
           inherit={inherit}
           options={[
+            ['dark', t('themes.sidebarDark'), <SidebarSample key="d" style="dark" />],
             ['plain', t('themes.sidebarPlain'), <SidebarSample key="p" style="plain" />],
             [
               'tinted',
@@ -622,6 +624,7 @@ function SidebarSample({ style }: { readonly style: SidebarStyle }): React.JSX.E
           style === 'plain' && 'bg-surface-2',
           style === 'tinted' && 'bg-brand-100',
           style === 'solid' && 'bg-brand-800',
+          style === 'dark' && 'bg-slate-800',
         )}
       />
       <span className="flex-1 bg-surface" />
@@ -669,7 +672,7 @@ function ThemePreview({ choice }: { readonly choice: ThemeChoice }): React.JSX.E
       <div className="flex">
         <div
           className="app-sidebar hidden w-28 shrink-0 space-y-1 border-e border-line bg-surface p-2 sm:block"
-          data-sidebar={choice.sidebar ?? undefined}
+          data-sidebar={choice.sidebar ?? DEFAULT_SIDEBAR}
         >
           <span className="nav-link nav-link-active px-2 py-1 text-xs">
             {t('themes.sampleMenu')}

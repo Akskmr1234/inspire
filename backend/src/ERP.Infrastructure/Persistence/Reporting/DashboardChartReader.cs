@@ -28,8 +28,11 @@ namespace ERP.Infrastructure.Persistence.Reporting;
 /// </remarks>
 public sealed class DashboardChartReader : IDashboardChartReader
 {
-    /// <summary>How many days the daily sales cover.</summary>
+    /// <summary>How many days the daily sales cover when no period was chosen.</summary>
     private const int RecentDays = 30;
+
+    /// <summary>The fewest days the daily sales cover, so a day or two still has its week beside it.</summary>
+    private const int ShortestDaily = 7;
 
     /// <summary>How many months the trend covers, this one included.</summary>
     private const int TrendMonths = 12;
@@ -53,6 +56,7 @@ public sealed class DashboardChartReader : IDashboardChartReader
     public async Task<DashboardChartsResponse> ReadAsync(
         FirmId firmId,
         DateOnly asAt,
+        DateOnly? from,
         DashboardChartAccess access,
         CancellationToken cancellationToken = default)
     {
@@ -61,15 +65,28 @@ public sealed class DashboardChartReader : IDashboardChartReader
         DateOnly monthStart = new(asAt.Year, asAt.Month, 1);
         DateOnly trendStart = monthStart.AddMonths(-(TrendMonths - 1));
 
+        // The period the person chose, or this month; drawn day by day over the period
+        // itself, or the last thirty days when none was chosen.
+        DateOnly periodStart = from ?? monthStart;
+        DateOnly dailyStart = from is { } chosen
+            ? Earlier(chosen, asAt.AddDays(-(ShortestDaily - 1)))
+            : asAt.AddDays(-(RecentDays - 1));
+
         IReadOnlyList<DailySalesPoint>? daily = null;
         IReadOnlyList<PaymentModeShare>? modes = null;
         IReadOnlyList<RankedSales>? products = null;
         IReadOnlyList<RankedSales>? categories = null;
+        IReadOnlyList<EmployeeSales>? employees = null;
 
         if (access.Sales)
         {
-            (daily, modes) = await ReadRecentSalesAsync(firmId, monthStart, asAt, cancellationToken);
-            (products, categories) = await ReadBestSellersAsync(firmId, monthStart, asAt, cancellationToken);
+            (daily, modes) = await ReadRecentSalesAsync(firmId, dailyStart, periodStart, asAt, cancellationToken);
+            (products, categories) = await ReadBestSellersAsync(firmId, periodStart, asAt, cancellationToken);
+        }
+
+        if (access.Sales && access.Employees)
+        {
+            employees = await ReadEmployeesAsync(firmId, periodStart, asAt, access.Accounts, cancellationToken);
         }
 
         Dictionary<string, decimal>? purchases = access.Purchases
@@ -101,15 +118,52 @@ public sealed class DashboardChartReader : IDashboardChartReader
         }
 
         return new DashboardChartsResponse(
-            asAt, string.Empty, daily, months, modes, products, categories, Receivables: null);
+            asAt, string.Empty, daily, months, modes, products, categories, Receivables: null, periodStart, employees);
     }
 
     private static string MonthKey(DateOnly month) =>
         month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
+    private static DateOnly Earlier(DateOnly first, DateOnly second) => first < second ? first : second;
+
     /// <summary>
-    /// The last thirty days' sales, day by day, and this month's by how they were paid -
-    /// both from one read of the sales register, bill by bill.
+    /// The period's sales employee by employee: the sales register by salesman, so the
+    /// chart and the report agree.
+    /// </summary>
+    /// <remarks>
+    /// A bill is credited to the salesman it names or, naming none, to the user who
+    /// entered it. Sales are before tax and net of returns, and profit is those sales less
+    /// what the goods cost, as the register works them out; it goes only to whoever may
+    /// read the accounts, as the sales profit report does. Largest first, and someone who
+    /// took back more than they sold in the period is left out, as a best seller would be.
+    /// </remarks>
+    private async Task<IReadOnlyList<EmployeeSales>> ReadEmployeesAsync(
+        FirmId firmId,
+        DateOnly from,
+        DateOnly asAt,
+        bool withProfit,
+        CancellationToken cancellationToken)
+    {
+        TransactionReport report = await _reports.ReadAsync(
+            firmId,
+            new GetTransactionReportQuery(
+                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Salesman),
+            cancellationToken);
+
+        return
+        [
+            .. report.Rows
+                .Where(row => row.Amount > 0m)
+                .OrderByDescending(row => row.Amount)
+                .ThenBy(row => row.Label, StringComparer.OrdinalIgnoreCase)
+                .Select(row => new EmployeeSales(
+                    row.Label, row.Amount, withProfit ? row.Profit ?? 0m : null, row.Bills)),
+        ];
+    }
+
+    /// <summary>
+    /// Sales day by day, and the period's by how they were paid - both from one read of
+    /// the sales register, bill by bill.
     /// </summary>
     /// <remarks>
     /// Each bill's row is what the bill came to, tax, charges and rounding and all, and a
@@ -119,12 +173,12 @@ public sealed class DashboardChartReader : IDashboardChartReader
     private async Task<(IReadOnlyList<DailySalesPoint> Daily, IReadOnlyList<PaymentModeShare> Modes)>
         ReadRecentSalesAsync(
             FirmId firmId,
-            DateOnly monthStart,
+            DateOnly dailyStart,
+            DateOnly periodStart,
             DateOnly asAt,
             CancellationToken cancellationToken)
     {
-        DateOnly dailyStart = asAt.AddDays(-(RecentDays - 1));
-        DateOnly from = dailyStart < monthStart ? dailyStart : monthStart;
+        DateOnly from = Earlier(dailyStart, periodStart);
 
         TransactionReport report = await _reports.ReadAsync(
             firmId,
@@ -164,7 +218,7 @@ public sealed class DashboardChartReader : IDashboardChartReader
         List<PaymentModeShare> modes =
         [
             .. sold
-                .Where(bill => bill.Date >= monthStart)
+                .Where(bill => bill.Date >= periodStart)
                 .GroupBy(bill => bill.Mode)
                 .OrderBy(group => group.Key)
                 .Select(group => new PaymentModeShare(
@@ -175,13 +229,13 @@ public sealed class DashboardChartReader : IDashboardChartReader
     }
 
     /// <summary>
-    /// This month's best-selling products and categories, from one read of the sales
+    /// The period's best-selling products and categories, from one read of the sales
     /// register item by item: a category's sales are its products' sales.
     /// </summary>
     /// <remarks>
     /// Ranked by what they sold for, with tax, net of returns. The register leaves a
     /// bill's own charges off its item rows - they belong to no one item - so these do too.
-    /// Something that took back more than it sold this month is no best seller, and is
+    /// Something that took back more than it sold in the period is no best seller, and is
     /// left out.
     /// </remarks>
     private async Task<(IReadOnlyList<RankedSales> Products, IReadOnlyList<RankedSales> Categories)>

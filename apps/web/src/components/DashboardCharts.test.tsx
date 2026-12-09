@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderPage } from '@/test/renderPage';
 import type { DashboardCharts as Charts } from '@/lib/dashboardCharts';
@@ -22,6 +22,18 @@ vi.mock('@/lib/api', async () => {
 });
 
 const { DashboardCharts } = await import('@/components/DashboardCharts');
+const { request } = await import('@/lib/api');
+const { localDay, rangeOf } = await import('@/lib/dashboardCharts');
+
+/** The paths the charts were asked for, in order. */
+const asked = (): string[] =>
+  vi.mocked(request).mock.calls.map((call) => String(call[0]));
+
+const staff = [
+  { name: 'Asha', sales: 5_000, profit: 1_000, bills: 20 },
+  { name: 'Bilal', sales: 3_000, profit: 450, bills: 12 },
+  { name: 'Chen', sales: 1_000, profit: -50, bills: 4 },
+];
 
 function days(sales: (index: number) => number): Charts['dailySales'] {
   return Array.from({ length: 30 }, (_, index) => {
@@ -77,6 +89,7 @@ function everything(): Charts {
 
 beforeEach(() => {
   answer = everything();
+  vi.mocked(request).mockClear();
 });
 
 describe('DashboardCharts', () => {
@@ -84,7 +97,7 @@ describe('DashboardCharts', () => {
     renderPage(<DashboardCharts />);
 
     for (const title of [
-      'Sales, last 30 days',
+      'Sales by day',
       'How customers paid',
       'Sales and purchases',
       'Profit',
@@ -100,9 +113,7 @@ describe('DashboardCharts', () => {
     answer = { ...everything(), months: null, receivables: null };
     renderPage(<DashboardCharts />);
 
-    expect(
-      await screen.findByRole('heading', { name: 'Sales, last 30 days' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Sales by day' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Profit' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Sales and purchases' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'What customers owe' })).toBeNull();
@@ -121,9 +132,8 @@ describe('DashboardCharts', () => {
     };
     const { container } = renderPage(<DashboardCharts />);
 
-    await waitFor(() =>
-      expect(container.querySelector('[aria-hidden="true"].grid')).toBeNull(),
-    );
+    // Not even the period picker: there is nothing for it to change.
+    await waitFor(() => expect(container.querySelector('section')).toBeNull());
     expect(container.querySelector('figure')).toBeNull();
   });
 
@@ -131,7 +141,7 @@ describe('DashboardCharts', () => {
     answer = { ...everything(), dailySales: days(() => 0) };
     renderPage(<DashboardCharts />);
 
-    expect(await screen.findByText('No sales in these 30 days.')).toBeTruthy();
+    expect(await screen.findByText('No sales in this period.')).toBeTruthy();
   });
 
   it('names a column of only purchases for what it is', async () => {
@@ -170,9 +180,9 @@ describe('DashboardCharts', () => {
     const user = userEvent.setup();
     renderPage(<DashboardCharts />);
 
-    const card = (
-      await screen.findByRole('heading', { name: 'Sales, last 30 days' })
-    ).closest('figure');
+    const card = (await screen.findByRole('heading', { name: 'Sales by day' })).closest(
+      'figure',
+    );
     const scope = within(card as HTMLElement);
 
     await user.click(scope.getByRole('button', { name: 'Table' }));
@@ -207,5 +217,127 @@ describe('DashboardCharts', () => {
       '61–90 days',
       'Over 90 days',
     ]);
+  });
+
+  it('covers today until another period is chosen, and follows each choice', async () => {
+    const user = userEvent.setup();
+    renderPage(<DashboardCharts />);
+
+    const today = localDay(new Date());
+    await waitFor(() =>
+      expect(asked()).toContain(`/dashboards/charts?from=${today}&to=${today}`),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Today' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Last month' }));
+
+    const last = rangeOf('lastMonth', new Date());
+    await waitFor(() =>
+      expect(asked()).toContain(`/dashboards/charts?from=${last.from}&to=${last.to}`),
+    );
+    expect(last.from.endsWith('-01')).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Last month' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('asks for no custom period that runs backwards, and says why', async () => {
+    const user = userEvent.setup();
+    renderPage(<DashboardCharts />);
+
+    await screen.findByRole('heading', { name: 'Sales by day' });
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+
+    // A date picker hands over a whole date at once, not a keystroke at a time.
+    const pick = (label: string, value: string): void => {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    };
+    pick('To', '2026-01-10');
+    pick('From', '2026-02-10');
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /on or before the last/,
+    );
+    expect(asked().some((path) => path.includes('from=2026-02-10'))).toBe(false);
+
+    pick('From', '2026-01-01');
+
+    await waitFor(() =>
+      expect(asked()).toContain('/dashboards/charts?from=2026-01-01&to=2026-01-10'),
+    );
+  });
+
+  it('draws every employee as a share of the sales and of the profit, and ranks them', async () => {
+    answer = { ...everything(), employees: staff };
+    renderPage(<DashboardCharts />);
+
+    for (const title of [
+      'Sales by employee',
+      'Profit by employee',
+      'Employee performance',
+    ]) {
+      expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
+    }
+
+    const sales = within(
+      screen
+        .getByRole('heading', { name: 'Sales by employee' })
+        .closest('figure') as HTMLElement,
+    );
+    expect(sales.getByRole('img', { name: 'Sales by employee' })).toBeTruthy();
+    // Each share written out, not left to the size of an arc: 5,000 of 9,000.
+    expect(sales.getByText('55.6%')).toBeTruthy();
+    expect(sales.getByText('Asha')).toBeTruthy();
+
+    // A loss is listed with the rest, but is no slice of the profit.
+    const profitCard = screen
+      .getByRole('heading', { name: 'Profit by employee' })
+      .closest('figure') as HTMLElement;
+    const profit = within(profitCard);
+    expect(profit.getByText('Chen')).toBeTruthy();
+    expect(profit.getAllByText('—')).toHaveLength(1);
+    expect(profitCard.querySelectorAll('svg path')).toHaveLength(2);
+  });
+
+  it('folds everyone after the sixth into others, but ranks them all', async () => {
+    answer = {
+      ...everything(),
+      employees: Array.from({ length: 9 }, (_, index) => ({
+        name: `Person ${index + 1}`,
+        sales: 900 - index * 100,
+        profit: null,
+        bills: 1,
+      })),
+    };
+    renderPage(<DashboardCharts />);
+
+    const sales = within(
+      (await screen.findByRole('heading', { name: 'Sales by employee' })).closest(
+        'figure',
+      ) as HTMLElement,
+    );
+    expect(sales.getByText('3 others')).toBeTruthy();
+    expect(sales.queryByText('Person 7')).toBeNull();
+
+    const ranking = within(
+      screen
+        .getByRole('heading', { name: 'Employee performance' })
+        .closest('figure') as HTMLElement,
+    );
+    expect(ranking.getByText('Person 9')).toBeTruthy();
+
+    // Nobody here may read the accounts: no profit to share out.
+    expect(screen.queryByRole('heading', { name: 'Profit by employee' })).toBeNull();
+  });
+
+  it('leaves the employees out for a salesman, who sees only his own bills', async () => {
+    answer = { ...everything(), employees: null };
+    renderPage(<DashboardCharts />);
+
+    await screen.findByRole('heading', { name: 'Sales by day' });
+    expect(screen.queryByRole('heading', { name: 'Sales by employee' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Employee performance' })).toBeNull();
   });
 });

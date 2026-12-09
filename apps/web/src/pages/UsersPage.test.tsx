@@ -91,7 +91,11 @@ const role = (roleId: string, name: string): RoleSummary => ({
   userCount: 0,
 });
 
-const roles = [role('fa', 'Firm Administrator'), role('se', 'Sales Executive')];
+const roles: RoleSummary[] = [
+  { ...role('fa', 'Firm Administrator'), level: 'firm' },
+  { ...role('bm', 'Branch Manager'), level: 'branch' },
+  { ...role('se', 'Sales Executive'), level: 'staff' },
+];
 
 const user = (userId: string, branchIds: string[], roleIds: string[]): UserSummary => ({
   userId,
@@ -126,6 +130,65 @@ const firmGroup = (firmId: string): HTMLElement => {
 };
 
 describe('UsersPage', () => {
+  it('shows the people as the chain of administration, firm by firm and branch by branch', async () => {
+    users = [
+      user('amal', ['ho2', 'mar'], ['fa']),
+      user('basim', ['mar'], ['bm']),
+      user('sami', ['mar'], ['se']),
+    ];
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'Hierarchy' }));
+
+    const marasim = screen
+      .getByRole('heading', { name: 'Marasim', level: 2 })
+      .closest('section')!;
+    const administrators =
+      within(marasim).getByText('Firm administrators').parentElement!;
+    expect(within(administrators).getByText('amal')).toBeTruthy();
+
+    const branch = within(marasim).getByRole('heading', {
+      name: 'Marasim',
+      level: 3,
+    }).parentElement!;
+    expect(
+      within(within(branch).getByText('Branch managers').parentElement!).getByText(
+        'basim',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(within(branch).getByText('Staff').parentElement!).getByText('sami'),
+    ).toBeTruthy();
+
+    // Anybody shown opens for editing.
+    await userEvents.click(within(branch).getByText('sami'));
+    expect(
+      within(screen.getByRole('dialog')).getByDisplayValue('sami@startech'),
+    ).toBeTruthy();
+  });
+
+  it('offers only the roles the person signed in may give', async () => {
+    const limited = roles.map((each) => ({
+      ...each,
+      isAssignable: each.level === 'staff',
+    }));
+    const { listRoles } = await import('@/lib/users');
+    vi.mocked(listRoles).mockResolvedValueOnce(limited);
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
+
+    const box = (name: RegExp): HTMLInputElement =>
+      within(screen.getByRole('dialog')).getByRole('checkbox', {
+        name,
+      }) as HTMLInputElement;
+    expect(box(/^Sales Executive/).disabled).toBe(false);
+    expect(box(/^Branch Manager/).disabled).toBe(true);
+    expect(box(/^Firm Administrator/).disabled).toBe(true);
+  });
+
   it('starts a new user in the branches of the firm being worked in, and no other firm', async () => {
     here = 'marasim';
     const userEvents = userEvent.setup();

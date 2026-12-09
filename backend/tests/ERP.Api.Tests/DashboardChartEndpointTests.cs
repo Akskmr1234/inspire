@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using ERP.Application.Platform.Dashboards;
 using ERP.Application.Platform.Users;
+using ERP.Domain.Inventory;
 
 namespace ERP.Api.Tests;
 
@@ -113,10 +114,135 @@ public sealed class DashboardChartEndpointTests
     }
 
     [Fact]
+    public async Task A_chosen_period_is_what_the_periods_charts_cover()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+
+        // Three days, drawn with the rest of their week so one day is never a lone dot.
+        DashboardChartsResponse days = (await client.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from=2026-06-10&to=2026-06-12"))!;
+
+        days.AsAt.ShouldBe(new DateOnly(2026, 6, 12));
+        days.From.ShouldBe(new DateOnly(2026, 6, 10));
+        days.DailySales.ShouldNotBeNull().Select(day => day.Date).ShouldBe(
+            Enumerable.Range(0, 7).Select(offset => new DateOnly(2026, 6, 6).AddDays(offset)));
+
+        // Two months, day by day; the trend stays twelve months to the period's end.
+        DashboardChartsResponse months = (await client.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from=2026-05-01&to=2026-06-30"))!;
+
+        months.DailySales.ShouldNotBeNull().Count.ShouldBe(61);
+        months.DailySales[0].Date.ShouldBe(new DateOnly(2026, 5, 1));
+        months.Months.ShouldNotBeNull().Count.ShouldBe(12);
+        months.Months[^1].Month.ShouldBe("2026-06");
+    }
+
+    [Theory]
+    [InlineData("from=2026-06-12&to=2026-06-10")]
+    [InlineData("from=2025-01-01&to=2026-06-30")]
+    public async Task A_period_that_runs_backwards_or_past_a_year_is_refused(string period)
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+
+        HttpResponseMessage response = await client.GetAsync($"{Charts}?{period}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Each_employees_sales_and_profit_are_the_registers_by_salesman()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(admin);
+        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        HttpResponseMessage received = await admin.PostAsJsonAsync("/api/v1/inventory/stock/documents", new
+        {
+            Type = StockDocumentType.MaterialReceipt,
+            Date = today,
+            masters.WarehouseId,
+            Lines = new[] { new { masters.ProductId, Quantity = 20m, Rate = 10m } },
+        });
+        received.StatusCode.ShouldBe(HttpStatusCode.Created, await received.Content.ReadAsStringAsync());
+
+        (HttpClient seller, string name) = await UserAsync(
+            admin, ["sales:invoice:view", "sales:invoice:create", "sales:invoice:edit"]);
+
+        // Two at 15, no tax, out of stock that cost 10 each: 30 sold, 10 made.
+        HttpResponseMessage sold = await seller.PostAsJsonAsync("/api/v1/sales/invoices", new
+        {
+            Date = today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Kind = 1,
+            Lines = new[] { new { masters.ProductId, Quantity = 2m, Rate = 15m, TaxPercentage = 0m } },
+            Post = true,
+        });
+        sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
+
+        DashboardChartsResponse charts = (await admin.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
+
+        EmployeeSales employee = charts.Employees.ShouldNotBeNull().Single(one => one.Name == name);
+        employee.Sales.ShouldBe(30m);
+        employee.Profit.ShouldBe(10m);
+        employee.Bills.ShouldBe(1);
+
+        // Largest first, so the ring and the ranking read from the top seller down.
+        charts.Employees.Select(one => one.Sales).ShouldBeInOrder(SortDirection.Descending);
+
+        // The seller himself sees only his own bills, so not his colleagues' takings.
+        DashboardChartsResponse his = (await seller.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
+
+        his.DailySales.ShouldNotBeNull();
+        his.Employees.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Profit_by_employee_is_only_for_whoever_may_read_the_accounts()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+
+        (HttpClient manager, _) = await UserAsync(
+            admin, ["sales:invoice:view", "sales:all-documents:view"]);
+
+        DashboardChartsResponse charts =
+            (await manager.GetFromJsonAsync<DashboardChartsResponse>(Charts))!;
+
+        charts.Employees.ShouldNotBeNull().ShouldAllBe(one => one.Profit == null);
+        charts.Months.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task The_charts_refuse_an_anonymous_caller()
     {
         HttpClient client = _factory.CreateAnonymousClient();
 
         (await client.GetAsync(Charts)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>A user holding exactly the permissions given, through a role of their own.</summary>
+    private async Task<(HttpClient Client, string DisplayName)> UserAsync(HttpClient admin, string[] permissions)
+    {
+        string tag = Guid.NewGuid().ToString("N")[..8];
+
+        HttpResponseMessage role = await admin.PostAsJsonAsync(
+            "/api/v1/platform/roles",
+            new SaveRoleRequest($"Seller {tag}", null, permissions, null));
+        role.StatusCode.ShouldBe(HttpStatusCode.Created, await role.Content.ReadAsStringAsync());
+        RoleSummary created = (await role.Content.ReadFromJsonAsync<RoleSummary>())!;
+
+        string userName = $"seller{tag}";
+        string password = $"S-{tag}!";
+        string displayName = $"Seller {tag}";
+
+        HttpResponseMessage user = await admin.PostAsJsonAsync(
+            "/api/v1/platform/users",
+            new SaveUserRequest(
+                userName, $"{userName}@example.test", displayName, null, password, [created.RoleId]));
+        user.StatusCode.ShouldBe(HttpStatusCode.Created, await user.Content.ReadAsStringAsync());
+
+        return (await _factory.CreateAuthenticatedClientAsync(userName, password), displayName);
     }
 }
