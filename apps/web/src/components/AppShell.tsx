@@ -21,6 +21,7 @@ import { FirmSwitcher } from '@/components/FirmSwitcher';
 import { WorkplaceSwitcher } from '@/components/WorkplaceSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
+import { isLogo } from '@/lib/branding';
 import { DEFAULT_SIDEBAR, fetchMyTheme } from '@/lib/themes';
 import { useSession, type Language, type Theme } from '@/stores/session';
 import { brand } from '@/lib/brand';
@@ -916,13 +917,35 @@ function NavDrawer({
 
 function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
   const { t } = useTranslation();
+  // The firm's own logo, where it has one, in place of the product's initials. A logo
+  // with the name written out beside the mark is shown long, in place of the product's
+  // name; a square one sits where the initials were, the name beside it.
+  const logo = useSession((state) => state.logo);
+  const [wide, setWide] = useState(false);
+  const longLogo = isLogo(logo) && wide && !collapsed;
 
   return (
     <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
-      <div className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 text-xs font-bold text-white shadow-xs ring-1 ring-white/20">
-        {brand.initials}
-      </div>
-      {!collapsed && (
+      {isLogo(logo) ? (
+        <img
+          src={logo}
+          alt={longLogo ? t('app.name') : ''}
+          onLoad={(event) =>
+            setWide(
+              event.currentTarget.naturalWidth > event.currentTarget.naturalHeight * 1.4,
+            )
+          }
+          className={clsx(
+            'shrink-0 rounded-lg bg-white object-contain shadow-xs ring-1 ring-black/5',
+            longLogo ? 'h-10 w-auto max-w-[10.5rem] px-1.5 py-1' : 'size-8 p-0.5',
+          )}
+        />
+      ) : (
+        <div className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 text-xs font-bold text-white shadow-xs ring-1 ring-white/20">
+          {brand.initials}
+        </div>
+      )}
+      {!collapsed && !longLogo && (
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-bold tracking-tight text-ink">
             {t('app.name')}

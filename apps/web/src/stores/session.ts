@@ -10,6 +10,7 @@ import {
   themeCss,
   type EffectiveTheme,
   type SidebarStyle,
+  type ThemeMode,
 } from '@/lib/themes';
 import { useSettings } from '@/stores/settings';
 
@@ -18,6 +19,11 @@ export type Language = 'en' | 'ar';
 
 interface SessionState {
   readonly status: 'unknown' | 'signedOut' | 'signedIn';
+  /**
+   * Whether the person signed out themselves, rather than the session lapsing: then
+   * whoever signs in next starts at home, not on the screen the last person left open.
+   */
+  readonly endedByUser: boolean;
   readonly displayName: string | null;
   readonly tenantCode: string | null;
   readonly mustChangePassword: boolean;
@@ -32,6 +38,8 @@ interface SessionState {
   readonly ownTheme: boolean;
   /** How the side menu is coloured for the person; null for the application's own. */
   readonly sidebar: SidebarStyle | null;
+  /** The logo of the firm the person works in, as an image data URL; null for none. */
+  readonly logo: string | null;
   readonly language: Language;
 
   restore: () => Promise<void>;
@@ -53,6 +61,14 @@ interface SessionState {
   applyAssignedTheme: (theme: EffectiveTheme) => void;
   /** Drops the person's own light or dark, so the one chosen for them applies. */
   followAssignedTheme: () => void;
+  /**
+   * Shows a company's colour, and its light or dark unless the person picked their own
+   * on this device, on the sign-in page; null for the application's own. Not kept:
+   * signing in puts the person's own theme over it.
+   */
+  showBranding: (
+    branding: { readonly accent: string | null; readonly mode: ThemeMode | null } | null,
+  ) => void;
   setDefaultTheme: (theme: Theme) => void;
   setDisplayName: (displayName: string) => void;
   setLanguage: (language: Language) => void;
@@ -146,6 +162,28 @@ function rememberSidebar(sidebar: SidebarStyle | null): void {
   }
 }
 
+const LOGO_KEY = 'erp.firmLogo';
+
+/** The logo of the firm the person worked in at their last visit. */
+function readLogo(): string | null {
+  try {
+    const stored = localStorage.getItem(LOGO_KEY);
+    return stored?.startsWith('data:image/') ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps, or forgets, the logo of the firm the person works in, for the next visit. */
+function rememberLogo(logo: string | null): void {
+  try {
+    if (logo) localStorage.setItem(LOGO_KEY, logo);
+    else localStorage.removeItem(LOGO_KEY);
+  } catch {
+    // Storage full or refused: the logo still shows once the server has answered.
+  }
+}
+
 /** Keeps, or forgets, the mode chosen for the person, for readTheme and the next visit. */
 function rememberAssignedMode(mode: EffectiveTheme['mode']): void {
   try {
@@ -163,6 +201,7 @@ function rememberAssignedMode(mode: EffectiveTheme['mode']): void {
 function forgetAssignedTheme(): void {
   rememberAssignedMode(null);
   rememberSidebar(null);
+  rememberLogo(null);
   rememberThemeCss('');
   applyThemeCss('');
 }
@@ -255,6 +294,7 @@ function withThemeTransition(apply: () => void): void {
 
 export const useSession = create<SessionState>((set, get) => ({
   status: 'unknown',
+  endedByUser: false,
   displayName: api.getStoredDisplayName(),
   tenantCode: api.getStoredTenantCode(),
   mustChangePassword: false,
@@ -263,6 +303,7 @@ export const useSession = create<SessionState>((set, get) => ({
   assignedTheme: null,
   ownTheme: readOwnTheme() !== null,
   sidebar: readSidebar(),
+  logo: readLogo(),
   language: readLanguage(),
 
   restore: async () => {
@@ -316,6 +357,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
     set({
       status: 'signedIn',
+      endedByUser: false,
       displayName,
       tenantCode: tenantCode || api.getStoredTenantCode(),
       mustChangePassword: auth.mustChangePassword,
@@ -333,7 +375,9 @@ export const useSession = create<SessionState>((set, get) => ({
       theme: readTheme(),
       assignedTheme: null,
       sidebar: null,
+      logo: null,
       status: 'signedOut',
+      endedByUser: true,
       displayName: null,
       tenantCode: null,
       mustChangePassword: false,
@@ -350,7 +394,9 @@ export const useSession = create<SessionState>((set, get) => ({
       theme: readTheme(),
       assignedTheme: null,
       sidebar: null,
+      logo: null,
       status: 'signedOut',
+      endedByUser: true,
       displayName: null,
       tenantCode: null,
       mustChangePassword: false,
@@ -374,12 +420,36 @@ export const useSession = create<SessionState>((set, get) => ({
     applyThemeCss(css);
     rememberThemeCss(css);
 
+    const logo = assigned.logo?.startsWith('data:image/') ? assigned.logo : null;
+    rememberLogo(logo);
+
     const theme = readTheme();
     if (theme !== get().theme) {
       withThemeTransition(() => applyPresentation(theme, get().language));
     }
 
-    set({ assignedTheme: assigned, theme, sidebar });
+    set({ assignedTheme: assigned, theme, sidebar, logo });
+  },
+
+  showBranding: (branding) => {
+    applyThemeCss(themeCss(branding?.accent ?? null, null));
+
+    const mode = branding?.mode ?? null;
+    const theme: Theme =
+      readOwnTheme() ??
+      (mode === 'light' || mode === 'dark'
+        ? mode
+        : mode === 'system'
+          ? prefersDark()
+            ? 'dark'
+            : 'light'
+          : readTheme());
+
+    if (theme !== get().theme) {
+      withThemeTransition(() => applyPresentation(theme, get().language));
+    }
+
+    set({ theme });
   },
 
   followAssignedTheme: () => {

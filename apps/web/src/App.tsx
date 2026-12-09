@@ -1,11 +1,12 @@
 import { Suspense, useEffect } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { HomeRedirect } from '@/components/HomeRedirect';
 import { lazyScreen } from '@/lib/screens';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { safeNext } from '@/lib/branding';
 import { applyPresentation, useSession } from '@/stores/session';
 
 /*
@@ -290,6 +291,23 @@ function RouteFallback(): React.JSX.Element {
 }
 
 /** Routing and the signed-in gate. */
+/**
+ * Sends somebody who is not signed in to the sign-in page, remembering the screen they
+ * opened so they arrive on it once signed in - unless they had just signed out, when
+ * whoever signs in next starts at home rather than where the last person was.
+ */
+function SignInRedirect(): React.JSX.Element {
+  const location = useLocation();
+  const endedByUser = useSession((state) => state.endedByUser);
+  const next = endedByUser
+    ? null
+    : safeNext(`${location.pathname}${location.search}${location.hash}`);
+
+  return (
+    <Navigate to={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} replace />
+  );
+}
+
 export function App(): React.JSX.Element {
   const { status, mustChangePassword, theme, language, restore } = useSession();
 
@@ -319,8 +337,8 @@ export function App(): React.JSX.Element {
   if (status === 'signedOut') {
     return (
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route path="/login/:company?" element={<LoginPage />} />
+        <Route path="*" element={<SignInRedirect />} />
       </Routes>
     );
   }

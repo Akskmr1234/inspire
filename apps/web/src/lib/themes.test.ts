@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACCENTS,
   accentRamp,
+  contrastWithWhite,
   hexToOklch,
+  luminanceOf,
   isAccent,
   isSidebarStyle,
   layer,
@@ -19,7 +22,7 @@ describe('an accent', () => {
     expect(isAccent(null)).toBe(false);
   });
 
-  it('keeps the application’s own lightness at every step, whatever its hue', () => {
+  it('keeps the application’s own lightness at its steps, for a hue that reads at it', () => {
     const indigo = accentRamp('indigo');
     const amber = accentRamp('amber');
 
@@ -27,6 +30,38 @@ describe('an accent', () => {
     expect(indigo[6]).toBe('oklch(0.55 0.205 262)');
     expect(amber[6]).toMatch(/^oklch\(0\.55 [\d.]+ 70\)$/);
     expect(accentRamp('#0f766e')[6]).toMatch(/^oklch\(0\.55 /);
+  });
+});
+
+describe('the button’s step', () => {
+  it('carries white text readably, and is readable on white, in every colour', () => {
+    const colours = [
+      ...ACCENTS.map((preset) => preset.id),
+      '#0f766e',
+      '#14b8a6',
+      '#22c55e',
+      '#38bdf8',
+      '#e8c547',
+      '#84cc16',
+      '#06b6d4',
+    ];
+
+    for (const accent of colours) {
+      const step = accentRamp(accent)[6]!;
+      const [l, c, h] = step.slice(6, -1).split(' ').map(Number);
+
+      expect(
+        contrastWithWhite(luminanceOf(l!, c!, h!)),
+        `${accent}: ${step}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      // Still lighter than the step above it, which a hover darkens to.
+      expect(l!, accent).toBeGreaterThan(0.47);
+    }
+  });
+
+  it('is left as it was where white on it already reads', () => {
+    expect(accentRamp('indigo')[6]).toBe('oklch(0.55 0.205 262)');
+    expect(accentRamp('red')[6]).toMatch(/^oklch\(0\.55 /);
   });
 });
 
@@ -52,7 +87,7 @@ describe('the stylesheet a theme adds', () => {
     const css = themeCss('teal', 'large');
 
     expect(css.startsWith('@media screen{')).toBe(true);
-    expect(css).toContain('--color-brand-600:oklch(0.55 ');
+    expect(css).toMatch(/--color-brand-600:oklch\(0\.5\d+ [\d.]+ 185\);/);
     expect(css).toContain(':root.dark{--app-canvas:oklch(0.145 ');
     expect(css).toContain('html{font-size:112.5%;}');
   });
