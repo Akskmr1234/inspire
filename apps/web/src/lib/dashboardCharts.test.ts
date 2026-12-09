@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   allZero,
   axisFormatter,
+  daysIn,
+  firstDayOfWeek,
   formatKey,
   keyDate,
+  localDay,
   niceStep,
   niceTicks,
+  rangeOf,
   sharesOf,
 } from '@/lib/dashboardCharts';
 import { barPath } from '@/components/charts/ChartParts';
+import { arcPath } from '@/components/charts/DoughnutChart';
 
 /*
   The arithmetic under the dashboard's charts. A chart that draws is not a chart that
@@ -144,5 +149,63 @@ describe('barPath', () => {
 
   it('never rounds a short column more than it is tall', () => {
     expect(barPath(0, 20, 100, 98)).toContain('A2,2');
+  });
+});
+
+describe('periods', () => {
+  // Wednesday 9 December 2026, mid-afternoon where the reader is.
+  const now = new Date(2026, 11, 9, 15, 30);
+
+  it("counts today as the reader's own day", () => {
+    expect(localDay(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+    expect(rangeOf('today', now)).toEqual({ from: '2026-12-09', to: '2026-12-09' });
+  });
+
+  it('starts a week on the day weeks start where the reader is', () => {
+    // From Monday, and from Sunday, up to today.
+    expect(rangeOf('thisWeek', now, 1)).toEqual({ from: '2026-12-07', to: '2026-12-09' });
+    expect(rangeOf('thisWeek', now, 7)).toEqual({ from: '2026-12-06', to: '2026-12-09' });
+    // Last week is a whole one, the seven days before this one.
+    expect(rangeOf('lastWeek', now, 1)).toEqual({ from: '2026-11-30', to: '2026-12-06' });
+    expect(rangeOf('lastWeek', now, 6)).toEqual({ from: '2026-11-28', to: '2026-12-04' });
+    // A week that starts today is today so far.
+    expect(rangeOf('thisWeek', now, 3)).toEqual({ from: '2026-12-09', to: '2026-12-09' });
+  });
+
+  it('takes last month as the whole calendar month, across a year end too', () => {
+    expect(rangeOf('lastMonth', now)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(rangeOf('lastMonth', new Date(2027, 0, 15))).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(rangeOf('lastMonth', new Date(2028, 2, 1))).toEqual({
+      from: '2028-02-01',
+      to: '2028-02-29',
+    });
+  });
+
+  it('counts the days in a range, and none in one that runs backwards', () => {
+    expect(daysIn({ from: '2026-12-09', to: '2026-12-09' })).toBe(1);
+    expect(daysIn({ from: '2026-11-01', to: '2026-11-30' })).toBe(30);
+    expect(daysIn({ from: '2026-12-10', to: '2026-12-09' })).toBe(0);
+  });
+
+  it('starts the week on Monday where the browser names no region', () => {
+    expect(firstDayOfWeek('en')).toBe(1);
+    expect(firstDayOfWeek('')).toBe(1);
+    expect(firstDayOfWeek('not a tag!')).toBe(1);
+  });
+});
+
+describe('arcPath', () => {
+  it("draws a slice clockwise from twelve o'clock, the long way round when it must", () => {
+    expect(arcPath(10, 5, 0, Math.PI / 2)).toBe(
+      'M10.00,0.00A10,10 0 0 1 20.00,10.00L15.00,10.00A5,5 0 0 0 10.00,5.00Z',
+    );
+    expect(arcPath(10, 5, 0, Math.PI * 1.5)).toContain('A10,10 0 1 1');
+  });
+
+  it('draws the whole ring as two halves, since one arc cannot meet itself', () => {
+    expect(arcPath(10, 5, 0, Math.PI * 2).match(/M/g)).toHaveLength(2);
   });
 });

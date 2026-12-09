@@ -25,7 +25,10 @@ export type TextSize = 'xsmall' | 'small' | 'normal' | 'large';
  * accent, or a deep shade of it with light text. The stylesheet draws each, from the
  * accent's own ramp: see `.app-sidebar` in index.css.
  */
-export type SidebarStyle = 'plain' | 'tinted' | 'solid';
+export type SidebarStyle = 'dark' | 'plain' | 'tinted' | 'solid';
+
+/** The side menu the application has where no theme chooses one: dark, beside a light page. */
+export const DEFAULT_SIDEBAR: SidebarStyle = 'dark';
 
 /** One level's theme; a part left null is the level below's. */
 export interface ThemeChoice {
@@ -284,7 +287,7 @@ export const ASSIGNED_SIDEBAR_KEY = 'erp.assignedSidebar';
 
 /** Whether a side menu colouring is one the stylesheet draws. */
 export function isSidebarStyle(value: unknown): value is SidebarStyle {
-  return value === 'plain' || value === 'tinted' || value === 'solid';
+  return value === 'dark' || value === 'plain' || value === 'tinted' || value === 'solid';
 }
 
 const STYLE_ID = 'erp-theme';

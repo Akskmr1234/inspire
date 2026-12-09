@@ -46,9 +46,22 @@ export interface ReceivableAge {
   readonly amount: number;
 }
 
+/** What one employee sold in the period, as the sales register by salesman has it. */
+export interface EmployeeSales {
+  /** The salesman named on the bills or, where none is, the user who entered them. */
+  readonly name: string;
+  /** Before tax, net of returns. */
+  readonly sales: number;
+  /** Sales less what the goods cost; null for a reader who may not see the accounts. */
+  readonly profit: number | null;
+  readonly bills: number;
+}
+
 /** The charts under the dashboard. A chart the caller may not read is null. */
 export interface DashboardCharts {
   readonly asAt: string;
+  /** The period's first day. */
+  readonly from?: string | null;
   readonly currency: string;
   readonly dailySales: readonly DailySalesPoint[] | null;
   readonly months: readonly MonthlyTradingPoint[] | null;
@@ -56,10 +69,103 @@ export interface DashboardCharts {
   readonly topProducts: readonly RankedSales[] | null;
   readonly topCategories: readonly RankedSales[] | null;
   readonly receivables: readonly ReceivableAge[] | null;
+  /** Everyone's sales by employee: null for a salesman, who sees only his own bills. */
+  readonly employees?: readonly EmployeeSales[] | null;
 }
 
-export const fetchDashboardCharts = (): Promise<DashboardCharts> =>
-  request<DashboardCharts>('/dashboards/charts');
+/** The days a dashboard's charts cover, as `yyyy-MM-dd`, both inclusive. */
+export interface DateRange {
+  readonly from: string;
+  readonly to: string;
+}
+
+export const fetchDashboardCharts = (range?: DateRange): Promise<DashboardCharts> =>
+  request<DashboardCharts>(
+    range
+      ? `/dashboards/charts?${new URLSearchParams({ from: range.from, to: range.to }).toString()}`
+      : '/dashboards/charts',
+  );
+
+/** The periods the dashboard offers, in the order it offers them. */
+export const PERIODS = ['today', 'thisWeek', 'lastWeek', 'lastMonth', 'custom'] as const;
+export type Period = (typeof PERIODS)[number];
+
+/** A day as `yyyy-MM-dd` in the reader's own time zone: their today, not London's. */
+export function localDay(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * The day a week starts on where the reader is, 1 for Monday to 7 for Sunday - as
+ * their language and region have it, so a week in Riyadh starts on Sunday and one in
+ * Dubai on Monday - or Monday where the browser cannot say.
+ */
+export function firstDayOfWeek(language: string): number {
+  try {
+    const locale = new Intl.Locale(language) as Intl.Locale & {
+      readonly weekInfo?: { readonly firstDay: number };
+      getWeekInfo?: () => { readonly firstDay: number };
+    };
+    // A language alone names no place - "en" would be taken for the United States -
+    // so without a region it is Monday, as most of the world has it.
+    if (!locale.region) return 1;
+
+    const first = locale.getWeekInfo?.().firstDay ?? locale.weekInfo?.firstDay;
+
+    return first !== undefined && first >= 1 && first <= 7 ? first : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/**
+ * The days a period covers, counted from the reader's today: this week and last are
+ * whole weeks from the day weeks start on - this one up to today - and last month is
+ * the calendar month before this one, first day to last.
+ */
+export function rangeOf(
+  period: Exclude<Period, 'custom'>,
+  now: Date,
+  weekStart = 1,
+): DateRange {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // getDay counts Sunday as 0; weekStart counts it as 7.
+  const sinceStart = (today.getDay() - (weekStart % 7) + 7) % 7;
+  const thisWeek = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - sinceStart,
+  );
+  const shift = (date: Date, days: number): Date =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
+  switch (period) {
+    case 'today':
+      return { from: localDay(today), to: localDay(today) };
+    case 'thisWeek':
+      return { from: localDay(thisWeek), to: localDay(today) };
+    case 'lastWeek':
+      return { from: localDay(shift(thisWeek, -7)), to: localDay(shift(thisWeek, -1)) };
+    case 'lastMonth':
+      return {
+        from: localDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+        to: localDay(new Date(today.getFullYear(), today.getMonth(), 0)),
+      };
+  }
+}
+
+/** The longest period the server draws: a year, a leap year's included. */
+export const LONGEST_PERIOD_DAYS = 366;
+
+/** How many days a range covers, both ends included; zero for one that runs backwards. */
+export function daysIn(range: DateRange): number {
+  const days = (keyDate(range.to).getTime() - keyDate(range.from).getTime()) / 86_400_000;
+
+  return days < 0 ? 0 : Math.round(days) + 1;
+}
 
 /** The translation key naming each sales payment mode, by the server's number for it. */
 export const PAYMENT_MODE_KEYS: Readonly<Record<number, string>> = {
