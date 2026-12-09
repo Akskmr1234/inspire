@@ -1,3 +1,77 @@
+import { Svg } from '@/components/iconFrame';
+import {
+  IconActivity,
+  IconDatabase,
+  IconShoppingBag,
+  IconWrench,
+  IconPackageOpen,
+  IconLibrary,
+  IconCompass,
+  IconArrowLeftRight,
+  IconCalculator,
+  IconPieChart,
+  IconBoxes,
+  IconFolderTree,
+  IconAward,
+  IconRuler,
+  IconClipboardList,
+  IconPackagePlus,
+  IconBookOpen,
+  IconNetwork,
+  IconIdCard,
+  IconHandshake,
+  IconGlobe,
+  IconMapPin,
+  IconFilePen,
+  IconClipboardCheck,
+  IconStore,
+  IconUndo,
+  IconRedo,
+  IconFileInput,
+  IconHandCoins,
+  IconWallet,
+  IconNotebookPen,
+  IconCalendarClock,
+  IconListChecks,
+  IconArrowUpDown,
+  IconSend,
+  IconPencil,
+  IconPackageX,
+  IconFactory,
+  IconHeadset,
+  IconClipboardPen,
+  IconTrendingUp,
+  IconTrendingDown,
+  IconCoins,
+  IconScrollText,
+  IconBookMarked,
+  IconFiles,
+  IconSigma,
+  IconContact,
+  IconArrowDownToLine,
+  IconBriefcase,
+  IconArrowUpFromLine,
+  IconFolders,
+  IconChartLine,
+  IconTable,
+  IconStamp,
+  IconGem,
+  IconList,
+  IconHourglass,
+  IconSquareStack,
+  IconBookCopy,
+  IconHistory,
+  IconRoute,
+  IconCalendarX,
+  IconPiggyBank,
+  IconSlidersHorizontal,
+  IconUserCog,
+  IconShieldCheck,
+  IconCircleCheck,
+  IconLayoutTemplate,
+  IconFingerprint,
+  IconFileChart,
+} from '@/components/menuIcons';
 /**
  * The icon set.
  *
@@ -19,32 +93,6 @@
 */
 export interface IconProps {
   readonly className?: string | undefined;
-}
-
-function Svg({
-  className,
-  children,
-}: {
-  readonly className?: string | undefined;
-  readonly children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      // Decorative: every icon in this application sits beside its own label, so
-      // announcing it again would just make a screen reader say everything twice.
-      aria-hidden="true"
-      focusable="false"
-      className={className ?? 'size-[18px] shrink-0'}
-    >
-      {children}
-    </svg>
-  );
 }
 
 export function IconGrid({ className }: IconProps): React.JSX.Element {
@@ -686,18 +734,137 @@ export function IconClock({ className }: IconProps): React.JSX.Element {
   );
 }
 
-/** The picture beside each top-level heading, by the heading's catalogue code. */
+/**
+ * The picture beside each heading, by the heading's catalogue code: the top-level ones and
+ * the sections within them, each its own.
+ */
 const BY_HEADING: Record<string, (props: IconProps) => React.JSX.Element> = {
-  masters: IconLayers,
+  masters: IconDatabase,
+  'masters.inventory': IconPackageOpen,
+  'masters.accounts': IconLibrary,
+  'masters.general': IconCompass,
   sales: IconCart,
-  purchase: IconInbox,
+  purchase: IconShoppingBag,
   accounts: IconBook,
-  inventory: IconBox,
-  service: IconReceipt,
-  reports: IconChart,
-  settings: IconSettings,
   cheques: IconCheque,
+  inventory: IconBox,
+  service: IconWrench,
+  reports: IconChart,
+  'reports.transactions': IconFileChart,
+  'accounts-reports': IconCalculator,
+  'reports.financial': IconPieChart,
+  'inventory-reports': IconBoxes,
+  settings: IconSettings,
 };
+
+/**
+ * The picture for each screen of the default menu, by its address. No two alike, and
+ * none the same as a heading's, so a screen can be told by its icon alone - in the menu,
+ * its flyout and the search.
+ */
+const BY_SCREEN: Record<string, (props: IconProps) => React.JSX.Element> = {
+  '/dashboard': IconGrid,
+  // Masters: products
+  '/inventory/products': IconTag,
+  '/inventory/categories': IconFolderTree,
+  '/inventory/brands': IconAward,
+  '/inventory/units': IconRuler,
+  '/inventory/tax-rates': IconPercent,
+  '/inventory/warehouses': IconWarehouse,
+  '/inventory/boms': IconClipboardList,
+  '/inventory/opening-stock': IconPackagePlus,
+  // Masters: ledgers and parties
+  '/accounting/ledger-list': IconBookOpen,
+  '/accounting/ledgers': IconNetwork,
+  '/sales/customers': IconUsers,
+  '/purchase/suppliers': IconTruck,
+  '/accounting/employees': IconIdCard,
+  '/sales/agents': IconHandshake,
+  '/masters/online-payment-types': IconCreditCard,
+  // Masters: general
+  '/sales/countries': IconGlobe,
+  '/sales/territories': IconMapPin,
+  // Sales
+  '/sales/quotations': IconFilePen,
+  '/sales/orders': IconClipboardCheck,
+  '/sales/delivery-notes': IconSend,
+  '/sales/pos': IconStore,
+  '/sales/invoices': IconReceipt,
+  '/sales/returns': IconUndo,
+  // Purchase
+  '/purchase/orders': IconFileInput,
+  '/purchase/receipt-notes': IconInbox,
+  '/purchase/invoices': IconDocument,
+  '/purchase/returns': IconRedo,
+  // Accounts
+  '/accounting/receipts': IconHandCoins,
+  '/accounting/payments': IconWallet,
+  '/accounting/journals': IconNotebookPen,
+  '/accounting/post-dated-cheques': IconCalendarClock,
+  '/accounting/cheque-calendar': IconCalendar,
+  '/accounting/cheque-register': IconListChecks,
+  // Inventory
+  '/inventory/stock': IconArrowUpDown,
+  '/inventory/stock-transfers': IconArrowLeftRight,
+  '/inventory/stock-adjustment': IconPencil,
+  '/inventory/damaged-stock': IconPackageX,
+  '/inventory/production': IconFactory,
+  // Service
+  '/service/sales': IconHeadset,
+  '/service/job-cards': IconClipboardPen,
+  '/service/rmas': IconRefresh,
+  // Reports: sales and purchase
+  '/reports/sales': IconTrendingUp,
+  '/reports/purchases': IconTrendingDown,
+  '/reports/profit': IconCoins,
+  // Reports: accounts
+  '/accounting/ledger-statement': IconScrollText,
+  '/accounting/day-book': IconBookMarked,
+  '/accounting/cash-book': IconCash,
+  '/accounting/bank-book': IconBank,
+  '/accounting/voucher-report': IconFiles,
+  '/accounting/transaction-summary': IconSigma,
+  '/accounting/debtors': IconContact,
+  '/accounting/receivables': IconArrowDownToLine,
+  '/accounting/creditors': IconBriefcase,
+  '/accounting/payables': IconArrowUpFromLine,
+  // Reports: financial statements
+  '/accounting/trial-balance': IconScale,
+  '/accounting/account-group-summary': IconFolders,
+  '/accounting/profit-and-loss': IconChartLine,
+  '/accounting/balance-sheet': IconTable,
+  '/accounting/cash-flow': IconActivity,
+  '/accounting/tax-returns': IconStamp,
+  // Reports: stock
+  '/inventory/valuation': IconGem,
+  '/inventory/stock-register': IconList,
+  '/inventory/stock-aging': IconHourglass,
+  '/inventory/stock-summary': IconSquareStack,
+  '/inventory/stock-ledger': IconBookCopy,
+  '/inventory/product-history': IconHistory,
+  '/inventory/item-movement': IconRoute,
+  '/inventory/batch-stock': IconLayers,
+  '/inventory/expiry': IconCalendarX,
+  '/inventory/batch-profit': IconPiggyBank,
+  '/inventory/serials': IconBarcode,
+  // Settings
+  '/settings': IconSlidersHorizontal,
+  '/settings/users': IconUserCog,
+  '/settings/roles': IconShieldCheck,
+  '/settings/approvals': IconCircleCheck,
+  '/settings/menu': IconMenu,
+  '/settings/printing': IconPrinter,
+  '/settings/print-templates': IconLayoutTemplate,
+  '/settings/audit-log': IconFingerprint,
+  '/settings/import': IconUpload,
+  '/settings/data': IconTrash,
+};
+
+/** Every screen's and heading's picture, for checking that no two are alike. */
+export const MENU_ICONS: {
+  readonly screens: Readonly<Record<string, (props: IconProps) => React.JSX.Element>>;
+  readonly headings: Readonly<Record<string, (props: IconProps) => React.JSX.Element>>;
+} = { screens: BY_SCREEN, headings: BY_HEADING };
 
 /** The icon for a heading: its own if it names one, else the catalogue's for its code. */
 export function headingIconFor(
@@ -720,6 +887,13 @@ export function iconFor(
   }
 
   if (route) {
+    // The screen's own, else the first family its address belongs to - for an entry an
+    // administrator added that the catalogue does not know.
+    const screen = BY_SCREEN[route.split(/[?#]/)[0] ?? route];
+    if (screen) {
+      return screen;
+    }
+
     const match = BY_ROUTE.find(([pattern]) => route.includes(pattern));
 
     if (match) {

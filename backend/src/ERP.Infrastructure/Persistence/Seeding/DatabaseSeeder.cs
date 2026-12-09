@@ -301,6 +301,12 @@ public sealed partial class DatabaseSeeder
                 role.ReplacePermissions(ResolveGrants(definition, permissionsByCode));
             }
 
+            // A role made for one screen shows only it: a POS Cashier's menu is the counter.
+            if (definition.Menus is not null)
+            {
+                role.ChooseMenus(definition.Menus);
+            }
+
             _context.Roles.Add(role);
             added++;
         }
