@@ -709,6 +709,20 @@ public sealed partial class AuthenticationService : IAuthenticationService
             .Select(r => r.Name)
             .ToListAsync(cancellationToken);
 
+        // A Firm Administrator works in every branch of their firms: given here, so a branch
+        // added since they last signed in is theirs to switch to now. Saved with the refresh
+        // token.
+        List<RoleId> held = await _context.Set<UserRole>()
+            .Where(link => link.UserId == user.Id)
+            .Select(link => link.RoleId)
+            .ToListAsync(cancellationToken);
+
+        await RoleLevels.GiveEveryBranchTheyAdministerAsync(
+            _context,
+            user,
+            RoleLevels.Of(held, await RoleLevels.ReadAsync(_context, cancellationToken)),
+            cancellationToken);
+
         (string rawRefresh, string refreshHash) = _tokenService.CreateRefreshToken();
         TimeSpan lifetime = _tokenService.RefreshTokenLifetime;
 

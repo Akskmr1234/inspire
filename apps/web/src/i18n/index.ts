@@ -2893,6 +2893,21 @@ const en = {
     pushReady: 'Phone approval added.',
   },
   users: {
+    view: 'Show the people as',
+    views: { list: 'List', hierarchy: 'Hierarchy' },
+    levels: {
+      company: 'Company',
+      firm: 'Firm',
+      branch: 'Branch',
+      staff: 'Staff',
+      companyPeople: 'Company administrators',
+      firmPeople: 'Firm administrators',
+      branchPeople: 'Branch managers',
+      staffPeople: 'Staff',
+    },
+    notAssignable: 'Only an administrator above this role can give it.',
+    ownRolesLocked: 'You cannot change your own roles: somebody above you does.',
+    nobodyHere: 'Nobody works in this branch yet.',
     resetMfa: 'Reset 2FA',
     resetMfaConfirm:
       "Remove all of {{name}}'s two-step sign-in methods? They will sign in with their password alone until they add new ones.",
@@ -6285,6 +6300,21 @@ const ar = {
     pushReady: 'تمت إضافة الموافقة من الهاتف.',
   },
   users: {
+    view: 'عرض الأشخاص على شكل',
+    views: { list: 'قائمة', hierarchy: 'تسلسل إداري' },
+    levels: {
+      company: 'الشركة',
+      firm: 'المنشأة',
+      branch: 'الفرع',
+      staff: 'الموظفون',
+      companyPeople: 'مسؤولو الشركة',
+      firmPeople: 'مسؤولو المنشأة',
+      branchPeople: 'مديرو الفرع',
+      staffPeople: 'الموظفون',
+    },
+    notAssignable: 'لا يمنح هذا الدور إلا مسؤول أعلى منه.',
+    ownRolesLocked: 'لا يمكنك تغيير أدوارك بنفسك، بل يغيّرها من هو أعلى منك.',
+    nobodyHere: 'لا يعمل أحد في هذا الفرع بعد.',
     resetMfa: 'إعادة تعيين التحقق بخطوتين',
     resetMfaConfirm:
       'إزالة جميع طرق التحقق بخطوتين لدى {{name}}؟ سيسجل الدخول بكلمة المرور فقط حتى يضيف طرقًا جديدة.',

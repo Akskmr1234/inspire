@@ -67,8 +67,15 @@ public sealed class FirmAdministration : IFirmAdministration
 
         AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
 
-        return await DescribeAsync(
+        IReadOnlyList<FirmSummary> described = await DescribeAsync(
             [.. firms.Where(firm => reach.Reaches(firm.Id))], null, cancellationToken);
+
+        // A Branch Manager sees their own branches of the firm, not the rest of it.
+        return [.. described.Select(firm => firm with
+        {
+            Branches = [.. firm.Branches.Where(branch =>
+                reach.ReachesBranch(FirmId.From(firm.FirmId), BranchId.From(branch.BranchId)))],
+        })];
     }
 
     /// <inheritdoc />

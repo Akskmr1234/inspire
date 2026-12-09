@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
 import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
@@ -20,11 +21,14 @@ import {
   listUsers,
   resetMfa,
   resetPassword,
+  levelOf,
   updateUser,
+  type RoleLevel,
   type RoleSummary,
   type UserSummary,
 } from '@/lib/users';
 import { listFirms, type FirmSummary } from '@/lib/firms';
+import { useSession } from '@/stores/session';
 
 /**
  * Who may sign in, and with which roles.
@@ -61,6 +65,9 @@ export function UsersPage(): React.JSX.Element {
 
   // Each branch's firm, so a user's firms follow from the branches they hold.
   const [firmFilter, setFirmFilter] = useState('');
+  // The people as a list, or as the chain of administration: firm, branch, and who
+  // answers to whom in each.
+  const [view, setView] = useState<'list' | 'hierarchy'>('list');
   const [branchFilter, setBranchFilter] = useState('');
   const branchIndex = useMemo(() => {
     const index = new Map<string, { firmId: string; firm: string; branch: string }>();
@@ -212,6 +219,42 @@ export function UsersPage(): React.JSX.Element {
       )}
 
       {users.data && (
+        <div
+          role="group"
+          aria-label={t('users.view')}
+          className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5"
+        >
+          {(['list', 'hierarchy'] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={view === choice}
+              onClick={() => setView(choice)}
+              className={
+                view === choice
+                  ? 'rounded-md bg-surface px-3 py-1 text-sm font-medium text-ink shadow-xs'
+                  : 'rounded-md px-3 py-1 text-sm text-ink-muted hover:text-ink'
+              }
+            >
+              {t(`users.views.${choice}`)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {users.data && view === 'hierarchy' && (
+        <Hierarchy
+          users={shown}
+          roles={roles.data ?? []}
+          firms={(firms.data ?? []).filter(
+            (firm) => firmFilter === '' || firm.firmId === firmFilter,
+          )}
+          branchFilter={branchFilter}
+          onOpen={setEditing}
+        />
+      )}
+
+      {users.data && view === 'list' && (
         <>
           {/*
             A card a user below 1280px, the table only where its seven columns fit.
@@ -344,6 +387,129 @@ export function UsersPage(): React.JSX.Element {
   );
 }
 
+/**
+ * The people as the chain of administration: each firm's administrators, then each branch's
+ * manager and staff. The company's own administrators head it, where they are shown at all -
+ * only to each other. Anybody shown opens for editing.
+ */
+function Hierarchy({
+  users,
+  roles,
+  firms,
+  branchFilter,
+  onOpen,
+}: {
+  readonly users: readonly UserSummary[];
+  readonly roles: readonly RoleSummary[];
+  readonly firms: readonly FirmSummary[];
+  readonly branchFilter: string;
+  readonly onOpen: (user: UserSummary) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const level = (user: UserSummary): RoleLevel => levelOf(user.roleIds, roles);
+  const roleNames = (user: UserSummary): string =>
+    user.roleIds
+      .map((id) => roles.find((role) => role.roleId === id)?.name)
+      .filter(Boolean)
+      .join(', ');
+
+  const company = users.filter((user) => level(user) === 'company');
+
+  const people = (
+    title: string,
+    list: readonly UserSummary[],
+  ): React.JSX.Element | null =>
+    list.length === 0 ? null : (
+      <div className="space-y-1.5">
+        <p className="text-[11px] font-semibold tracking-wide text-ink-subtle uppercase">
+          {title}
+        </p>
+        <ul className="flex flex-wrap gap-2">
+          {list.map((user) => (
+            <li key={user.userId}>
+              <button
+                type="button"
+                onClick={() => onOpen(user)}
+                className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-start transition hover:border-brand-500 hover:bg-surface-2"
+                title={roleNames(user)}
+              >
+                <span
+                  aria-hidden="true"
+                  className={clsx(
+                    'size-2 shrink-0 rounded-full',
+                    user.isActive ? 'bg-emerald-500' : 'bg-line-strong',
+                  )}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-ink">
+                    {user.displayName}
+                  </span>
+                  <span className="block truncate text-xs text-ink-muted">
+                    {roleNames(user) || '—'}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+
+  return (
+    <div className="space-y-4">
+      {company.length > 0 && (
+        <section className="card card-body">
+          {people(t('users.levels.companyPeople'), company)}
+        </section>
+      )}
+
+      {firms.map((firm) => {
+        const inFirm = (user: UserSummary): boolean =>
+          user.branchIds.some((id) =>
+            firm.branches.some((branch) => branch.branchId === id),
+          );
+        const administrators = users.filter(
+          (user) => level(user) === 'firm' && inFirm(user),
+        );
+        const branches = firm.branches.filter(
+          (branch) => branchFilter === '' || branch.branchId === branchFilter,
+        );
+
+        return (
+          <section key={firm.firmId} className="card card-body space-y-4">
+            <h2 className="text-base font-semibold text-ink">{firm.name}</h2>
+            {people(t('users.levels.firmPeople'), administrators)}
+
+            <div className="grid gap-3 border-s-2 border-line ps-4 lg:grid-cols-2">
+              {branches.map((branch) => {
+                const here = users.filter((user) =>
+                  user.branchIds.includes(branch.branchId),
+                );
+                const managers = here.filter((user) => level(user) === 'branch');
+                const staff = here.filter((user) => level(user) === 'staff');
+
+                return (
+                  <div
+                    key={branch.branchId}
+                    className="space-y-3 rounded-xl border border-line bg-surface-2 p-3"
+                  >
+                    <h3 className="text-sm font-semibold text-ink">{branch.name}</h3>
+                    {people(t('users.levels.branchPeople'), managers)}
+                    {people(t('users.levels.staffPeople'), staff)}
+                    {managers.length === 0 && staff.length === 0 && (
+                      <p className="text-xs text-ink-muted">{t('users.nobodyHere')}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What else stands in the way of a user signing in, beside the account being active. */
 function Flags({ user }: { readonly user: UserSummary }): React.JSX.Element {
   const { t } = useTranslation();
@@ -375,6 +541,11 @@ function UserDialog({
   readonly onSaved: (message: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // Nobody below the company's administrators changes their own roles: the server refuses
+  // it, as the way to climb past whoever put them where they are.
+  const companyAdministrator = useSession((state) => state.permissions.has('*'));
+  const ownRolesLocked =
+    user !== null && user.userId === currentUserId() && !companyAdministrator;
 
   const [userName, setUserName] = useState(user?.userName ?? '');
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
@@ -514,22 +685,46 @@ function UserDialog({
 
       <fieldset className="space-y-1.5">
         <legend className="field-label">{t('users.roles')}</legend>
+        {ownRolesLocked && (
+          <p className="text-xs text-ink-muted">{t('users.ownRolesLocked')}</p>
+        )}
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {roles.map((role) => (
-            <label key={role.roleId} className="field-check items-start">
-              <input
-                type="checkbox"
-                checked={roleIds.includes(role.roleId)}
-                onChange={() => toggleRole(role.roleId)}
-              />
-              <span>
-                <span className="font-medium">{role.name}</span>
-                {role.description && (
-                  <span className="block text-xs text-ink-muted">{role.description}</span>
-                )}
-              </span>
-            </label>
-          ))}
+          {roles.map((role) => {
+            // Only a role below your own can be given or taken away: the server refuses
+            // the rest, so they are shown, as the user holds them, but not offered.
+            const locked = ownRolesLocked || role.isAssignable === false;
+            return (
+              <label
+                key={role.roleId}
+                className={clsx('field-check items-start', locked && 'opacity-60')}
+              >
+                <input
+                  type="checkbox"
+                  checked={roleIds.includes(role.roleId)}
+                  disabled={locked}
+                  onChange={() => toggleRole(role.roleId)}
+                />
+                <span>
+                  <span className="font-medium">{role.name}</span>
+                  {role.level && (
+                    <span className="ms-1.5 rounded bg-surface-3 px-1 py-0.5 text-[10px] font-semibold text-ink-muted uppercase">
+                      {t(`users.levels.${role.level}`)}
+                    </span>
+                  )}
+                  {role.description && (
+                    <span className="block text-xs text-ink-muted">
+                      {role.description}
+                    </span>
+                  )}
+                  {role.isAssignable === false && !ownRolesLocked && (
+                    <span className="block text-xs text-ink-subtle">
+                      {t('users.notAssignable')}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
         </div>
       </fieldset>
 

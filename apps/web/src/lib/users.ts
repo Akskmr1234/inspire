@@ -28,6 +28,29 @@ export interface RoleSummary {
   readonly restrictsMenu: boolean;
   readonly menuCodes: readonly string[];
   readonly userCount: number;
+  /** Where it stands in the chain of administration, read from what it may do. */
+  readonly level?: RoleLevel;
+  /** Whether the person signed in may give it: only roles below their own. */
+  readonly isAssignable?: boolean;
+}
+
+/** The chain of administration, from the company's administrators down to the staff. */
+export type RoleLevel = 'company' | 'firm' | 'branch' | 'staff';
+
+/** The levels in order, highest first. */
+export const ROLE_LEVELS: readonly RoleLevel[] = ['company', 'firm', 'branch', 'staff'];
+
+/** Where somebody holding these roles stands: the highest of them, or staff for none. */
+export function levelOf(
+  roleIds: readonly string[],
+  roles: readonly RoleSummary[],
+): RoleLevel {
+  let best = ROLE_LEVELS.length - 1;
+  for (const id of roleIds) {
+    const level = roles.find((role) => role.roleId === id)?.level ?? 'staff';
+    best = Math.min(best, ROLE_LEVELS.indexOf(level));
+  }
+  return ROLE_LEVELS[best] ?? 'staff';
 }
 
 /** One permission a role can grant: `module:resource:verb`. */
