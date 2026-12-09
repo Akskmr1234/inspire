@@ -8,20 +8,28 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
 
 let stored: FirmThemes = { firm: {}, branches: [], roles: [], logo: null };
 
+/** Whether the firm's code names this firm alone, or another company has one like it. */
+let firmCodeUnique = true;
+
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
 
   return {
     ...actual,
+    currentFirmId: () => 'firm-strt',
     request: vi.fn(async (path: string, options?: { method?: string }) => {
       if (path === '/settings/themes' && options?.method === 'PUT') return undefined;
       if (path === '/settings/themes') return stored;
       if (path === '/settings/themes/mine') return {};
-      if (path.startsWith('/auth/branding/')) {
+      if (path === '/platform/firms/mine') {
+        return [{ firmId: 'firm-strt', code: 'STRT', name: 'Startech', branches: [] }];
+      }
+      if (path === '/auth/branding/strt') {
         return {
           company: 'acme',
           name: 'Acme Group',
-          firm: 'Acme Trading',
+          firm: firmCodeUnique ? 'Startech' : null,
+          firmCode: firmCodeUnique ? 'STRT' : null,
           logo: null,
           accent: null,
           mode: null,
@@ -53,6 +61,7 @@ const saves = (): FirmThemes[] =>
     .map(([, options]) => (options as { body: FirmThemes }).body);
 
 beforeEach(() => {
+  firmCodeUnique = true;
   stored = { firm: { accent: 'teal' }, branches: [], roles: [], logo: null };
   vi.mocked(request).mockClear();
   localStorage.clear();
@@ -95,17 +104,28 @@ describe('the firm’s logo', () => {
   });
 });
 
-describe('the company’s sign-in page', () => {
-  it('has a link to share, and says whose look it shows', async () => {
+describe('the firm’s sign-in page', () => {
+  it('has a link to share by the firm’s own code', async () => {
+    useSession.setState({ tenantCode: 'acme' });
+    renderPage(<ThemeSettings />);
+
+    expect(
+      await screen.findByText(/Share this link with the people of this firm/),
+    ).toBeTruthy();
+    const link = screen.getByLabelText('Sign-in page') as HTMLInputElement;
+    expect(link.value).toBe(`${window.location.origin}/login/strt`);
+    expect(screen.getAllByText('Startech').length).toBeGreaterThan(0);
+  });
+
+  it('falls back to the company’s link where another company has a firm with the code', async () => {
+    firmCodeUnique = false;
     useSession.setState({ tenantCode: 'acme' });
     renderPage(<ThemeSettings />);
 
     const link = (await screen.findByLabelText('Sign-in page')) as HTMLInputElement;
-    expect(link.value).toBe(`${window.location.origin}/login/acme`);
+    await waitFor(() => expect(link.value).toBe(`${window.location.origin}/login/acme`));
     expect(
-      await screen.findByText(
-        'The sign-in page shows the logo and colours of \u2068Acme Trading\u2069, the company’s first firm.',
-      ),
+      await screen.findByText(/Another company has a firm with this code/),
     ).toBeTruthy();
   });
 });

@@ -2,15 +2,18 @@ import { request } from '@/lib/api';
 import { isAccent, type ThemeMode } from '@/lib/themes';
 
 /**
- * A company's look on the sign-in page: its name, and the logo and colours of its first
- * firm. Read before anybody has signed in, by the company code.
+ * A company's or a firm's look on the sign-in page: its name, logo and colours. Read
+ * before anybody has signed in, by the company's code or a firm's.
  */
 export interface LoginBranding {
   /** The company code, as the sign-in form takes it. */
   readonly company: string;
   /** The company's name. */
   readonly name: string;
-  /** The name of the firm whose look it is. */
+  /**
+   * The name of the firm whose look it is: the one asked for by its code, or the
+   * company's only firm. Null for a company of several firms, shown by its name alone.
+   */
   readonly firm: string | null;
   /** That firm's logo, as an image data URL; null for none. */
   readonly logo: string | null;
@@ -18,6 +21,16 @@ export interface LoginBranding {
   readonly accent: string | null;
   /** That firm's light or dark; null for the device's own. */
   readonly mode: ThemeMode | null;
+  /**
+   * The firm's code, where the code asked about was a firm's rather than the company's:
+   * signing in with it opens that firm.
+   */
+  readonly firmCode?: string | null;
+}
+
+/** The code a look is for, as the address and the box carry it: the firm's, else the company's. */
+export function brandingCode(branding: LoginBranding): string {
+  return companyKey(branding.firmCode ?? branding.company);
 }
 
 /** The longest company code there is; anything longer is not worth asking about. */
@@ -65,7 +78,8 @@ function isBranding(value: unknown): value is LoginBranding {
     text('firm') &&
     text('logo') &&
     text('accent') &&
-    text('mode')
+    text('mode') &&
+    (branding.firmCode === undefined || text('firmCode'))
   );
 }
 
@@ -79,7 +93,7 @@ export function readKeptBranding(company: string): LoginBranding | null {
 
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(BRANDING_KEY) ?? 'null');
-    return isBranding(parsed) && companyKey(parsed.company) === key ? parsed : null;
+    return isBranding(parsed) && brandingCode(parsed) === key ? parsed : null;
   } catch {
     return null;
   }
@@ -138,8 +152,8 @@ export function initialsOf(name: string): string {
 }
 
 /**
- * The address of a company's sign-in page, for people to open it in its look: the
- * company's code after `/login/`.
+ * The address of a company's or a firm's sign-in page, for people to open it in its
+ * look: the code after `/login/`.
  */
 export function signInLink(company: string, origin = window.location.origin): string {
   return `${origin}/login/${encodeURIComponent(companyKey(company))}`;

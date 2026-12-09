@@ -200,7 +200,7 @@ test('a company code typed on the sign-in page puts the company in the address',
   );
   await page.goto('/login');
   await page.getByLabel('Company code').fill('nobody');
-  await expect(page.getByText('No company has this code.')).toBeVisible();
+  await expect(page.getByText('No company or firm has this code.')).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel('Company code').fill('acme');
   await expect(page.getByText(/^Found: \W?Acme Trading\W?$/)).toBeVisible();

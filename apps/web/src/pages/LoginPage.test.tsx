@@ -38,7 +38,7 @@ describe('sign-in controls', () => {
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(signIn).toHaveBeenCalledTimes(1);
-    expect(signIn).toHaveBeenCalledWith('admin', ' secret ', 'acme');
+    expect(signIn).toHaveBeenCalledWith('admin', ' secret ', 'acme', null);
     expect(
       (screen.getByRole('button', { name: 'Signing in…' }) as HTMLButtonElement).disabled,
     ).toBe(true);

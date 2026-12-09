@@ -30,6 +30,10 @@ public sealed class ThemeEndpointTests
         Guid branch = firm.Branches[0].BranchId;
         (Guid role, string roleName, HttpClient clerk) = await ClerkAsync(admin, firm.FirmId, branch);
 
+        // Saved for the firm the clerk works in, by name: the administrator's own default
+        // firm is whichever sorts first, and other tests add firms.
+        admin.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
+
         HttpResponseMessage saved = await admin.PutAsJsonAsync(Themes, new FirmThemes(
             new ThemeChoice("dark", "teal"),
             [new BranchTheme(branch, new ThemeChoice(Accent: "orange", TextSize: "large", Sidebar: "Solid"))],
@@ -42,7 +46,6 @@ public sealed class ThemeEndpointTests
         stored.Roles.ShouldHaveSingleItem().Theme.Accent.ShouldBe("#12ab34");
 
         // Somebody in the branch without the role: the branch's colour and size, the firm's dark.
-        admin.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
         admin.DefaultRequestHeaders.Add("X-Erp-Branch", branch.ToString());
         EffectiveTheme inBranch = (await admin.GetFromJsonAsync<EffectiveTheme>($"{Themes}/mine"))!;
         inBranch.Mode.ShouldBe("dark");

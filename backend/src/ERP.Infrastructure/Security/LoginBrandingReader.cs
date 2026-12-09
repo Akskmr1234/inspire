@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ERP.Infrastructure.Security;
 
-/// <summary>Reads a company's sign-in look: the logo and colours of its first firm.</summary>
+/// <summary>Reads a company's or a firm's sign-in look: its name, logo and colours.</summary>
 /// <remarks>
 /// <para>
 /// Nobody is signed in to ask, so the company is found by its code in the configuration
@@ -16,9 +16,9 @@ namespace ERP.Infrastructure.Security;
 /// background jobs that read every company's settings do.
 /// </para>
 /// <para>
-/// The company's first firm stands for it: the one first by code, which is the firm a
-/// person works in until they switch, and the only one a company of one firm has. A
-/// company with no firm yet still has its name.
+/// A company's code shows its only firm's look where it has one firm, and its name alone
+/// where it has several. A firm's code - where no company has that code - shows that
+/// firm's look, and signs in to its company.
 /// </para>
 /// </remarks>
 public sealed class LoginBrandingReader : ILoginBrandingReader
@@ -52,7 +52,18 @@ public sealed class LoginBrandingReader : ILoginBrandingReader
             .AsNoTracking()
             .FirstOrDefaultAsync(row => row.Code == code && row.IsActive, cancellationToken);
 
-        return tenant is null ? null : await ReadAsync(tenant, cancellationToken);
+        if (tenant is not null)
+        {
+            return await ReadCompanyAsync(tenant, cancellationToken);
+        }
+
+        // No company's code: a firm's, as signing in takes it too.
+        (Tenant Tenant, Firm Firm)? found =
+            await SignInCodes.FindFirmAsync(_context, _tenantContext, company, cancellationToken);
+
+        return found is { } match
+            ? await ReadFirmAsync(match.Tenant, match.Firm, match.Firm.Code, cancellationToken)
+            : null;
     }
 
     /// <inheritdoc />
@@ -66,30 +77,40 @@ public sealed class LoginBrandingReader : ILoginBrandingReader
             .Take(2)
             .ToListAsync(cancellationToken);
 
-        return tenants.Count == 1 ? await ReadAsync(tenants[0], cancellationToken) : null;
+        return tenants.Count == 1 ? await ReadCompanyAsync(tenants[0], cancellationToken) : null;
     }
 
-    private async Task<LoginBranding> ReadAsync(Tenant tenant, CancellationToken cancellationToken)
+    /// <summary>
+    /// A company's own look: its only firm's, where it has one firm. A company of several
+    /// firms - often several businesses - has no one logo to show: its name, and the
+    /// application's colours, with each firm's own look a firm code away.
+    /// </summary>
+    private async Task<LoginBranding> ReadCompanyAsync(Tenant tenant, CancellationToken cancellationToken)
     {
-        Firm? firm;
+        List<Firm> firms;
 
         using (_tenantContext.BeginScope(tenant.Id))
         {
             using IServiceScope scope = _scopes.CreateScope();
 
-            firm = await scope.ServiceProvider.GetRequiredService<ErpDbContext>().Firms
+            firms = await scope.ServiceProvider.GetRequiredService<ErpDbContext>().Firms
                 .AsNoTracking()
                 .Where(row => row.TenantId == tenant.Id && row.IsActive)
-                .OrderBy(row => row.Code)
-                .ThenBy(row => row.CreatedAtUtc)
-                .FirstOrDefaultAsync(cancellationToken);
+                .Take(2)
+                .ToListAsync(cancellationToken);
         }
 
-        if (firm is null)
-        {
-            return new LoginBranding(tenant.Code, tenant.Name, null, null, null, null);
-        }
+        return firms.Count == 1
+            ? await ReadFirmAsync(tenant, firms[0], null, cancellationToken)
+            : new LoginBranding(tenant.Code, tenant.Name, null, null, null, null);
+    }
 
+    private async Task<LoginBranding> ReadFirmAsync(
+        Tenant tenant,
+        Firm firm,
+        string? firmCode,
+        CancellationToken cancellationToken)
+    {
         FirmThemes themes;
 
         using (_tenantContext.BeginScope(tenant.Id, firm.Id))
@@ -106,6 +127,7 @@ public sealed class LoginBrandingReader : ILoginBrandingReader
             firm.Name,
             themes.Logo,
             themes.Firm?.Accent,
-            themes.Firm?.Mode);
+            themes.Firm?.Mode,
+            firmCode);
     }
 }

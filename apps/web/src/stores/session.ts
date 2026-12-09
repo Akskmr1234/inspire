@@ -12,6 +12,7 @@ import {
   type SidebarStyle,
   type ThemeMode,
 } from '@/lib/themes';
+import { listMyFirms } from '@/lib/firms';
 import { useSettings } from '@/stores/settings';
 
 export type Theme = 'light' | 'dark';
@@ -51,6 +52,8 @@ interface SessionState {
     userName: string,
     password: string,
     tenantCode: string,
+    /** A firm's code, where the code typed was a firm's: that firm opens once signed in. */
+    firmCode?: string | null,
   ) => Promise<api.MfaChallenge | null>;
   /** Finishes a sign-in whose second factor has passed. */
   completeSignIn: (auth: api.AuthenticationResponse, tenantCode: string) => Promise<void>;
@@ -292,6 +295,40 @@ function withThemeTransition(apply: () => void): void {
   );
 }
 
+/**
+ * The firm whose code the person signed in with, until the sign-in finishes - after a
+ * second factor, where there is one.
+ */
+let firmAskedFor: string | null = null;
+
+/**
+ * Opens the firm whose code the person signed in with, and one of its branches they may
+ * work in, over the default the device or their settings would choose. Where they may
+ * not work in it, the default stands: the code chose the company, and they work in it.
+ */
+async function openFirmAskedFor(): Promise<void> {
+  const code = firmAskedFor?.trim().toUpperCase();
+  firmAskedFor = null;
+  if (!code) return;
+
+  try {
+    const granted = api.sessionFirmIds();
+    const firm = (await listMyFirms()).find(
+      (candidate) =>
+        candidate.code.toUpperCase() === code && granted.includes(candidate.firmId),
+    );
+    if (!firm) return;
+
+    const branches = api.sessionBranchIds();
+    const branch =
+      firm.branches.find((candidate) => branches.includes(candidate.branchId))
+        ?.branchId ?? null;
+    api.chooseFirm(firm.firmId, branch);
+  } catch {
+    // The firms could not be read: the session opens where it would have.
+  }
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   status: 'unknown',
   endedByUser: false,
@@ -342,7 +379,8 @@ export const useSession = create<SessionState>((set, get) => ({
       .catch(() => undefined);
   },
 
-  signIn: async (userName, password, tenantCode) => {
+  signIn: async (userName, password, tenantCode, firmCode = null) => {
+    firmAskedFor = firmCode;
     const auth = await api.login(userName, password, tenantCode);
     if (auth.mfa) return auth.mfa;
 
@@ -352,6 +390,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
   completeSignIn: async (auth, tenantCode) => {
     api.applyDefaultSelection();
+    await openFirmAskedFor();
     const permissions = await api.fetchPermissions().catch(() => []);
     const displayName = auth.displayName || api.currentDisplayName() || '';
 

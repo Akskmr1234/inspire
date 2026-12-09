@@ -13,7 +13,7 @@ import {
   IconUpload,
 } from '@/components/icons';
 import { SettingsCard } from '@/components/settings/SettingsSections';
-import type { ApiError } from '@/lib/api';
+import { currentFirmId, type ApiError } from '@/lib/api';
 import {
   LogoError,
   fetchLoginBranding,
@@ -23,6 +23,7 @@ import {
   type LoginBranding,
 } from '@/lib/branding';
 import { listBranches, type BranchSummary } from '@/lib/branches';
+import { listMyFirms, type FirmSummary } from '@/lib/firms';
 import {
   ACCENTS,
   DEFAULT_SIDEBAR,
@@ -302,14 +303,23 @@ function LogoAndSignIn({
   const [copied, setCopied] = useState(false);
   const linkBox = useRef<HTMLInputElement>(null);
 
-  // Which firm's look the sign-in page shows: the company's first, which may not be the
-  // one being edited.
+  // The firm being themed: the one the session works in. Its own code opens the sign-in
+  // page in its look, where no other company has a firm with that code.
+  const firms = useQuery<readonly FirmSummary[], ApiError>({
+    queryKey: ['my-firms'],
+    queryFn: listMyFirms,
+    staleTime: 5 * 60_000,
+  });
+  const firm = firms.data?.find((candidate) => candidate.firmId === currentFirmId());
+  const firmCode = firm?.code.trim().toLowerCase() ?? '';
   const signInLook = useQuery<LoginBranding, unknown>({
-    queryKey: ['login-branding', (tenantCode ?? '').trim().toLowerCase()],
-    queryFn: ({ signal }) => fetchLoginBranding((tenantCode ?? '').trim(), signal),
-    enabled: Boolean(tenantCode?.trim()),
+    queryKey: ['login-branding', firmCode],
+    queryFn: ({ signal }) => fetchLoginBranding(firmCode, signal),
+    enabled: firmCode !== '',
     retry: false,
   });
+  const firmLink =
+    signInLook.data?.firmCode?.toLowerCase() === firmCode && firmCode !== '';
 
   useEffect(() => {
     if (!copied) return;
@@ -338,7 +348,11 @@ function LogoAndSignIn({
     }
   };
 
-  const link = tenantCode?.trim() ? signInLink(tenantCode) : null;
+  const link = firmLink
+    ? signInLink(firmCode)
+    : tenantCode?.trim()
+      ? signInLink(tenantCode)
+      : null;
 
   const copy = async (): Promise<void> => {
     if (!link) return;
@@ -414,7 +428,9 @@ function LogoAndSignIn({
 
       {link && (
         <SettingsCard title={t('themes.signInPage')}>
-          <p className="text-xs text-ink-muted">{t('themes.signInLinkHint')}</p>
+          <p className="text-xs text-ink-muted">
+            {firmLink ? t('themes.signInFirm') : t('themes.signInCompany')}
+          </p>
           <div className="flex min-w-0 items-stretch">
             <div className="relative min-w-0 flex-1">
               <IconLink className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
@@ -442,16 +458,7 @@ function LogoAndSignIn({
               </span>
             </button>
           </div>
-          <SignInPreview
-            logo={logo}
-            accent={accent}
-            name={signInLook.data?.firm ?? signInLook.data?.name ?? ''}
-          />
-          {signInLook.data?.firm && (
-            <p className="text-xs text-ink-muted">
-              {t('themes.signInShows', { firm: `\u2068${signInLook.data.firm}\u2069` })}
-            </p>
-          )}
+          <SignInPreview logo={logo} accent={accent} name={firm?.name ?? ''} />
         </SettingsCard>
       )}
     </div>

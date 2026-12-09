@@ -18,7 +18,8 @@ const en = {
     title: 'Sign in',
     subtitle: 'Sign in to continue',
     company: 'Company code',
-    companyHint: 'Leave blank if this installation has a single company',
+    companyHint:
+      'Your company’s or your firm’s code. Leave blank if there is a single company.',
     userName: 'User name or email',
     password: 'Password',
     submit: 'Sign in',
@@ -40,7 +41,7 @@ const en = {
     companyLabel: 'Company',
     checking: 'Looking up the company…',
     found: 'Found: {{name}}',
-    notFound: 'No company has this code. Check it, or ask your administrator.',
+    notFound: 'No company or firm has this code. Check it, or ask your administrator.',
     brandNote:
       'Sign in to pick up where you left off: sales, stock and accounts in one place.',
     poweredBy: 'Powered by {{name}}',
@@ -2696,10 +2697,10 @@ const en = {
     logoNotPicture: 'That file is not a picture. Choose a PNG, JPEG, WebP or SVG.',
     logoUnreadable: 'That picture could not be read. Try another file.',
     signInPage: 'Sign-in page',
-    signInLinkHint:
-      'Share this link: it opens the sign-in page with the company already filled in, in its logo and colours.',
-    signInShows:
-      'The sign-in page shows the logo and colours of {{firm}}, the company’s first firm.',
+    signInFirm:
+      'Share this link with the people of this firm: it opens the sign-in page in the firm’s logo and colours, and opens the firm once they sign in. Typing the firm’s code in the company box does the same.',
+    signInCompany:
+      'Another company has a firm with this code, so this link opens the company’s sign-in page; people choose the firm once signed in.',
     copyLink: 'Copy link',
     copied: 'Copied',
     clear: 'Clear this level',
@@ -3462,7 +3463,7 @@ const ar = {
     title: 'تسجيل الدخول',
     subtitle: 'سجّل الدخول للمتابعة',
     company: 'رمز الشركة',
-    companyHint: 'اتركه فارغاً إذا كان النظام يحتوي على شركة واحدة',
+    companyHint: 'رمز شركتك أو منشأتك. اتركه فارغاً إذا كانت هناك شركة واحدة.',
     userName: 'اسم المستخدم أو البريد الإلكتروني',
     password: 'كلمة المرور',
     submit: 'تسجيل الدخول',
@@ -3484,7 +3485,7 @@ const ar = {
     companyLabel: 'الشركة',
     checking: 'جارٍ البحث عن الشركة…',
     found: 'تم العثور على: {{name}}',
-    notFound: 'لا توجد شركة بهذا الرمز. تحقّق منه أو اسأل المسؤول.',
+    notFound: 'لا توجد شركة أو منشأة بهذا الرمز. تحقّق منه أو اسأل المسؤول.',
     brandNote:
       'سجّل الدخول لتتابع من حيث توقفت: المبيعات والمخزون والحسابات في مكان واحد.',
     poweredBy: 'يعمل بنظام {{name}}',
@@ -6162,10 +6163,10 @@ const ar = {
     logoNotPicture: 'هذا الملف ليس صورة. اختر صورة PNG أو JPEG أو WebP أو SVG.',
     logoUnreadable: 'تعذّرت قراءة هذه الصورة. جرّب ملفاً آخر.',
     signInPage: 'صفحة تسجيل الدخول',
-    signInLinkHint:
-      'شارك هذا الرابط: يفتح صفحة تسجيل الدخول برمز الشركة جاهزاً، بشعارها وألوانها.',
-    signInShows:
-      'تعرض صفحة تسجيل الدخول شعار {{firm}} وألوانها، وهي أول منشأة في الشركة.',
+    signInFirm:
+      'شارك هذا الرابط مع موظفي هذه المنشأة: يفتح صفحة تسجيل الدخول بشعار المنشأة وألوانها، ويفتح المنشأة بعد تسجيل الدخول. كتابة رمز المنشأة في خانة الشركة تفعل الشيء نفسه.',
+    signInCompany:
+      'لدى شركة أخرى منشأة بهذا الرمز، لذا يفتح هذا الرابط صفحة تسجيل الدخول للشركة؛ ويختار الموظفون المنشأة بعد تسجيل الدخول.',
     copyLink: 'نسخ الرابط',
     copied: 'تم النسخ',
     clear: 'مسح هذا المستوى',
