@@ -598,7 +598,7 @@ export function DataGrid<TRow>({
         )}
 
         {(filters || (narrow && !paging)) && (
-          <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
+          <div className="grid-filters order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
             {filters}
 
             {/*
@@ -609,7 +609,7 @@ export function DataGrid<TRow>({
               reason it hides the search box.
             */}
             {narrow && !paging && (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="grid-sort flex shrink-0 items-center gap-1.5">
                 <SearchSelect
                   size="sm"
                   className="w-40"
