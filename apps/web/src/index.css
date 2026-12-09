@@ -959,6 +959,77 @@
     background-position: left 0.75rem center;
   }
 
+  /*
+    The list a dropdown opens, drawn by the app rather than the system, where the
+    browser allows it (Chrome and Edge 135 and later): a rounded panel on the card's
+    surface with a soft shadow, roomy rows that tint under the pointer, and the chosen
+    one in the theme's colour with a tick at its end - the same as the searchable
+    pickers' lists, so the two kinds of dropdown look like one. Elsewhere the system's
+    list is left as it is; nothing here depends on it.
+
+    Single-choice dropdowns only: a list box that shows several rows, or takes several
+    choices, is not a dropdown.
+  */
+  @supports (appearance: base-select) {
+    select:is(.field-input, .field-input-sm):not([multiple], [size]),
+    select:is(.field-input, .field-input-sm):not([multiple], [size])::picker(select) {
+      appearance: base-select;
+    }
+
+    /* The box keeps its own chevron, drawn as before. */
+    select:is(.field-input, .field-input-sm)::picker-icon {
+      display: none;
+    }
+
+    select:is(.field-input, .field-input-sm)::picker(select) {
+      @apply rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-float;
+      margin-block: 0.375rem;
+      max-block-size: min(20rem, 60dvh);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      transition:
+        opacity 120ms ease-out,
+        translate 120ms ease-out,
+        display 120ms allow-discrete,
+        overlay 120ms allow-discrete;
+    }
+
+    select:is(.field-input, .field-input-sm):not(:open)::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+
+    select:is(.field-input, .field-input-sm) option {
+      @apply flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-ink
+             transition-colors duration-100;
+      min-block-size: 2.25rem;
+    }
+
+    select:is(.field-input, .field-input-sm) option:is(:hover, :focus-visible) {
+      @apply bg-surface-3 outline-none;
+    }
+
+    select:is(.field-input, .field-input-sm) option:checked {
+      @apply bg-brand-500/10 font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200;
+    }
+
+    select:is(.field-input, .field-input-sm) option:disabled {
+      @apply cursor-not-allowed opacity-50;
+    }
+
+    /* The tick at the end of the chosen row, where the searchable lists put theirs. */
+    select:is(.field-input, .field-input-sm) option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      content: '✓';
+      @apply text-brand-600 dark:text-brand-300;
+    }
+
+    select:is(.field-input, .field-input-sm) optgroup {
+      @apply px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase;
+    }
+  }
+
   .field-hint {
     @apply mt-1 text-xs text-ink-subtle;
   }
@@ -1300,8 +1371,14 @@
   }
 
   /* Captions in sentence case, as an invoice's line table has them. */
+  /*
+    Column headings as captions over the figures, not text competing with them:
+    small capitals, spaced, in the muted ink. At 13px they were set in capitals and
+    bold, which stood taller and darker than the 14px rows under them.
+  */
   .table thead th {
-    @apply bg-surface-2 px-3 py-2.5 text-[13px] font-medium text-ink-muted whitespace-nowrap;
+    @apply bg-surface-2 px-3 py-2.5 text-[11px] font-semibold tracking-wider text-ink-muted
+           uppercase whitespace-nowrap;
   }
 
   .table tbody td {
