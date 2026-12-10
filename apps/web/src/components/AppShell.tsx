@@ -17,7 +17,7 @@ import { CommandPalette, opensPalette } from '@/components/CommandPalette';
 import { NavFlyout, useNavFlyout } from '@/components/NavFlyout';
 import { KeyboardShortcuts } from '@/components/KeyboardShortcuts';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
-import { FirmSwitcher } from '@/components/FirmSwitcher';
+import { FirmSwitcher, useCurrentWorkplace } from '@/components/FirmSwitcher';
 import { WorkplaceSwitcher } from '@/components/WorkplaceSwitcher';
 import { SHOW_SHORTCUTS_EVENT } from '@/lib/shortcuts';
 import { menuChosen, OPEN_MENU_EVENT } from '@/lib/shell';
@@ -921,42 +921,68 @@ function NavDrawer({
 
 function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
   const { t } = useTranslation();
-  // The firm's own logo, where it has one, in place of the product's initials. A logo
-  // with the name written out beside the mark is shown long, in place of the product's
-  // name; a square one sits where the initials were, the name beside it.
+  // Whose books are open, at the top of the menu: the firm's logo, large enough to
+  // read, its name beside it and the branch underneath. A wide logo - a name written
+  // out beside a mark - keeps its shape; a square one fills a square. With no logo, the
+  // firm's initials stand in; before the firm is known, the product's own.
   const logo = useSession((state) => state.logo);
+  const language = useSession((state) => state.language);
+  const { firm, branch } = useCurrentWorkplace();
   const [wide, setWide] = useState(false);
-  const longLogo = isLogo(logo) && wide && !collapsed;
+  const arabic = language === 'ar';
+  const firmName = firm ? (arabic && firm.nameArabic) || firm.name : null;
+  const branchName = branch ? (arabic && branch.nameArabic) || branch.name : null;
+  const title = firmName ?? t('app.name');
 
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+    <div
+      className={clsx(
+        'app-brand flex shrink-0 items-center gap-3',
+        collapsed ? 'h-16 justify-center px-2' : 'min-h-[4.5rem] px-4 py-3',
+      )}
+      title={collapsed ? title : undefined}
+    >
       {isLogo(logo) ? (
         <img
           src={logo}
-          alt={longLogo ? t('app.name') : ''}
+          // The name is written out beside it, so it is read once: the picture speaks
+          // only where it stands alone.
+          alt={collapsed ? title : ''}
           onLoad={(event) =>
             setWide(
-              event.currentTarget.naturalWidth > event.currentTarget.naturalHeight * 1.4,
+              event.currentTarget.naturalWidth > event.currentTarget.naturalHeight * 1.25,
             )
           }
           className={clsx(
-            'shrink-0 rounded-lg bg-white object-contain shadow-xs ring-1 ring-black/5',
-            longLogo ? 'h-10 w-auto max-w-[10.5rem] px-1.5 py-1' : 'size-8 p-0.5',
+            'shrink-0 rounded-xl bg-white object-contain p-1 shadow-xs ring-1 ring-black/5',
+            collapsed ? 'size-11' : wide ? 'h-14 w-auto max-w-[7rem]' : 'size-14',
           )}
         />
       ) : (
-        <div className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 text-xs font-bold text-white shadow-xs ring-1 ring-white/20">
-          {brand.initials}
+        <div
+          aria-hidden={collapsed ? undefined : true}
+          className={clsx(
+            'relative grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 font-bold text-white shadow-xs ring-1 ring-white/20',
+            collapsed ? 'size-11 text-sm' : 'size-12 text-base',
+          )}
+        >
+          {firmName ? initialsOf(firmName) : brand.initials}
         </div>
       )}
-      {!collapsed && !longLogo && (
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm font-bold tracking-tight text-ink">
-            {t('app.name')}
-          </span>
-          <span className="app-brand-badge rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
-            PRO
-          </span>
+      {!collapsed && (
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight break-words text-ink">
+            {title}
+          </p>
+          {firmName ? (
+            <p className="mt-0.5 truncate text-xs text-ink-muted">
+              {branchName ?? t('app.name')}
+            </p>
+          ) : (
+            <span className="app-brand-badge mt-1 inline-block rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
+              PRO
+            </span>
+          )}
         </div>
       )}
     </div>

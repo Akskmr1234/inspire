@@ -1,6 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { chooseFirm, currentFirmId, sessionFirmIds, type ApiError } from '@/lib/api';
+import {
+  chooseFirm,
+  currentBranchId,
+  currentFirmId,
+  sessionFirmIds,
+  type ApiError,
+} from '@/lib/api';
+import type { BranchSummary } from '@/lib/branches';
 import { listMyFirms, type FirmSummary } from '@/lib/firms';
 import { useSessionGrants } from '@/lib/useSessionGrants';
 
@@ -70,4 +77,26 @@ export function useSwitchableFirms(): readonly FirmSummary[] {
   );
 
   return (firms.data ?? []).filter((firm) => granted.includes(firm.firmId));
+}
+
+/**
+ * The firm and branch the session works in, by name, from the same list the firm picker
+ * reads - for the top of the menu. Nothing until that list has come back.
+ */
+export function useCurrentWorkplace(): {
+  readonly firm: FirmSummary | null;
+  readonly branch: BranchSummary | null;
+} {
+  const firms = useQuery<readonly FirmSummary[], ApiError>({
+    queryKey: ['my-firms'],
+    queryFn: listMyFirms,
+    staleTime: 5 * 60_000,
+  });
+  const firmId = currentFirmId();
+  const branchId = currentBranchId();
+  const firm = firms.data?.find((candidate) => candidate.firmId === firmId) ?? null;
+  const branch =
+    firm?.branches.find((candidate) => candidate.branchId === branchId) ?? null;
+
+  return { firm, branch };
 }
