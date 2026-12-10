@@ -49,6 +49,7 @@ vi.mock('@/lib/branding', async () => {
 const { ThemeSettings } = await import('./ThemeSettings');
 const { request } = await import('@/lib/api');
 const { useSession } = await import('@/stores/session');
+const { useSettings } = await import('@/stores/settings');
 
 /** The themes each save sent, in order. */
 const saves = (): FirmThemes[] =>
@@ -101,6 +102,24 @@ describe('the firm’s logo', () => {
 
     await waitFor(() => expect(saves().at(-1)?.firm?.textSize).toBe('large'));
     expect(saves().at(-1)?.logo).toBe(LOGO);
+  });
+
+  it('leaves the firm’s name out of the menu until the firm asks for it', async () => {
+    stored = { firm: {}, branches: [], roles: [], logo: LOGO };
+    renderPage(<ThemeSettings />);
+    const user = userEvent.setup();
+
+    const named = (await screen.findByLabelText(
+      'Show the firm’s name beside the logo in the menu',
+    )) as HTMLInputElement;
+    expect(named.checked).toBe(false);
+    await waitFor(() => expect(named.disabled).toBe(false));
+
+    await user.click(named);
+
+    expect(named.checked).toBe(true);
+    expect(useSettings.getState().showFirmNameInMenu).toBe(true);
+    useSettings.getState().update({ showFirmNameInMenu: false });
   });
 });
 

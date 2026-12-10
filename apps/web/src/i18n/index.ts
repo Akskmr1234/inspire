@@ -2696,6 +2696,9 @@ const en = {
     noLogo: 'No logo yet',
     logoNotPicture: 'That file is not a picture. Choose a PNG, JPEG, WebP or SVG.',
     logoUnreadable: 'That picture could not be read. Try another file.',
+    showFirmName: 'Show the firm’s name beside the logo in the menu',
+    showFirmNameHint:
+      'Off, the logo alone fills the top of the menu. On, the firm’s name and the branch sit beside it.',
     signInPage: 'Sign-in page',
     signInFirm:
       'Share this link with the people of this firm: it opens the sign-in page in the firm’s logo and colours, and opens the firm once they sign in. Typing the firm’s code in the company box does the same.',
@@ -6162,6 +6165,9 @@ const ar = {
     noLogo: 'لا يوجد شعار بعد',
     logoNotPicture: 'هذا الملف ليس صورة. اختر صورة PNG أو JPEG أو WebP أو SVG.',
     logoUnreadable: 'تعذّرت قراءة هذه الصورة. جرّب ملفاً آخر.',
+    showFirmName: 'إظهار اسم المؤسسة بجانب الشعار في القائمة',
+    showFirmNameHint:
+      'عند الإيقاف يملأ الشعار وحده أعلى القائمة، وعند التشغيل يظهر اسم المؤسسة والفرع بجانبه.',
     signInPage: 'صفحة تسجيل الدخول',
     signInFirm:
       'شارك هذا الرابط مع موظفي هذه المنشأة: يفتح صفحة تسجيل الدخول بشعار المنشأة وألوانها، ويفتح المنشأة بعد تسجيل الدخول. كتابة رمز المنشأة في خانة الشركة تفعل الشيء نفسه.',

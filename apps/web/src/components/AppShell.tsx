@@ -919,72 +919,120 @@ function NavDrawer({
   );
 }
 
+/** The tallest the logo stands at the top of the menu when it has the width to itself. */
+const MENU_LOGO_HEIGHT = 80;
+
 function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
   const { t } = useTranslation();
-  // Whose books are open, at the top of the menu: the firm's logo, large enough to
-  // read, its name beside it and the branch underneath. A wide logo - a name written
-  // out beside a mark - keeps its shape; a square one fills a square. With no logo, the
-  // firm's initials stand in; before the firm is known, the product's own.
+  // Whose books are open, at the top of the menu. The firm's logo alone, by default,
+  // as large as the menu's width allows: a logo is the firm's name already. Where the
+  // firm asks for it in its preferences, its name sits beside a smaller logo with the
+  // branch underneath. With no logo, the product's own mark - or, named, the firm's
+  // initials.
   const logo = useSession((state) => state.logo);
   const language = useSession((state) => state.language);
+  const showName = useSettings((state) => state.showFirmNameInMenu);
   const { firm, branch } = useCurrentWorkplace();
-  const [wide, setWide] = useState(false);
+  // The logo's width over its height, once it has loaded: what decides how it is laid out.
+  const [ratio, setRatio] = useState<number | null>(null);
   const arabic = language === 'ar';
   const firmName = firm ? (arabic && firm.nameArabic) || firm.name : null;
   const branchName = branch ? (arabic && branch.nameArabic) || branch.name : null;
+  // Laid out by the preference alone, so the name arriving moves nothing.
+  const named = showName;
   const title = firmName ?? t('app.name');
-
-  return (
+  const hasLogo = isLogo(logo);
+  // A branch named like its firm says nothing the line above has not.
+  const branchLine =
+    branchName && branchName.trim().toLowerCase() !== firmName?.trim().toLowerCase()
+      ? branchName
+      : null;
+  const measure = (event: React.SyntheticEvent<HTMLImageElement>): void => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    setRatio(naturalWidth && naturalHeight ? naturalWidth / naturalHeight : null);
+  };
+  const tile =
+    'shrink-0 rounded-xl bg-white object-contain shadow-xs ring-1 ring-black/5';
+  const monogram = (size: string): React.JSX.Element => (
     <div
+      aria-hidden
       className={clsx(
-        'app-brand flex shrink-0 items-center gap-3',
-        collapsed ? 'h-16 justify-center px-2' : 'min-h-[4.5rem] px-4 py-3',
+        'relative grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 font-bold text-white shadow-xs ring-1 ring-white/20',
+        size,
       )}
-      title={collapsed ? title : undefined}
     >
-      {isLogo(logo) ? (
+      {named && firmName ? initialsOf(firmName) : brand.initials}
+    </div>
+  );
+
+  if (collapsed) {
+    return (
+      <div
+        className="app-brand flex h-16 shrink-0 items-center justify-center px-2"
+        title={title}
+      >
+        {hasLogo ? (
+          <img src={logo} alt={title} className={clsx(tile, 'size-11 p-1')} />
+        ) : (
+          monogram('size-11 text-sm')
+        )}
+      </div>
+    );
+  }
+
+  if (hasLogo && !named) {
+    // The whole width of the menu, and no taller than reads comfortably: a wide logo
+    // spans the menu, a square one stands at full height, a small one is drawn up to
+    // the same size rather than left at its own.
+    return (
+      <div className="app-brand flex shrink-0 items-center px-4 py-3">
         <img
           src={logo}
-          // The name is written out beside it, so it is read once: the picture speaks
-          // only where it stands alone.
-          alt={collapsed ? title : ''}
-          onLoad={(event) =>
-            setWide(
-              event.currentTarget.naturalWidth > event.currentTarget.naturalHeight * 1.25,
-            )
+          alt={title}
+          onLoad={measure}
+          style={
+            ratio
+              ? {
+                  aspectRatio: String(ratio),
+                  width: `min(100%, ${Math.round(MENU_LOGO_HEIGHT * ratio)}px)`,
+                }
+              : undefined
           }
-          className={clsx(
-            'shrink-0 rounded-xl bg-white object-contain p-1 shadow-xs ring-1 ring-black/5',
-            collapsed ? 'size-11' : wide ? 'h-14 w-auto max-w-[7rem]' : 'size-14',
-          )}
+          className={clsx(tile, 'h-auto max-h-20 max-w-full p-1.5')}
+        />
+      </div>
+    );
+  }
+
+  const wide = ratio !== null && ratio > 1.25;
+
+  return (
+    <div className="app-brand flex min-h-[4.5rem] shrink-0 items-center gap-3 px-4 py-3">
+      {hasLogo ? (
+        <img
+          src={logo}
+          // The name is written out beside it, so it is read once.
+          alt=""
+          onLoad={measure}
+          className={clsx(tile, 'p-1', wide ? 'h-14 w-auto max-w-[7rem]' : 'size-14')}
         />
       ) : (
-        <div
-          aria-hidden={collapsed ? undefined : true}
-          className={clsx(
-            'relative grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 via-brand-600 to-brand-700 font-bold text-white shadow-xs ring-1 ring-white/20',
-            collapsed ? 'size-11 text-sm' : 'size-12 text-base',
-          )}
-        >
-          {firmName ? initialsOf(firmName) : brand.initials}
-        </div>
+        monogram('size-12 text-base')
       )}
-      {!collapsed && (
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight break-words text-ink">
-            {title}
-          </p>
-          {firmName ? (
-            <p className="mt-0.5 truncate text-xs text-ink-muted">
-              {branchName ?? t('app.name')}
-            </p>
-          ) : (
-            <span className="app-brand-badge mt-1 inline-block rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
-              PRO
-            </span>
-          )}
-        </div>
-      )}
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight break-words text-ink">
+          {named ? (firmName ?? '') : t('app.name')}
+        </p>
+        {named ? (
+          branchLine && (
+            <p className="mt-0.5 truncate text-xs text-ink-muted">{branchLine}</p>
+          )
+        ) : (
+          <span className="app-brand-badge mt-1 inline-block rounded bg-brand-500/10 px-1 py-0.5 text-[9px] font-bold text-brand-600 uppercase tracking-wider dark:bg-brand-500/20 dark:text-brand-300">
+            PRO
+          </span>
+        )}
+      </div>
     </div>
   );
 }
