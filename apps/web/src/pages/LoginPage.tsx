@@ -125,6 +125,9 @@ export function LoginPage(): React.JSX.Element {
     queryFn: ({ signal }) => fetchLoginBranding(lookup, signal),
     enabled: askable,
     retry: false,
+    // The last company's look stays up while the next is asked for, so the page goes
+    // from one firm's colours to the next rather than through the plain look between.
+    placeholderData: (previous) => previous,
   });
 
   // Only the server's own answer that no company has the code: a 404 from anything in
@@ -134,10 +137,15 @@ export function LoginPage(): React.JSX.Element {
     branding.error instanceof ApiError &&
     branding.error.status === 404 &&
     branding.error.code === 'Branding.NotFound';
-  const found = askable ? branding.data : undefined;
+  const found = askable && !branding.isPlaceholderData ? branding.data : undefined;
+  const previous = branding.isPlaceholderData ? branding.data : undefined;
   // What the server said, or - while it is asked, or when it cannot be reached - what
-  // this device kept from the last time. A code no company has shows the plain look.
-  const look: LoginBranding | null = !askable || notFound ? null : (found ?? kept);
+  // this device kept from the last time, else the look already on show. A code no
+  // company has shows the plain look.
+  const look: LoginBranding | null =
+    !askable || notFound ? null : (found ?? kept ?? previous ?? null);
+  // Which look is on show: when it changes, the logo and name come in again.
+  const lookKey = look ? `${brandingCode(look)}:${look.firm ?? look.name}` : 'product';
   const accent = brandingAccent(look);
   const mode = brandingMode(look);
 
@@ -228,7 +236,7 @@ export function LoginPage(): React.JSX.Element {
 
   return (
     <div className="login-shell">
-      <BrandPane look={look} />
+      <BrandPane look={look} lookKey={lookKey} />
 
       <main className="login-main">
         <div className="login-head">
@@ -239,7 +247,7 @@ export function LoginPage(): React.JSX.Element {
           </div>
 
           {/* On a phone or a tablet, the company's side of the screen is this band. */}
-          <div className="login-hero" key={look?.company ?? ''}>
+          <div className="login-hero" key={lookKey}>
             <LogoTile look={look} size="md" />
             <div className="min-w-0">
               <p className="truncate text-xl leading-tight font-semibold tracking-tight text-white sm:text-2xl">
@@ -272,7 +280,7 @@ export function LoginPage(): React.JSX.Element {
                 <h1 className="text-2xl leading-tight font-bold tracking-tight text-ink sm:text-[1.75rem]">
                   {t('signIn.title')}
                 </h1>
-                <p className="mt-1 text-sm text-ink-muted">
+                <p className="login-swap mt-1 text-sm text-ink-muted" key={lookKey}>
                   {title
                     ? t('signIn.to', { name: isolate(title) })
                     : t('signIn.welcome', { name: t('app.name') })}
@@ -351,8 +359,13 @@ export function LoginPage(): React.JSX.Element {
                     </div>
                   ) : (
                     <div className="login-company">
-                      <LogoTile look={look} size="sm" />
-                      <div className="min-w-0 flex-1">
+                      <LogoTile
+                        look={look}
+                        size="sm"
+                        className="login-swap"
+                        key={lookKey}
+                      />
+                      <div className="login-swap min-w-0 flex-1" key={`${lookKey}-name`}>
                         <p className="text-[11px] leading-4 text-ink-muted">
                           {t('signIn.companyLabel')}
                         </p>
@@ -503,9 +516,11 @@ export function LoginPage(): React.JSX.Element {
 function LogoTile({
   look,
   size,
+  className,
 }: {
   readonly look: LoginBranding | null;
   readonly size: 'sm' | 'md' | 'lg';
+  readonly className?: string;
 }): React.JSX.Element {
   const logo = look && isLogo(look.logo) ? look.logo : null;
   const initials = look
@@ -513,7 +528,10 @@ function LogoTile({
     : brand.initials;
 
   return (
-    <span className={clsx('login-logo', `login-logo-${size}`)} aria-hidden="true">
+    <span
+      className={clsx('login-logo', `login-logo-${size}`, className)}
+      aria-hidden="true"
+    >
       {logo ? (
         <img src={logo} alt="" />
       ) : (
@@ -541,7 +559,13 @@ function ProductMark(): React.JSX.Element {
  * The company's side of the screen, on wide screens: its logo, its name and a word of
  * welcome, on its own colour. Before any company is known, the product's.
  */
-function BrandPane({ look }: { readonly look: LoginBranding | null }): React.JSX.Element {
+function BrandPane({
+  look,
+  lookKey,
+}: {
+  readonly look: LoginBranding | null;
+  readonly lookKey: string;
+}): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const arabic = i18n.language === 'ar';
   const year = new Date().getFullYear();
@@ -573,7 +597,7 @@ function BrandPane({ look }: { readonly look: LoginBranding | null }): React.JSX
         </div>
       </div>
 
-      <div className="login-identity relative" key={look?.company ?? ''}>
+      <div className="login-identity relative" key={lookKey}>
         <LogoTile look={look} size="lg" />
         <p className="mt-8 text-4xl leading-[1.1] font-semibold tracking-tight text-balance xl:text-5xl">
           {title ? <bdi>{title}</bdi> : t('signIn.tagline')}

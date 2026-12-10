@@ -471,7 +471,11 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   showBranding: (branding) => {
-    applyThemeCss(themeCss(branding?.accent ?? null, null));
+    // Faded across, as a change of theme is: the form's colours go with the band's.
+    const css = themeCss(branding?.accent ?? null, null);
+    if ((document.getElementById('erp-theme')?.textContent ?? '') !== css) {
+      withThemeTransition(() => applyThemeCss(css));
+    }
 
     const mode = branding?.mode ?? null;
     const theme: Theme =

@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { NavLink } from 'react-router-dom';
 import { iconFor } from '@/components/icons';
 import { labelFor, type MenuEntry } from '@/lib/menu';
+import { DEFAULT_SIDEBAR } from '@/lib/themes';
+import { useSession } from '@/stores/session';
 
 /*
   The panel a main menu entry opens beside the sidebar when pointed at.
@@ -179,6 +181,8 @@ export function NavFlyout({
   const [top, setTop] = useState(anchor.top);
   const columns = columnsOf(entry, language);
   const label = labelFor(entry, language);
+  // Coloured as the side menu is: it is the same menu, opened out beside it.
+  const sidebar = useSession((state) => state.sidebar);
 
   // Level with the entry where it fits; nudged up where it would run off the bottom.
   useLayoutEffect(() => {
@@ -191,6 +195,7 @@ export function NavFlyout({
       ref={panel}
       aria-label={label}
       className="nav-flyout"
+      data-sidebar={sidebar ?? DEFAULT_SIDEBAR}
       style={{
         top,
         insetInlineStart: anchor.edge + 8,

@@ -399,6 +399,18 @@
       fill 0.25s var(--ease-out-quart) !important;
   }
 
+  /* The sign-in page's band glides on through a switch, at its own slower pace: the
+     rule above would otherwise take its transitions away and snap it. */
+  .theme-switching .login-shell {
+    transition:
+      background-color 0.25s var(--ease-out-quart),
+      --login-300 0.7s var(--ease-out-quart),
+      --login-400 0.7s var(--ease-out-quart),
+      --login-500 0.7s var(--ease-out-quart),
+      --login-800 0.7s var(--ease-out-quart),
+      --login-950 0.7s var(--ease-out-quart) !important;
+  }
+
   /* A visible ring on keyboard focus and nothing on a mouse click. Removing the
      outline outright is the single most common way an application becomes
      unusable without a mouse. */
@@ -1608,6 +1620,8 @@
    `tinted` washes it in the lightest steps of the accent, `solid` fills it with a
    deep one and turns its text light. Both read the accent's ramp, so they follow
    whatever colour the theme chose, or the application's own where it chose none.
+   The panel a main entry opens beside it (.nav-flyout) is coloured as it is: it is
+   the same menu, carried out beside it.
 
    Outside the layers on purpose: the sidebar's own background is a utility and the
    links' colours are components, and a theme has to win over both. Inside the
@@ -1618,32 +1632,35 @@
    further down would change nothing.
    ======================================================================== */
 
-.app-sidebar[data-sidebar='tinted'] {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='tinted'] {
   background-color: var(--color-brand-50);
   --color-surface-2: var(--color-brand-100);
   --color-surface-3: var(--color-brand-100);
   --color-line: color-mix(in oklab, var(--color-brand-200) 75%, transparent);
 }
 
-.app-sidebar[data-sidebar='tinted'] .nav-link-active {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='tinted']
+  :is(.nav-link-active, .nav-flyout-link-active) {
   background-color: var(--color-brand-100);
 }
 
-.dark .app-sidebar[data-sidebar='tinted'] {
+.dark :is(.app-sidebar, .nav-flyout)[data-sidebar='tinted'] {
   background-color: color-mix(in oklab, var(--color-brand-900) 45%, var(--app-canvas));
   --color-surface-2: color-mix(in oklab, var(--color-brand-800) 45%, var(--app-canvas));
   --color-surface-3: color-mix(in oklab, var(--color-brand-800) 55%, var(--app-canvas));
   --color-line: color-mix(in oklab, var(--color-brand-700) 45%, transparent);
 }
 
-.dark .app-sidebar[data-sidebar='tinted'] .nav-link-active {
+.dark
+  :is(.app-sidebar, .nav-flyout)[data-sidebar='tinted']
+  :is(.nav-link-active, .nav-flyout-link-active) {
   background-color: color-mix(in oklab, var(--color-brand-500) 24%, transparent);
 }
 
 /* The application's own: a dark menu beside a white page, its current entry lit in the
    accent; at night, darker than the page, so the two still read as two. A whisper of the
    accent in the dark keeps it of a piece with whatever colour the theme chose. */
-.app-sidebar[data-sidebar='dark'] {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='dark'] {
   background-color: color-mix(
     in oklab,
     var(--color-brand-950) 22%,
@@ -1652,7 +1669,7 @@
   border-color: oklch(1 0 0 / 0.06);
 }
 
-.dark .app-sidebar[data-sidebar='dark'] {
+.dark :is(.app-sidebar, .nav-flyout)[data-sidebar='dark'] {
   background-color: color-mix(
     in oklab,
     var(--color-brand-950) 25%,
@@ -1661,26 +1678,27 @@
   border-color: oklch(1 0 0 / 0.08);
 }
 
-.app-sidebar[data-sidebar='dark'] .nav-link-active {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='dark']
+  :is(.nav-link-active, .nav-flyout-link-active) {
   background-color: color-mix(in oklab, var(--color-brand-500) 24%, transparent);
   color: oklch(0.98 0.01 262);
 }
 
-.app-sidebar[data-sidebar='dark'] .nav-link-active::before {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='dark'] .nav-link-active::before {
   background-color: var(--color-brand-400);
 }
 
-.app-sidebar[data-sidebar='dark'] .nav-group-active {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='dark'] .nav-group-active {
   color: var(--color-brand-200);
 }
 
-.app-sidebar[data-sidebar='dark'] .app-brand-badge {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='dark'] .app-brand-badge {
   background-color: color-mix(in oklab, var(--color-brand-400) 22%, transparent);
   color: var(--color-brand-200);
 }
 
 /* Light text on either dark menu, from the same redefined tokens. */
-.app-sidebar:is([data-sidebar='dark'], [data-sidebar='solid']) {
+:is(.app-sidebar, .nav-flyout):is([data-sidebar='dark'], [data-sidebar='solid']) {
   color-scheme: dark;
   --color-ink: oklch(0.99 0 0);
   --color-ink-muted: oklch(1 0 0 / 0.72);
@@ -1691,7 +1709,7 @@
   --color-surface-3: oklch(1 0 0 / 0.1);
 }
 
-.app-sidebar[data-sidebar='solid'] {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='solid'] {
   color-scheme: dark;
   background-color: var(--color-brand-800);
   border-color: transparent;
@@ -1704,20 +1722,21 @@
   --color-surface-3: oklch(1 0 0 / 0.13);
 }
 
-.dark .app-sidebar[data-sidebar='solid'] {
+.dark :is(.app-sidebar, .nav-flyout)[data-sidebar='solid'] {
   background-color: var(--color-brand-950);
 }
 
-.app-sidebar[data-sidebar='solid']
-  :is(.nav-link-active, .nav-group-active, .app-brand-badge) {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='solid']
+  :is(.nav-link-active, .nav-flyout-link-active, .nav-group-active, .app-brand-badge) {
   color: oklch(1 0 0);
 }
 
-.app-sidebar[data-sidebar='solid'] :is(.nav-link-active, .app-brand-badge) {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='solid']
+  :is(.nav-link-active, .nav-flyout-link-active, .app-brand-badge) {
   background-color: oklch(1 0 0 / 0.16);
 }
 
-.app-sidebar[data-sidebar='solid'] .nav-link-active::before {
+:is(.app-sidebar, .nav-flyout)[data-sidebar='solid'] .nav-link-active::before {
   background-color: oklch(1 0 0);
 }
 
@@ -2233,6 +2252,33 @@
   }
 }
 
+/* The sign-in page's colours, registered so a change of company can be animated. */
+@property --login-300 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --login-400 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --login-500 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --login-800 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --login-950 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 @layer components {
   /*
     Sign-in, in the colours of the company being signed in to. Its side of the screen -
@@ -2242,18 +2288,32 @@
     reads as well on a yellow firm's page as on a blue one's.
   */
   .login-shell {
+    /* The company's colours, as registered colours (see the @property rules below), so
+       that a code typed for another firm glides the page from one colour to the next
+       rather than snapping - a gradient alone cannot be transitioned. */
+    --login-300: var(--color-brand-300);
+    --login-400: var(--color-brand-400);
+    --login-500: var(--color-brand-500);
+    --login-800: var(--color-brand-800);
+    --login-950: var(--color-brand-950);
+    transition:
+      --login-300 700ms var(--ease-out-quart),
+      --login-400 700ms var(--ease-out-quart),
+      --login-500 700ms var(--ease-out-quart),
+      --login-800 700ms var(--ease-out-quart),
+      --login-950 700ms var(--ease-out-quart);
     --login-band:
       radial-gradient(
         48rem 32rem at 100% 0%,
-        color-mix(in oklab, var(--color-brand-400) 26%, transparent),
+        color-mix(in oklab, var(--login-400) 26%, transparent),
         transparent 70%
       ),
       radial-gradient(
         36rem 28rem at 0% 100%,
-        color-mix(in oklab, var(--color-brand-500) 20%, transparent),
+        color-mix(in oklab, var(--login-500) 20%, transparent),
         transparent 70%
       ),
-      linear-gradient(160deg, var(--color-brand-800), var(--color-brand-950));
+      linear-gradient(160deg, var(--login-800), var(--login-950));
     @apply grid min-h-dvh bg-canvas lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)];
   }
 
@@ -2274,14 +2334,19 @@
     @apply pointer-events-none absolute -end-40 -top-40 size-[36rem] rounded-full;
     background: radial-gradient(
       circle,
-      color-mix(in oklab, var(--color-brand-300) 30%, transparent),
+      color-mix(in oklab, var(--login-300) 30%, transparent),
       transparent 65%
     );
     animation: login-drift 18s ease-in-out infinite alternate;
   }
 
+  /* The company's logo and name: in again whenever they change, as the colours glide. */
   .login-identity {
-    animation: login-enter 700ms 80ms var(--ease-out-quart) both;
+    animation: login-swap 650ms var(--ease-out-quart) both;
+  }
+
+  .login-swap {
+    animation: login-swap 450ms var(--ease-out-quart) both;
   }
 
   .login-main {
@@ -2303,7 +2368,7 @@
   /* Lined up with the form's card below it. */
   .login-hero {
     @apply mx-auto flex w-full max-w-[27rem] min-w-0 items-center gap-4 px-4 pt-7 sm:px-0 lg:hidden;
-    animation: login-enter 600ms var(--ease-out-quart) both;
+    animation: login-swap 600ms var(--ease-out-quart) both;
   }
 
   .login-language {
@@ -2320,7 +2385,7 @@
     .login-main {
       background-image: radial-gradient(
         ellipse at 100% 0%,
-        color-mix(in oklab, var(--color-brand-500) 8%, transparent),
+        color-mix(in oklab, var(--login-500) 8%, transparent),
         transparent 60%
       );
     }
@@ -2449,6 +2514,18 @@
     to {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+  @keyframes login-swap {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.97);
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
     }
   }
   @keyframes login-drift {
