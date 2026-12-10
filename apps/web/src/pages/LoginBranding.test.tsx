@@ -194,6 +194,49 @@ describe('a company’s sign-in page', () => {
     expect(signIn).toHaveBeenCalledWith('clerk', 'secret', 'STRT', 'STRT');
   });
 
+  it('keeps the last look up while the next code is asked about, with no plain look between', async () => {
+    const beta: LoginBranding = {
+      ...acme,
+      company: 'beta',
+      name: 'Beta Group',
+      firm: 'Beta Foods',
+      accent: 'rose',
+    };
+    let answer!: (branding: LoginBranding) => void;
+    vi.mocked(fetchLoginBranding).mockImplementation((code) =>
+      code === 'acme'
+        ? Promise.resolve(acme)
+        : code === 'beta'
+          ? new Promise<LoginBranding>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.reject(missing()),
+    );
+
+    open('/login/acme');
+    expect(await screen.findByText('to \u2068Acme Trading\u2069')).toBeTruthy();
+    const teal = themeCss();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    const box = screen.getByLabelText('Company code');
+    await user.clear(box);
+    await user.type(box, 'beta');
+    await waitFor(() =>
+      expect(fetchLoginBranding).toHaveBeenCalledWith('beta', expect.anything()),
+    );
+
+    // Still Acme's look while Beta's is on its way: no flash of the application's own.
+    expect(screen.getByText('to \u2068Acme Trading\u2069')).toBeTruthy();
+    expect(themeCss()).toBe(teal);
+    expect(screen.getByText('Looking up the company…')).toBeTruthy();
+
+    answer(beta);
+    expect(await screen.findByText('to \u2068Beta Foods\u2069')).toBeTruthy();
+    expect(themeCss()).not.toBe(teal);
+    await waitFor(() => expect(address()).toBe('/login/beta'));
+  });
+
   it('keeps the rest of the address, such as the screen to go to once signed in', async () => {
     localStorage.setItem('erp.tenantCode', 'acme');
     vi.mocked(fetchLoginBranding).mockResolvedValue(acme);

@@ -248,6 +248,26 @@ internal static class PermissionCatalogue
             ]),
 
         new(
+            "POS Cashier",
+            "The point of sale and nothing else: sells at the counter and opens and closes their own shift. Closing the day is a manager's.",
+            GrantsEverything: false,
+            Grants:
+            [
+                // The counter itself, and their own shift; no Approve, which closes the day.
+                new("sales", ["pos"], [PermissionVerb.View, PermissionVerb.Create]),
+
+                // The bill the counter raises, and reprinting it. Only their own bills: no
+                // all-documents, no edit and no delete.
+                new("sales", ["invoice"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Print]),
+                new("sales", ["customer"], [PermissionVerb.View]),
+
+                // What is sold, from where, and the cash and bank accounts it is paid into.
+                new("inventory", ["product", "batch", "serial-number", "warehouse"], [PermissionVerb.View]),
+                new("accounting", ["ledger"], [PermissionVerb.View]),
+            ],
+            Menus: [PosMenuCode]),
+
+        new(
             "Store Keeper",
             "Physical stock movement. No pricing, no customer accounts, no financial postings.",
             GrantsEverything: false,
@@ -281,11 +301,19 @@ internal static class PermissionCatalogue
     /// Whether the role implicitly holds every permission, present and future.
     /// </param>
     /// <param name="Grants">The permission patterns granted.</param>
+    /// <param name="Menus">
+    /// The menu entries the role shows, by code; <see langword="null"/> for every entry its
+    /// permissions reach.
+    /// </param>
     internal sealed record RoleDefinition(
         string Name,
         string Description,
         bool GrantsEverything,
-        IReadOnlyList<GrantPattern> Grants);
+        IReadOnlyList<GrantPattern> Grants,
+        IReadOnlyList<string>? Menus = null);
+
+    /// <summary>The point of sale's entry in the menu: all a POS Cashier's menu shows.</summary>
+    internal const string PosMenuCode = "transactions.pos";
 
     /// <summary>A pattern selecting permissions to grant.</summary>
     /// <param name="Module">The module to grant within.</param>
