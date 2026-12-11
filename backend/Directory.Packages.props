@@ -44,6 +44,12 @@
        11.0.1, which carries GHSA-5crp-9r3c-p9vr (HIGH). With
        CentralPackageTransitivePinningEnabled the pin below lifts every
        transitive reference to a patched release. Do not remove it.
+
+    5. Microsoft.Bcl.Cryptography is pinned transitively, the same way.
+       Microsoft.IdentityModel.Tokens (under the JwtBearer and OpenIdConnect
+       handlers) brings in 10.0.2, and every release up to 10.0.15 carries
+       GHSA-jhxf-6qff-p2jg (HIGH); 10.0.16 is the first patched one. Remove the
+       pin only once IdentityModel itself asks for a patched release.
     ============================================================================
   -->
 
@@ -52,6 +58,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.10" />
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.10" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.8.0" />
+    <!-- Pinned transitively against GHSA-jhxf-6qff-p2jg. See note 5 above. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Extensions abstractions (kept out of Domain by design)">
