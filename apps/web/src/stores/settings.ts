@@ -191,6 +191,14 @@ export interface AppSettings {
    */
   readonly gulfMode: boolean;
   /**
+   * Whether the top of the menu names the firm, and the branch, beside its logo.
+   *
+   * Off by default: a logo is the firm's name already, and alone it has the whole width
+   * of the menu to be read at. A firm whose logo is a mark without its name, or that
+   * wants the branch in sight, turns it on.
+   */
+  readonly showFirmNameInMenu: boolean;
+  /**
    * Whether the firm charges tax at all. Off, every tax field and column - the tax
    * mode, the rate on a line, the tax on a bill, the tax rate on a product - stays out
    * of sight, and documents are entered without tax.
@@ -314,6 +322,7 @@ export const VAT_RATES: readonly number[] = [0, 5];
 
 const DEFAULTS: AppSettings = {
   autoTranslateArabic: false,
+  showFirmNameInMenu: false,
   translationApiKey: '',
   taxRegime: TaxRegime.gccVat,
   taxEnabled: true,

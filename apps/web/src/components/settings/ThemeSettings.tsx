@@ -12,6 +12,7 @@ import {
   IconTrash,
   IconUpload,
 } from '@/components/icons';
+import { CheckField } from '@/components/Form';
 import { SettingsCard } from '@/components/settings/SettingsSections';
 import { currentFirmId, type ApiError } from '@/lib/api';
 import {
@@ -298,6 +299,8 @@ function LogoAndSignIn({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const tenantCode = useSession((state) => state.tenantCode);
+  const showFirmName = useSettings((state) => state.showFirmNameInMenu);
+  const updateSettings = useSettings((state) => state.update);
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -423,6 +426,17 @@ function LogoAndSignIn({
               </p>
             )}
           </div>
+        </div>
+        <div className="border-t border-line pt-3">
+          <CheckField
+            label={t('themes.showFirmName')}
+            checked={showFirmName}
+            disabled={disabled}
+            onChange={(checked) => updateSettings({ showFirmNameInMenu: checked })}
+          />
+          <p className="mt-0.5 ps-[1.625rem] text-xs text-ink-muted">
+            {t('themes.showFirmNameHint')}
+          </p>
         </div>
       </SettingsCard>
 
