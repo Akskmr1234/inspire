@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using ERP.Application.Inventory.Masters;
 using ERP.Application.Inventory.Products;
+using ERP.Application.Parties;
 using ERP.Application.Platform.Firms;
 using ERP.Application.Sales;
 
@@ -150,6 +151,34 @@ public sealed class FirmMasterCopyEndpointTests
             .Single(candidate => candidate.Code == $"C{tag}");
         customer.Profile.AreaId.ShouldBe(ownArea);
         customer.Profile.RouteId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_routes_driver_is_the_new_firms_own_employee()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        Guid sourceId = await AddFirmAsync(admin, "CD", FirmStorage.Shared);
+        Guid target = await AddFirmAsync(admin, "CD");
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        HttpClient inSource = await InFirmAsync(sourceId);
+        (Guid driver, string driverName) = await PlacesEndpointTests.EmployeeAsync(inSource, tag);
+        HttpResponseMessage made = await inSource.PostAsJsonAsync("/api/v1/parties/territories", new
+        {
+            Kind = 2,
+            Name = $"Van {tag}",
+            DriverLedgerId = driver,
+        });
+        made.StatusCode.ShouldBe(HttpStatusCode.Created, await made.Content.ReadAsStringAsync());
+
+        await CopyAsync(admin, target, sourceId, CopiedMasters.Places, CopiedMasters.Employees);
+
+        HttpClient inTarget = await InFirmAsync(target);
+        TerritorySummary route = (await inTarget.GetFromJsonAsync<List<TerritorySummary>>("/api/v1/parties/territories?kind=2"))!
+            .Single(territory => territory.Name == $"Van {tag}");
+        route.DriverName.ShouldBe(driverName);
+        route.DriverLedgerId.ShouldNotBeNull();
+        route.DriverLedgerId.ShouldNotBe(driver);
     }
 
     [Fact]

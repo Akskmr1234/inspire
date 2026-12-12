@@ -42,6 +42,9 @@ export interface TerritorySummary {
   readonly kind: number;
   readonly name: string;
   readonly isActive: boolean;
+  /** Who drives it: one of the firm's employees, if anyone. */
+  readonly driverLedgerId?: string | null;
+  readonly driverName?: string | null;
 }
 
 export interface CountryInput {
@@ -103,11 +106,26 @@ export const listTerritories = (
   return request(`${PARTIES}/territories?${query.toString()}`);
 };
 
-export const createTerritory = (kind: number, name: string): Promise<string> =>
-  request(`${PARTIES}/territories`, { method: 'POST', body: { kind, name } });
+export const createTerritory = (
+  kind: number,
+  name: string,
+  driverLedgerId: string | null = null,
+): Promise<string> =>
+  request(`${PARTIES}/territories`, {
+    method: 'POST',
+    body: { kind, name, driverLedgerId },
+  });
 
-export const renameTerritory = (id: string, name: string): Promise<void> =>
-  request(`${PARTIES}/territories/${id}`, { method: 'PUT', body: { name } });
+/** Corrects an area or route: its name, and who drives it - none, where none is given. */
+export const updateTerritory = (
+  id: string,
+  name: string,
+  driverLedgerId: string | null = null,
+): Promise<void> =>
+  request(`${PARTIES}/territories/${id}`, {
+    method: 'PUT',
+    body: { name, driverLedgerId },
+  });
 
 export const setTerritoryActive = (id: string, isActive: boolean): Promise<void> =>
   request(`${PARTIES}/territories/${id}/active`, { method: 'PUT', body: { isActive } });

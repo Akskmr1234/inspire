@@ -1222,6 +1222,29 @@ function EntryDialog({
     () => (ledgers.data ?? []).filter((ledger) => ledger.kind === LedgerKind.employee),
     [ledgers.data],
   );
+  // The driver a sale goes out with: whoever drives its route, else its area. A new sale
+  // follows its area and route - the customer's, unless changed - until a driver is chosen
+  // by hand; a bill being corrected or taken off hold keeps its own until its area or route
+  // is changed.
+  const routeDriver =
+    routes.find((route) => route.id === routeId)?.driverLedgerId ??
+    areas.find((area) => area.id === areaId)?.driverLedgerId ??
+    '';
+  const suggestedDriver = employees.some((employee) => employee.ledgerId === routeDriver)
+    ? routeDriver
+    : '';
+  const driverFollows = useRef(editing === undefined && start === undefined);
+  const driverPlace = useRef(`${areaId}|${routeId}`);
+  const driverChosen = useRef(false);
+  useEffect(() => {
+    const place = `${areaId}|${routeId}`;
+    if (place !== driverPlace.current) {
+      driverPlace.current = place;
+      if (!driverChosen.current) driverFollows.current = true;
+    }
+    if (driverFollows.current) setDriverId(suggestedDriver);
+  }, [areaId, routeId, suggestedDriver]);
+
   const employeeOptions = useMemo(
     () =>
       // By name: the boxes are narrow, and the name is what the counter knows them by.
@@ -2713,7 +2736,12 @@ function EntryDialog({
                     <select
                       value={driverId}
                       aria-label={t('sales.driver')}
-                      onChange={(event) => setDriverId(event.target.value)}
+                      onChange={(event) => {
+                        // Chosen by hand, it stays: the area and route no longer decide it.
+                        driverChosen.current = true;
+                        driverFollows.current = false;
+                        setDriverId(event.target.value);
+                      }}
                       className="field-input-sm"
                     >
                       <option value="">{t('common.none')}</option>

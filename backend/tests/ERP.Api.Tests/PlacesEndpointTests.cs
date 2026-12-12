@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using ERP.Application.Accounting.Ledgers;
 using ERP.Application.Parties;
 using ERP.Application.Sales;
+using ERP.Domain.Accounting;
 using ERP.Domain.Parties;
 
 namespace ERP.Api.Tests;
@@ -112,6 +114,48 @@ public sealed class PlacesEndpointTests
     }
 
     [Fact]
+    public async Task A_route_or_area_is_given_a_driver_from_the_firms_employees()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        (Guid driver, string driverName) = await EmployeeAsync(client, tag);
+
+        HttpResponseMessage added = await client.PostAsJsonAsync($"{Parties}/territories", new
+        {
+            Kind = TerritoryKind.Route,
+            Name = $"Van {tag}",
+            DriverLedgerId = driver,
+        });
+        added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        Guid route = await added.Content.ReadFromJsonAsync<Guid>();
+
+        TerritorySummary listed = (await client.GetFromJsonAsync<List<TerritorySummary>>(
+            $"{Parties}/territories?kind={(int)TerritoryKind.Route}"))!.Single(territory => territory.Id == route);
+        listed.DriverLedgerId.ShouldBe(driver);
+        listed.DriverName.ShouldBe(driverName);
+
+        // A customer is not somebody who drives the van.
+        Guid customer = (await (await client.PostAsJsonAsync("/api/v1/sales/customers", new { Name = $"Not a driver {tag}" }))
+            .Content.ReadFromJsonAsync<CustomerResponse>())!.CustomerId;
+        HttpResponseMessage refused = await client.PutAsJsonAsync($"{Parties}/territories/{route}", new
+        {
+            Name = $"Van {tag}",
+            DriverLedgerId = customer,
+        });
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("Territory.DriverNotAnEmployee");
+
+        // Corrected without one, it has none.
+        (await client.PutAsJsonAsync($"{Parties}/territories/{route}", new { Name = $"Van {tag} north" }))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        TerritorySummary cleared = (await client.GetFromJsonAsync<List<TerritorySummary>>(
+            $"{Parties}/territories?kind={(int)TerritoryKind.Route}"))!.Single(territory => territory.Id == route);
+        cleared.Name.ShouldBe($"Van {tag} north");
+        cleared.DriverLedgerId.ShouldBeNull();
+        cleared.DriverName.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task A_customer_records_where_they_are_their_numbers_and_a_photograph()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -195,5 +239,24 @@ public sealed class PlacesEndpointTests
             .StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await client.GetFromJsonAsync<PartyPhotoResponse>(
             $"/api/v1/sales/customers/{customer.CustomerId}/photo"))!.Content.ShouldBeNull();
+    }
+
+    /// <summary>An employee of the firm, as the ledgers screen adds one.</summary>
+    internal static async Task<(Guid Id, string Name)> EmployeeAsync(HttpClient client, string tag)
+    {
+        Guid expenses = (await client.GetFromJsonAsync<List<AccountGroupSummary>>(
+            "/api/v1/accounting/account-groups"))!.Single(group => group.Code == "5900").AccountGroupId;
+        string name = $"Driver {tag}";
+
+        HttpResponseMessage response = await client.PostAsJsonAsync("/api/v1/accounting/ledgers", new
+        {
+            Code = $"E{tag}",
+            Name = name,
+            AccountGroupId = expenses,
+            Kind = LedgerKind.Employee,
+        });
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+
+        return ((await response.Content.ReadFromJsonAsync<LedgerDetail>())!.LedgerId, name);
     }
 }

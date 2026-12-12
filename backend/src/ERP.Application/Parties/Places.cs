@@ -52,7 +52,15 @@ public sealed record StateSummary(
 /// <param name="Kind">Which of the two it is.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="IsActive">Whether it is offered on new records.</param>
-public sealed record TerritorySummary(Guid Id, TerritoryKind Kind, string Name, bool IsActive);
+/// <param name="DriverLedgerId">Who drives it: one of the firm's employees, if anyone.</param>
+/// <param name="DriverName">The driver's name.</param>
+public sealed record TerritorySummary(
+    Guid Id,
+    TerritoryKind Kind,
+    string Name,
+    bool IsActive,
+    Guid? DriverLedgerId = null,
+    string? DriverName = null);
 
 /// <summary>Lists the firm's countries.</summary>
 /// <param name="IncludeInactive">Whether withdrawn countries are included.</param>
@@ -177,12 +185,14 @@ public sealed record ListTerritoriesQuery(TerritoryKind? Kind = null, bool Inclu
 /// <summary>Adds an area or a route.</summary>
 /// <param name="Kind">Which of the two.</param>
 /// <param name="Name">Its name.</param>
-public sealed record CreateTerritoryCommand(TerritoryKind Kind, string Name) : ICommand<Guid>;
+/// <param name="DriverLedgerId">Who drives it: one of the firm's employees, or none.</param>
+public sealed record CreateTerritoryCommand(TerritoryKind Kind, string Name, Guid? DriverLedgerId = null) : ICommand<Guid>;
 
-/// <summary>Renames an area or a route.</summary>
+/// <summary>Corrects an area or a route: its name, and who drives it.</summary>
 /// <param name="Id">The area or route.</param>
 /// <param name="Name">Its name.</param>
-public sealed record RenameTerritoryCommand(Guid Id, string Name) : ICommand;
+/// <param name="DriverLedgerId">Who drives it: one of the firm's employees, or none.</param>
+public sealed record RenameTerritoryCommand(Guid Id, string Name, Guid? DriverLedgerId = null) : ICommand;
 
 /// <summary>Withdraws an area or a route from use, or puts it back.</summary>
 /// <param name="Id">The area or route.</param>
@@ -339,16 +349,23 @@ public sealed class PlaceHandlers
       ICommandHandler<SetTerritoryActiveCommand>
 {
     private readonly IPlaceRepository _places;
+    private readonly ILedgerRepository _ledgers;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
 
     /// <summary>Initialises a new instance of the <see cref="PlaceHandlers"/> class.</summary>
     /// <param name="places">The place repository.</param>
+    /// <param name="ledgers">The ledgers, an area's or route's driver among them.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
-    public PlaceHandlers(IPlaceRepository places, ITenantContext tenantContext, IUnitOfWork unitOfWork)
+    public PlaceHandlers(
+        IPlaceRepository places,
+        ILedgerRepository ledgers,
+        ITenantContext tenantContext,
+        IUnitOfWork unitOfWork)
     {
         _places = places;
+        _ledgers = ledgers;
         _tenantContext = tenantContext;
         _unitOfWork = unitOfWork;
     }
@@ -609,10 +626,25 @@ public sealed class PlaceHandlers
         IReadOnlyList<Territory> territories = await _places.ListTerritoriesAsync(
             firmId, request.Kind, request.IncludeInactive, cancellationToken);
 
+        // A driver whose ledger has since gone is shown as no driver: the territory holds
+        // the reference without a key, so nothing stops the ledger going.
+        IReadOnlyDictionary<LedgerId, Ledger> drivers = await _ledgers.GetManyAsync(
+            territories.Where(territory => territory.DriverLedgerId is not null)
+                .Select(territory => territory.DriverLedgerId!.Value)
+                .Distinct(),
+            cancellationToken);
+
         return Result.Success<IReadOnlyList<TerritorySummary>>(
         [
-            .. territories.Select(territory => new TerritorySummary(
-                territory.Id.Value, territory.Kind, territory.Name, territory.IsActive)),
+            .. territories.Select(territory =>
+            {
+                Ledger? driver = territory.DriverLedgerId is { } id && drivers.TryGetValue(id, out Ledger? found)
+                    ? found
+                    : null;
+
+                return new TerritorySummary(
+                    territory.Id.Value, territory.Kind, territory.Name, territory.IsActive, driver?.Id.Value, driver?.Name);
+            }),
         ]);
     }
 
@@ -644,6 +676,13 @@ public sealed class PlaceHandlers
             return Result.Failure<Guid>(created.Error);
         }
 
+        Result driven = await AssignDriverAsync(created.Value, request.DriverLedgerId, cancellationToken);
+
+        if (driven.IsFailure)
+        {
+            return Result.Failure<Guid>(driven.Error);
+        }
+
         _places.AddTerritory(created.Value);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -667,6 +706,13 @@ public sealed class PlaceHandlers
         if (renamed.IsFailure)
         {
             return renamed;
+        }
+
+        Result driven = await AssignDriverAsync(found.Value, request.DriverLedgerId, cancellationToken);
+
+        if (driven.IsFailure)
+        {
+            return driven;
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -700,6 +746,25 @@ public sealed class PlaceHandlers
 
     private static Error NoFirm() =>
         Error.Forbidden("Places.NoFirmSelected", "A firm must be selected first.");
+
+    /// <summary>Sets an area's or route's driver from the ledger named, or none.</summary>
+    private async Task<Result> AssignDriverAsync(Territory territory, Guid? driverId, CancellationToken cancellationToken)
+    {
+        Ledger? driver = null;
+
+        if (driverId is { } id)
+        {
+            driver = await _ledgers.FindAsync(LedgerId.From(id), cancellationToken);
+
+            if (driver is null)
+            {
+                return Result.Failure(Error.Validation(
+                    "Territory.DriverNotFound", "No such employee in the selected firm."));
+            }
+        }
+
+        return territory.AssignDriver(driver);
+    }
 
     private FirmId? Firm() => _tenantContext.FirmId;
 

@@ -94,7 +94,8 @@ public sealed class FirmMasterCopier
             },
             Sequences = [CodedMaster.Warehouse],
         },
-        new(CopiedMasters.Places, CopiedMasters.Places, "territories", "firm_id = {from}", ["kind", "name"], []),
+        new(CopiedMasters.Places, CopiedMasters.Places, "territories", "firm_id = {from}", ["kind", "name"],
+            [new("driver_ledger_id", "ledgers", Later: true)]),
         new(CopiedMasters.AccountGroups, CopiedMasters.AccountGroups, "account_groups", "firm_id = {from}", ["code"], [])
         {
             SelfParent = "parent_id", Sequences = [CodedMaster.AccountGroup],
@@ -212,6 +213,8 @@ public sealed class FirmMasterCopier
             sum.Add(tally);
         }
 
+        await copy.FinishAsync(cancellationToken);
+
         await copy.SequencesAsync(
             [.. Parts.Where(part => chosen.Contains(part.Master)).SelectMany(part => part.Sequences).Distinct(StringComparer.Ordinal)],
             cancellationToken);
@@ -276,7 +279,16 @@ public sealed class FirmMasterCopier
     /// Whether only the rows of parents added by this copy are copied: a parent the firm
     /// already had keeps its own.
     /// </param>
-    private sealed record Link(string Column, string Table, bool Required = false, bool NewParentOnly = false);
+    /// <param name="Later">
+    /// Whether what it names is copied after it - an area's driver is an employee, and an
+    /// employee names their area - so it is filled in once everything else is.
+    /// </param>
+    private sealed record Link(
+        string Column,
+        string Table,
+        bool Required = false,
+        bool NewParentOnly = false,
+        bool Later = false);
 
     /// <summary>One table's part in a master.</summary>
     /// <param name="Master">The master it is copied with.</param>
@@ -329,6 +341,23 @@ public sealed class FirmMasterCopier
         Justification = "Table names are constants above, column names come from the database's own catalogue and are quoted, and the firm identifiers are GUIDs.")]
     private sealed class Copy(NpgsqlConnection source, NpgsqlConnection destination, MasterCopyOrder order)
     {
+        /// <summary>References to fill in once everything is copied: the table, its scratch copy and the link.</summary>
+        private readonly List<(string Table, string Staging, Link Link)> _later = [];
+
+        /// <summary>Points the references left until last at what they name, now that it is copied.</summary>
+        public async Task FinishAsync(CancellationToken cancellationToken)
+        {
+            foreach ((string table, string staging, Link link) in _later)
+            {
+                string column = Quote(link.Column);
+                await ExecuteAsync(
+                    $"UPDATE {Quote(table)} t SET {column} = m.new_id FROM {staging} s " +
+                    $"JOIN {Map} m ON m.tbl = '{link.Table}' AND m.old_id = s.{column} " +
+                    "WHERE s.is_new AND t.id = s.new_id",
+                    cancellationToken);
+            }
+        }
+
         public async Task<Tally> RunAsync(Part part, bool copied, int index, CancellationToken cancellationToken)
         {
             List<string> columns = await ColumnsAsync(part.Table, cancellationToken);
@@ -363,8 +392,8 @@ public sealed class FirmMasterCopier
             foreach (Link link in part.Links)
             {
                 // Only looked up, nothing of it is added: what it names matters only where
-                // the firm's record is recognised by it.
-                if (!copied && !part.Key.Contains(link.Column, StringComparer.Ordinal))
+                // the firm's record is recognised by it. One filled in later is left as it is.
+                if (link.Later || (!copied && !part.Key.Contains(link.Column, StringComparer.Ordinal)))
                 {
                     continue;
                 }
@@ -443,6 +472,11 @@ public sealed class FirmMasterCopier
                 tally.Skipped += adding - tally.Copied;
             }
 
+            if (copied)
+            {
+                _later.AddRange(part.Links.Where(link => link.Later).Select(link => (part.Table, staging, link)));
+            }
+
             await ExecuteAsync(
                 $"INSERT INTO {Map} (tbl, old_id, new_id, is_new) SELECT '{part.Table}', id, new_id, is_new " +
                 $"FROM {staging} WHERE new_id IS NOT NULL ON CONFLICT DO NOTHING",
@@ -507,6 +541,12 @@ public sealed class FirmMasterCopier
             if (part.Set is not null && part.Set.TryGetValue(column, out string? set))
             {
                 return set;
+            }
+
+            // Filled in once what it names is copied.
+            if (part.Links.Any(link => link.Later && link.Column == column))
+            {
+                return "NULL";
             }
 
             return Stamps.TryGetValue(column, out string? stamp) ? stamp : $"s.{Quote(column)}";

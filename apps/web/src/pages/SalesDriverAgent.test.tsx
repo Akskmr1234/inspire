@@ -13,11 +13,35 @@ import { useSettings } from '@/stores/settings';
   from the employees, the agent from the agent master.
 */
 
+// Two routes: one driven by Rashid, one with no driver.
+const { ROUTES } = vi.hoisted(() => ({
+  ROUTES: [
+    {
+      id: 'r1',
+      kind: 2,
+      name: 'North van',
+      isActive: true,
+      driverLedgerId: 'l3',
+      driverName: 'Rashid the driver',
+    },
+    {
+      id: 'r2',
+      kind: 2,
+      name: 'South van',
+      isActive: true,
+      driverLedgerId: null,
+      driverName: null,
+    },
+  ],
+}));
+
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
     ...actual,
     request: vi.fn(async (path: string) => {
+      if (path.startsWith('/parties/territories'))
+        return path.includes('kind=2') ? ROUTES : [];
       const fixture = fixtureFor(path);
       if (fixture === undefined) {
         throw new actual.ApiError(404, 'Test.NoFixture', `No fixture for ${path}`);
@@ -77,6 +101,30 @@ describe('the driver and agent on a sale', () => {
     expect(names(driver)).not.toContain('Noor Agencies');
     expect(names(agent)).toContain('Noor Agencies');
     expect(names(agent)).not.toContain('Rashid the driver');
+  });
+
+  it('starts with the driver of the route, until one is chosen by hand', async () => {
+    useSettings.setState({ enableDriver: true, enableAgent: false });
+    const user = userEvent.setup();
+    const sale = await openNewSale();
+
+    const route = await within(sale).findByRole('combobox', { name: 'Route' });
+    const driver = (await within(sale).findByRole('combobox', {
+      name: 'Driver',
+    })) as HTMLSelectElement;
+    expect(driver.value).toBe('');
+
+    // Rashid drives the north van, and nobody the south.
+    await user.selectOptions(route, 'r1');
+    expect(driver.value).toBe('l3');
+    await user.selectOptions(route, 'r2');
+    expect(driver.value).toBe('');
+
+    // Chosen by hand, the driver stays whichever route the sale goes on.
+    await user.selectOptions(driver, 'l3');
+    await user.selectOptions(route, 'r1');
+    await user.selectOptions(route, 'r2');
+    expect(driver.value).toBe('l3');
   });
 
   it('shows only the one switched on', async () => {

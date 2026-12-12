@@ -381,6 +381,12 @@ public sealed class Territory : AggregateRoot<TerritoryId>, IFirmScoped, IAudita
     /// <summary>Gets whether it is offered on new records.</summary>
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// Gets who drives it, where somebody does: one of the firm's employees. A sale to a
+    /// customer on this route, or in this area, starts with them as its driver.
+    /// </summary>
+    public LedgerId? DriverLedgerId { get; private set; }
+
     /// <inheritdoc />
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
@@ -434,6 +440,22 @@ public sealed class Territory : AggregateRoot<TerritoryId>, IFirmScoped, IAudita
 
     /// <summary>Offers it again.</summary>
     public void Activate() => IsActive = true;
+
+    /// <summary>Sets who drives it: the employee a sale to a customer here goes out with.</summary>
+    /// <param name="driver">One of the firm's employees; null for none.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    public Result AssignDriver(Ledger? driver)
+    {
+        if (driver is not null && (driver.FirmId != FirmId || driver.Kind != LedgerKind.Employee))
+        {
+            return Result.Failure(Error.Validation(
+                "Territory.DriverNotAnEmployee",
+                $"'{driver.Name}' is not an employee of this firm."));
+        }
+
+        DriverLedgerId = driver?.Id;
+        return Result.Success();
+    }
 }
 
 /// <summary>A party's photograph, kept apart from its ledger so a list of parties stays light.</summary>

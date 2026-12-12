@@ -87,6 +87,14 @@ public sealed class TerritoryConfiguration : IEntityTypeConfiguration<Territory>
             .HasMaxLength(Territory.MaximumNameLength).IsRequired();
         builder.Property(territory => territory.IsActive).IsRequired();
 
+        // An employee's ledger, held without a foreign key: a party's ledger already names
+        // its area and route, and a key back would make the two tables refer to one another
+        // in a circle, which a firm's books moved to a store of their own cannot be copied
+        // in. The territory checks the driver is the firm's employee when it is set, and a
+        // reader finding the ledger gone treats it as no driver.
+        builder.Property(territory => territory.DriverLedgerId).HasColumnName("driver_ledger_id");
+        builder.HasIndex(territory => territory.DriverLedgerId).HasDatabaseName("ix_territories_driver");
+
         builder.HasIndex(territory => new { territory.FirmId, territory.Kind, territory.Name })
             .IsUnique()
             .HasDatabaseName("ix_territories_name");
