@@ -1,18 +1,21 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
-import { TextField } from '@/components/Form';
+import { SelectField, TextField } from '@/components/Form';
 import type { GridColumn } from '@/components/DataGrid';
 import { ActiveBadge } from '@/components/StatusBadge';
 import {
   createTerritory,
   listTerritories,
-  renameTerritory,
   setTerritoryActive,
+  updateTerritory,
   TerritoryKind,
   type TerritorySummary,
 } from '@/lib/places';
+import type { ApiError } from '@/lib/api';
+import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
 
 /**
@@ -62,6 +65,17 @@ function Territories({ kind }: { readonly kind: number }): React.JSX.Element {
     edit: (row: TerritorySummary) => void,
   ): readonly GridColumn<TerritorySummary>[] => [
     { key: 'name', header: t('masters.name'), value: (row) => row.name },
+    {
+      key: 'driver',
+      header: t('places.driver'),
+      value: (row) => row.driverName ?? '',
+      render: (row) =>
+        row.driverName ? (
+          row.driverName
+        ) : (
+          <span className="text-ink-muted">{t('places.noDriver')}</span>
+        ),
+    },
     {
       key: 'status',
       header: t('masters.status'),
@@ -121,6 +135,18 @@ function TerritoryForm({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [name, setName] = useState(existing?.name ?? '');
+  const [driver, setDriver] = useState(existing?.driverLedgerId ?? '');
+
+  // The firm's employees: a sale's driver is one of them, so a route's is too.
+  const ledgers = useQuery<readonly LedgerSummary[], ApiError>({
+    queryKey: ['ledgers'],
+    queryFn: () => listLedgers(true),
+    staleTime: 5 * 60 * 1000,
+  });
+  const drivers = useMemo(
+    () => (ledgers.data ?? []).filter((ledger) => ledger.kind === LedgerKind.employee),
+    [ledgers.data],
+  );
 
   const { errors, submit } = useValidation<{ name: string }>((values) =>
     collect({
@@ -139,8 +165,8 @@ function TerritoryForm({
         if (!submit({ name })) return;
 
         run(async () => {
-          if (existing) await renameTerritory(existing.id, name.trim());
-          else await createTerritory(kind, name.trim());
+          if (existing) await updateTerritory(existing.id, name.trim(), driver || null);
+          else await createTerritory(kind, name.trim(), driver || null);
         });
       }}
     >
@@ -151,6 +177,25 @@ function TerritoryForm({
         value={name}
         onChange={setName}
         error={errors['name']}
+      />
+
+      <SelectField<string>
+        label={t('places.driver')}
+        value={driver}
+        onChange={setDriver}
+        options={[
+          { value: '', label: t('places.noDriver') },
+          ...drivers.map((employee) => ({
+            value: employee.ledgerId,
+            label: `${employee.name} · ${employee.code}`,
+          })),
+          // One no longer offered - withdrawn since - stays shown as what it is set to.
+          ...(existing?.driverLedgerId &&
+          !drivers.some((employee) => employee.ledgerId === existing.driverLedgerId)
+            ? [{ value: existing.driverLedgerId, label: existing.driverName ?? '' }]
+            : []),
+        ]}
+        hint={t('places.driverHint')}
       />
 
       <div className="form-actions">

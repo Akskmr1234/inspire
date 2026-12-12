@@ -84,4 +84,18 @@ public interface IFirmAdministration
         Guid firmId,
         SaveFirmRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Copies masters into a firm from another firm of the company - those chosen, with
+    /// what they need. What the firm already has is kept as it is, and nothing changes in
+    /// the firm copied from. For the administrators of the whole company, as adding a firm is.
+    /// </summary>
+    /// <param name="firmId">The firm to copy into.</param>
+    /// <param name="request">The firm to copy from, and which masters.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>What was copied, or why nothing could be.</returns>
+    Task<Result<CopyMastersResult>> CopyMastersAsync(
+        Guid firmId,
+        CopyMastersRequest request,
+        CancellationToken cancellationToken = default);
 }

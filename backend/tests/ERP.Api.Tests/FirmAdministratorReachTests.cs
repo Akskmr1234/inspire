@@ -45,6 +45,11 @@ public sealed class FirmAdministratorReachTests
         (await firmAdmin.GetAsync($"{Firms}/{setting.Mine.FirmId}/database"))
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
+        // Nor reading another firm's masters into their own.
+        (await firmAdmin.PostAsJsonAsync($"{Firms}/{setting.Mine.FirmId}/copy-masters", new CopyMastersRequest(
+            setting.Other.FirmId, [CopiedMasters.Customers])))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
         // The people of their firm; not the other firm's, and not the company's administrators.
         List<UserSummary> users = (await firmAdmin.GetFromJsonAsync<List<UserSummary>>(Users))!;
         users.ShouldContain(user => user.UserId == setting.FirmAdminId);

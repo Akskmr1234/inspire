@@ -4053,6 +4053,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<Guid?>("DriverLedgerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("driver_ledger_id");
+
                     b.Property<Guid>("FirmId")
                         .HasColumnType("uuid")
                         .HasColumnName("firm_id");
@@ -4091,6 +4095,9 @@ namespace ERP.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_territories");
+
+                    b.HasIndex("DriverLedgerId")
+                        .HasDatabaseName("ix_territories_driver");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_territories_tenant");

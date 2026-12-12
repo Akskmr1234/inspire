@@ -4,13 +4,21 @@ import { useTranslation } from 'react-i18next';
 import { Modal, ModalButton } from '@/components/Modal';
 import { CheckField, SelectField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
-import { SettingsCard } from '@/components/settings/SettingsSections';
-import { currentFirmId, type ApiError } from '@/lib/api';
 import {
+  CopyMastersFields,
+  describeCopy,
+  type MasterCopyChoice,
+} from '@/components/settings/CopyMastersFields';
+import { SettingsCard } from '@/components/settings/SettingsSections';
+import { ApiError, currentFirmId } from '@/lib/api';
+import {
+  copyMasters,
   createFirm,
   FirmStorage,
   listFirms,
   updateFirm,
+  withNeeds,
+  type CopyMastersResult,
   type FirmSummary,
 } from '@/lib/firms';
 import { useSession } from '@/stores/session';
@@ -30,7 +38,9 @@ export function FirmSettings(): React.JSX.Element {
   // and the server refuses them a new one. Only a role that grants everything holds '*'.
   const companyAdministrator = useSession((state) => state.permissions.has('*'));
   const [editing, setEditing] = useState<FirmSummary | 'new' | null>(null);
+  const [copyingInto, setCopyingInto] = useState<FirmSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const current = currentFirmId();
 
   const firms = useQuery<readonly FirmSummary[], ApiError>({
@@ -60,6 +70,7 @@ export function FirmSettings(): React.JSX.Element {
         </div>
 
         {notice && <p className="alert-success">{notice}</p>}
+        {warning && <p className="alert-warn">{warning}</p>}
         {firms.isError && (
           <p className="alert-error">{firms.error.detail || firms.error.code}</p>
         )}
@@ -105,7 +116,16 @@ export function FirmSettings(): React.JSX.Element {
                     <td>
                       <ActiveBadge isActive={firm.isActive} />
                     </td>
-                    <td className="text-end">
+                    <td className="text-end whitespace-nowrap">
+                      {companyAdministrator && (firms.data?.length ?? 0) > 1 && (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-xs"
+                          onClick={() => setCopyingInto(firm)}
+                        >
+                          {t('firms.copyAction')}
+                        </button>
+                      )}
                       {can('platform:firm:edit') && (
                         <button
                           type="button"
@@ -127,18 +147,44 @@ export function FirmSettings(): React.JSX.Element {
       {editing && (
         <FirmDialog
           firm={editing === 'new' ? null : editing}
+          firms={firms.data ?? []}
           currency={currency}
           isCurrent={editing !== 'new' && editing.firmId === current}
           onClose={() => setEditing(null)}
-          onSaved={(saved, created) => {
+          onSaved={({ saved, copy, copyError }, created) => {
             setEditing(null);
             setNotice(
-              t(created ? 'firms.createdNotice' : 'firms.updatedNotice', {
-                name: saved.name,
-              }),
+              [
+                t(created ? 'firms.createdNotice' : 'firms.updatedNotice', {
+                  name: saved.name,
+                }),
+                copy ? describeCopy(t, saved.name, copy) : null,
+              ]
+                .filter(Boolean)
+                .join(' '),
+            );
+            setWarning(
+              copyError
+                ? t('firms.copyFailed', { name: saved.name, error: copyError })
+                : null,
             );
             void queryClient.invalidateQueries({ queryKey: ['platform-firms'] });
             void queryClient.invalidateQueries({ queryKey: ['my-firms'] });
+          }}
+        />
+      )}
+
+      {copyingInto && (
+        <CopyMastersDialog
+          firm={copyingInto}
+          firms={firms.data ?? []}
+          onClose={() => setCopyingInto(null)}
+          onCopied={(result) => {
+            setCopyingInto(null);
+            setWarning(null);
+            setNotice(describeCopy(t, copyingInto.name, result));
+            // Copied into the firm in session, every list of its masters is out of date.
+            if (copyingInto.firmId === current) void queryClient.invalidateQueries();
           }}
         />
       )}
@@ -146,20 +192,96 @@ export function FirmSettings(): React.JSX.Element {
   );
 }
 
+/** What adding or saving a firm came to, with the masters copied into a new one. */
+interface FirmSaved {
+  readonly saved: FirmSummary;
+  readonly copy?: CopyMastersResult;
+  /** Why the masters could not be copied, the firm itself having been added. */
+  readonly copyError?: string;
+}
+
+function errorText(cause: unknown): string {
+  if (cause instanceof ApiError) return cause.detail || cause.code;
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** Copying masters into a firm already made: to try again, or to bring more over later. */
+function CopyMastersDialog({
+  firm,
+  firms,
+  onClose,
+  onCopied,
+}: {
+  readonly firm: FirmSummary;
+  readonly firms: readonly FirmSummary[];
+  readonly onClose: () => void;
+  readonly onCopied: (result: CopyMastersResult) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const others = firms.filter((candidate) => candidate.firmId !== firm.firmId);
+  const [choice, setChoice] = useState<MasterCopyChoice>({
+    fromFirmId: others[0]?.firmId ?? '',
+    chosen: [],
+  });
+
+  const copy = useMutation<CopyMastersResult, ApiError>({
+    mutationFn: () =>
+      copyMasters(firm.firmId, {
+        fromFirmId: choice.fromFirmId,
+        masters: withNeeds(choice.chosen),
+      }),
+    onSuccess: onCopied,
+  });
+
+  return (
+    <Modal
+      title={t('firms.copyIntoTitle', { name: firm.name })}
+      size="form"
+      onClose={onClose}
+    >
+      <CopyMastersFields
+        value={choice}
+        onChange={setChoice}
+        firms={others}
+        currency={firm.baseCurrency}
+        disabled={copy.isPending}
+      />
+
+      {copy.isError && <p className="alert-error">{errorText(copy.error)}</p>}
+
+      <div className="form-actions">
+        <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>
+        <ModalButton
+          primary
+          disabled={
+            copy.isPending || choice.fromFirmId === '' || choice.chosen.length === 0
+          }
+          onClick={() => copy.mutate()}
+        >
+          {copy.isPending ? t('firms.copying') : t('firms.copyButton')}
+        </ModalButton>
+      </div>
+    </Modal>
+  );
+}
+
 function FirmDialog({
   firm,
+  firms,
   currency: defaultCurrency,
   isCurrent,
   onClose,
   onSaved,
 }: {
   readonly firm: FirmSummary | null;
+  /** The company's firms, a new one's masters may be copied from. */
+  readonly firms: readonly FirmSummary[];
   /** The currency a new firm starts with: the one in session's. */
   readonly currency: string;
   /** The firm in session, which cannot be put away from under it. */
   readonly isCurrent: boolean;
   readonly onClose: () => void;
-  readonly onSaved: (saved: FirmSummary, created: boolean) => void;
+  readonly onSaved: (outcome: FirmSaved, created: boolean) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [code, setCode] = useState(firm?.code ?? '');
@@ -169,9 +291,14 @@ function FirmDialog({
   const [taxNumber, setTaxNumber] = useState(firm?.taxRegistrationNumber ?? '');
   const [active, setActive] = useState(firm?.isActive ?? true);
   const [storage, setStorage] = useState<FirmStorage>(FirmStorage.schema);
+  const [copyChoice, setCopyChoice] = useState<MasterCopyChoice>({
+    fromFirmId: '',
+    chosen: [],
+  });
+  const copying = copyChoice.fromFirmId !== '';
 
-  const save = useMutation<FirmSummary, ApiError>({
-    mutationFn: () => {
+  const save = useMutation<FirmSaved, ApiError>({
+    mutationFn: async () => {
       const body = {
         code: code.trim(),
         name: name.trim(),
@@ -180,9 +307,25 @@ function FirmDialog({
         taxRegistrationNumber: taxNumber.trim() || null,
         isActive: active,
       };
-      return firm ? updateFirm(firm.firmId, body) : createFirm({ ...body, storage });
+
+      if (firm) return { saved: await updateFirm(firm.firmId, body) };
+
+      const saved = await createFirm({ ...body, storage });
+      if (!copying) return { saved };
+
+      // The firm is made either way: masters that could not be copied are said so, to be
+      // copied again from its row, rather than leaving the form as though nothing happened.
+      try {
+        const copy = await copyMasters(saved.firmId, {
+          fromFirmId: copyChoice.fromFirmId,
+          masters: withNeeds(copyChoice.chosen),
+        });
+        return { saved, copy };
+      } catch (cause) {
+        return { saved, copyError: errorText(cause) };
+      }
     },
-    onSuccess: (saved) => onSaved(saved, firm === null),
+    onSuccess: (outcome) => onSaved(outcome, firm === null),
   });
 
   return (
@@ -248,6 +391,19 @@ function FirmDialog({
 
       {!firm && <p className="text-xs text-ink-muted">{t('firms.setUpHint')}</p>}
 
+      {!firm && firms.length > 0 && (
+        <div className="rounded-xl border border-line p-3">
+          <CopyMastersFields
+            value={copyChoice}
+            onChange={setCopyChoice}
+            firms={firms}
+            currency={currency}
+            optional
+            disabled={save.isPending}
+          />
+        </div>
+      )}
+
       {!isCurrent && (
         <CheckField label={t('branches.active')} checked={active} onChange={setActive} />
       )}
@@ -264,7 +420,8 @@ function FirmDialog({
             save.isPending ||
             code.trim() === '' ||
             name.trim() === '' ||
-            currency.trim().length !== 3
+            currency.trim().length !== 3 ||
+            (copying && copyChoice.chosen.length === 0)
           }
           onClick={() => save.mutate()}
         >

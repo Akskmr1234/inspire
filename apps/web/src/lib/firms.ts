@@ -57,3 +57,76 @@ export const createFirm = (body: SaveFirm): Promise<FirmSummary> =>
 
 export const updateFirm = (firmId: string, body: SaveFirm): Promise<FirmSummary> =>
   request<FirmSummary>(`${FIRMS}/${firmId}`, { method: 'PUT', body });
+
+/**
+ * The masters a firm can copy from another firm of the company, in the order the server
+ * copies them in.
+ */
+export const COPIED_MASTERS = [
+  'units',
+  'categories',
+  'brands',
+  'taxRates',
+  'warehouses',
+  'places',
+  'accountGroups',
+  'ledgers',
+  'employees',
+  'customers',
+  'suppliers',
+  'agents',
+  'products',
+  'billsOfMaterials',
+] as const;
+export type CopiedMaster = (typeof COPIED_MASTERS)[number];
+
+/** What each master cannot be copied without, as the server has it. */
+export const MASTER_NEEDS: Partial<Record<CopiedMaster, readonly CopiedMaster[]>> = {
+  products: ['units', 'categories', 'brands', 'taxRates'],
+  billsOfMaterials: ['products'],
+  ledgers: ['accountGroups'],
+  employees: ['accountGroups'],
+  customers: ['accountGroups'],
+  suppliers: ['accountGroups'],
+  agents: ['accountGroups'],
+};
+
+/** The masters chosen with everything they need, in the order they are copied in. */
+export function withNeeds(chosen: Iterable<CopiedMaster>): readonly CopiedMaster[] {
+  const wanted = new Set<CopiedMaster>();
+  const pending = [...chosen];
+
+  while (pending.length > 0) {
+    const master = pending.pop()!;
+    if (wanted.has(master)) continue;
+    wanted.add(master);
+    pending.push(...(MASTER_NEEDS[master] ?? []));
+  }
+
+  return COPIED_MASTERS.filter((master) => wanted.has(master));
+}
+
+/** What became of one kind of record copied. */
+export interface CopiedRecords {
+  /** A master, or `barcodes`, `charges` or `materials`, copied with their masters. */
+  readonly records: string;
+  readonly copied: number;
+  /** Kept as the firm had them: the same code, or its own Primary record. */
+  readonly alreadyThere: number;
+  /** Left out: a barcode another product of the company has, or one naming what was not copied. */
+  readonly skipped: number;
+}
+
+export interface CopyMastersResult {
+  readonly fromFirmId: string;
+  readonly toFirmId: string;
+  readonly masters: readonly CopiedMaster[];
+  readonly records: readonly CopiedRecords[];
+}
+
+/** Copies masters into a firm from another firm of the company. */
+export const copyMasters = (
+  firmId: string,
+  body: { readonly fromFirmId: string; readonly masters: readonly CopiedMaster[] },
+): Promise<CopyMastersResult> =>
+  request<CopyMastersResult>(`${FIRMS}/${firmId}/copy-masters`, { method: 'POST', body });
