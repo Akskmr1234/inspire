@@ -231,6 +231,7 @@ public static class DependencyInjection
         services.AddScoped<IFirmDatabaseAdministration, FirmDatabaseAdministration>();
         services.AddSingleton<FirmStoreProvisioner>();
         services.AddSingleton<FirmDataMover>();
+        services.AddSingleton<FirmMasterCopier>();
         services.AddSingleton<FirmMoveBoard>();
         services.AddScoped<IFirmMoves, FirmMoves>();
 

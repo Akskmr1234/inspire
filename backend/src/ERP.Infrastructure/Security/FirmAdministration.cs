@@ -29,6 +29,7 @@ public sealed class FirmAdministration : IFirmAdministration
     private readonly ICurrentUser _currentUser;
     private readonly FirmStoreProvisioner _provisioner;
     private readonly IAdministrativeReach _reach;
+    private readonly FirmMasterCopier _copier;
 
     /// <summary>Initialises a new instance of the <see cref="FirmAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
@@ -40,13 +41,15 @@ public sealed class FirmAdministration : IFirmAdministration
     /// Which firms the person signed in administers: a Firm Administrator sees and changes
     /// only their own, and adding a firm is for the administrators of the whole company.
     /// </param>
+    /// <param name="copier">Copies masters from one firm's books into another's.</param>
     public FirmAdministration(
         ConfigurationDbContext context,
         DatabaseSeeder seeder,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
         FirmStoreProvisioner provisioner,
-        IAdministrativeReach reach)
+        IAdministrativeReach reach,
+        FirmMasterCopier copier)
     {
         _context = context;
         _seeder = seeder;
@@ -54,6 +57,7 @@ public sealed class FirmAdministration : IFirmAdministration
         _currentUser = currentUser;
         _provisioner = provisioner;
         _reach = reach;
+        _copier = copier;
     }
 
     /// <inheritdoc />
@@ -282,6 +286,92 @@ public sealed class FirmAdministration : IFirmAdministration
         }
 
         return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<CopyMastersResult>> CopyMastersAsync(
+        Guid firmId,
+        CopyMastersRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        // Reading one firm's books and writing another's is the company's decision, as
+        // adding the firm was.
+        if (!(await _reach.ReadAsync(cancellationToken)).Unrestricted)
+        {
+            return Result.Failure<CopyMastersResult>(Error.Forbidden(
+                "Firm.CompanyAdministratorsOnly",
+                "Only an administrator of the whole company can copy masters between firms."));
+        }
+
+        Result<IReadOnlyList<string>> masters = CopiedMasters.WithNeeds(request.Masters);
+
+        if (masters.IsFailure)
+        {
+            return Result.Failure<CopyMastersResult>(masters.Error);
+        }
+
+        if (request.FromFirmId == firmId)
+        {
+            return Result.Failure<CopyMastersResult>(Error.Validation(
+                "Firm.CopyFromItself", "Choose another firm to copy from."));
+        }
+
+        FirmId to = new(firmId);
+        FirmId from = new(request.FromFirmId);
+
+        // Both of the company's: the filter on firms keeps another company's out of sight.
+        Firm? target = await _context.Firms.AsNoTracking()
+            .Include(firm => firm.Branches)
+            .FirstOrDefaultAsync(firm => firm.Id == to, cancellationToken);
+
+        if (target is null)
+        {
+            return Result.Failure<CopyMastersResult>(Error.NotFound(
+                "Firm.NotFound", "There is no such firm."));
+        }
+
+        if (!await _context.Firms.AnyAsync(firm => firm.Id == from, cancellationToken))
+        {
+            return Result.Failure<CopyMastersResult>(Error.NotFound(
+                "Firm.CopySourceNotFound", "There is no such firm to copy from."));
+        }
+
+        Branch? head = target.Branches.FirstOrDefault(branch => branch.IsHeadOffice)
+            ?? target.Branches.FirstOrDefault();
+
+        if (head is null)
+        {
+            return Result.Failure<CopyMastersResult>(Error.Conflict(
+                "Firm.NoHeadOffice", "The firm has no branch for its warehouses to be in."));
+        }
+
+        MasterCopyOrder order = new(
+            _tenantContext.TenantId,
+            from,
+            to,
+            head.Id,
+            _currentUser.IsAuthenticated ? _currentUser.UserId.Value : Guid.Empty,
+            target.BaseCurrency.Code,
+            masters.Value);
+
+        IReadOnlyList<CopiedRecords> records;
+
+        try
+        {
+            records = await _copier.CopyAsync(order, cancellationToken);
+        }
+        catch (Npgsql.PostgresException clash) when (clash.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation)
+        {
+            // Another copy, or somebody adding a record, got there first: the whole copy was
+            // undone, and the same request again finds what that added and keeps it.
+            return Result.Failure<CopyMastersResult>(Error.Conflict(
+                "Firm.CopyClashed",
+                "A record with the same code was added to the firm while copying. Nothing was copied; try again."));
+        }
+
+        return Result.Success(new CopyMastersResult(request.FromFirmId, firmId, masters.Value, records));
     }
 
     private async Task<Firm?> CurrentFirmAsync(CancellationToken cancellationToken) =>

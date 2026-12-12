@@ -205,6 +205,31 @@ public sealed class FirmsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Copies masters into a firm from another firm of the company: those chosen, with what
+    /// they need. What the firm already has is kept as it is.
+    /// </summary>
+    /// <param name="id">The firm to copy into.</param>
+    /// <param name="request">The firm to copy from, and which masters.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>What was copied.</returns>
+    [HttpPost("{id:guid}/copy-masters")]
+    [RequiresPermission("platform", "firm", "create")]
+    [ProducesResponseType(typeof(CopyMastersResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CopyMastersAsync(
+        Guid id,
+        [FromBody] CopyMastersRequest request,
+        CancellationToken cancellationToken)
+    {
+        Result<CopyMastersResult> result = await _firms.CopyMastersAsync(id, request, cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>
     /// Refuses somebody who administers only their own firms: which database a firm's books
     /// are kept in, and moving them, are the company's decisions.
     /// </summary>
