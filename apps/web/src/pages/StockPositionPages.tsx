@@ -13,6 +13,7 @@ import {
   GodownFilter,
 } from '@/components/StockFilters';
 import { trim } from '@/pages/StockOperationsPage';
+import { useCurrency } from '@/lib/currency';
 import type { ApiError } from '@/lib/api';
 import { useProductThumbnails } from '@/lib/photos';
 import { moneyAlways } from '@/lib/money';
@@ -232,13 +233,14 @@ function Totals({
   readonly children?: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
 
   return (
     <div className="flex flex-wrap gap-2 text-sm">
       <Figure label={t('stockPosition.totalQuantity')} value={trim(quantity)} />
       <Figure
         label={t('stockPosition.totalValue')}
-        value={`${moneyAlways(value)} ${currency}`}
+        value={`${named.label(currency)} ${moneyAlways(value)}`}
       />
       {children}
     </div>

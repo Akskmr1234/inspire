@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { AsAtControls, EmptyState, ReportFrame } from '@/components/ReportFrame';
+import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 import { moneyAlways } from '@/lib/money';
 
@@ -183,6 +184,7 @@ function BillWise({
   readonly side: 'debtors' | 'creditors';
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
   const navigate = useNavigate();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
@@ -209,12 +211,12 @@ function BillWise({
         <Total label={t('outstanding.parties')} value={String(data.parties.length)} />
         <Total
           label={t('outstanding.totalOutstanding')}
-          value={`${moneyAlways(data.totalOutstanding)} ${data.currency}`}
+          value={`${named.label(data.currency)} ${moneyAlways(data.totalOutstanding)}`}
           strong
         />
         <Total
           label={t('outstanding.totalOverdue')}
-          value={`${moneyAlways(data.totalOverdue)} ${data.currency}`}
+          value={`${named.label(data.currency)} ${moneyAlways(data.totalOverdue)}`}
           warn={data.totalOverdue > 0}
         />
       </dl>
@@ -326,6 +328,7 @@ function BillWise({
 
 function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
   // The server names its buckets in English ("1-30 days", "Over 90 days"); read the
   // numbers back out so the headings follow the screen's language.
   const labels = useMemo(
@@ -402,7 +405,7 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
                 </td>
               ))}
               <td className="cell-numeric">
-                {moneyAlways(data.total)} {data.currency}
+                {named.label(data.currency)} {moneyAlways(data.total)}
               </td>
             </tr>
           </tfoot>

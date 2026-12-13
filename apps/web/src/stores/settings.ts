@@ -131,6 +131,25 @@ export interface AppSettings {
    */
   readonly decimals: number;
   /**
+   * The country the firm trades in, as an ISO code; blank until chosen. Choosing one in
+   * Settings fills in the currency below, each part of which can then be corrected.
+   */
+  readonly country: string;
+  /** The currency's code, as documents carry it: INR, AED. Blank for the firm's own. */
+  readonly currencyCode: string;
+  /** The currency's symbol, printed beside amounts: ₹, د.إ. */
+  readonly currencySymbol: string;
+  /** The main unit as an amount in words names it: Rupees, Dirhams. */
+  readonly currencyUnit: string;
+  /** The subunit: Paise, Fils. */
+  readonly currencySubunit: string;
+  /** The main unit in Arabic, for bilingual prints. */
+  readonly currencyUnitArabic: string;
+  /** The subunit in Arabic. */
+  readonly currencySubunitArabic: string;
+  /** Whether an amount in words counts in lakhs and crores rather than millions. */
+  readonly indianNumbering: boolean;
+  /**
    * The places a particular branch shows, keyed by branch identifier.
    *
    * Branches keep their own numbering and print formats, and a firm running a
@@ -366,6 +385,14 @@ const DEFAULTS: AppSettings = {
   defaultCharges: NO_DEFAULT_CHARGES,
   pageSize: 25,
   decimals: 2,
+  country: '',
+  currencyCode: '',
+  currencySymbol: '',
+  currencyUnit: '',
+  currencySubunit: '',
+  currencyUnitArabic: '',
+  currencySubunitArabic: '',
+  indianNumbering: false,
   decimalsByBranch: {},
   quantityDecimals: 2,
   enableDeviceAttributes: true,

@@ -16,7 +16,7 @@ import { DefaultSelectionSettings } from '@/components/settings/DefaultSelection
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
 import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
-import { currentBranchId, type ApiError } from '@/lib/api';
+import { currentBranchId, currentFirmId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import {
   listMaster,
@@ -42,6 +42,9 @@ import {
   type ChargeSetup,
 } from '@/lib/charges';
 import { useMoney } from '@/lib/money';
+import { useCurrency } from '@/lib/currency';
+import { COUNTRY_CURRENCIES, currencyOfCountry } from '@/lib/currencies';
+import { listFirms, type FirmSummary } from '@/lib/firms';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { populateSampleTransactions } from '@/lib/sampleData';
 import { statesFor, TaxRegime } from '@/lib/states';
@@ -99,6 +102,129 @@ function Cards({ children }: { readonly children: React.ReactNode }): React.JSX.
 }
 
 // ------------------------------------------------------------------------- general
+
+/**
+ * The country the firm trades in and its currency: choosing a country fills in the code,
+ * the symbol, the names of the unit and subunit and the decimal places, each of which can
+ * then be corrected. Printed bills and reports name amounts with them.
+ */
+function CurrencyFields(): React.JSX.Element {
+  const { t } = useTranslation();
+  const settings = useSettings();
+  const currency = useCurrency();
+  const { moneyAlways } = useMoney();
+  const firms = useQuery<readonly FirmSummary[], ApiError>({
+    queryKey: ['platform-firms'],
+    queryFn: listFirms,
+    retry: false,
+  });
+  const here = currentFirmId();
+  const books =
+    firms.data?.find((firm) => firm.firmId === here)?.baseCurrency ??
+    firms.data?.[0]?.baseCurrency ??
+    '';
+  const code = settings.currencyCode.trim().toUpperCase();
+
+  return (
+    <>
+      <Field label={t('prefs.country')}>
+        <SearchSelect
+          value={settings.country}
+          label={t('prefs.country')}
+          placeholder={t('prefs.countryNone')}
+          clearable
+          onChange={(country) => {
+            const chosen = currencyOfCountry(country);
+            if (!chosen) {
+              settings.update({ country: '' });
+              return;
+            }
+            settings.update({
+              country,
+              currencyCode: chosen.code,
+              currencySymbol: chosen.symbol,
+              currencyUnit: chosen.unit,
+              currencySubunit: chosen.subunit,
+              currencyUnitArabic: chosen.unitArabic ?? '',
+              currencySubunitArabic: chosen.subunitArabic ?? '',
+              indianNumbering: chosen.indian === true,
+              decimals: chosen.decimals,
+            });
+          }}
+          options={COUNTRY_CURRENCIES.map((entry) => ({
+            value: entry.country,
+            label: `${entry.name} — ${entry.code} (${entry.symbol})`,
+          }))}
+        />
+      </Field>
+
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          label={t('prefs.currencyCode')}
+          value={settings.currencyCode}
+          maxLength={3}
+          onChange={(value) => settings.update({ currencyCode: value.toUpperCase() })}
+        />
+        <TextField
+          label={t('prefs.currencySymbol')}
+          value={settings.currencySymbol}
+          maxLength={8}
+          onChange={(currencySymbol) => settings.update({ currencySymbol })}
+        />
+        <TextField
+          label={t('prefs.currencyUnit')}
+          value={settings.currencyUnit}
+          maxLength={30}
+          placeholder="Rupees"
+          onChange={(currencyUnit) => settings.update({ currencyUnit })}
+        />
+        <TextField
+          label={t('prefs.currencySubunit')}
+          value={settings.currencySubunit}
+          maxLength={30}
+          placeholder="Paise"
+          onChange={(currencySubunit) => settings.update({ currencySubunit })}
+        />
+        <TextField
+          label={t('prefs.currencyUnitArabic')}
+          value={settings.currencyUnitArabic}
+          dir="rtl"
+          maxLength={30}
+          onChange={(currencyUnitArabic) => settings.update({ currencyUnitArabic })}
+        />
+        <TextField
+          label={t('prefs.currencySubunitArabic')}
+          value={settings.currencySubunitArabic}
+          dir="rtl"
+          maxLength={30}
+          onChange={(currencySubunitArabic) => settings.update({ currencySubunitArabic })}
+        />
+      </div>
+
+      <CheckField
+        label={t('prefs.indianNumbering')}
+        checked={settings.indianNumbering}
+        onChange={(indianNumbering) => settings.update({ indianNumbering })}
+      />
+
+      {code !== '' && (
+        <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-ink-muted">
+          <span className="font-medium text-ink">
+            {currency.label(code)} {moneyAlways(120050.5)}
+          </span>
+          {' · '}
+          {currency.words(120050.5, code)}
+        </p>
+      )}
+
+      {code !== '' && books !== '' && books !== code && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          {t('prefs.currencyOtherBooks', { books, code })}
+        </p>
+      )}
+    </>
+  );
+}
 
 /**
  * Which field a new record's form starts in, chosen for each master separately:
@@ -293,13 +419,15 @@ export function GeneralSettings(): React.JSX.Element {
       </SettingsCard>
 
       <SettingsCard
-        title={t('settings.decimalsTitle')}
+        title={t('prefs.currencyTitle')}
         hint={
           branchId === null
             ? t('settings.decimalsHintFirm')
             : t('settings.decimalsHintBranch')
         }
       >
+        <CurrencyFields />
+
         <SelectField
           label={t('settings.decimals')}
           hint={t('settings.decimalsFieldHint')}

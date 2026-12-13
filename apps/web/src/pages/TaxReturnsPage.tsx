@@ -3,6 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ReportFrame, ReportSkeleton, moneyAlways } from '@/components/ReportFrame';
+import { useCurrency } from '@/lib/currency';
 import type { ApiError } from '@/lib/api';
 import {
   componentName,
@@ -44,6 +45,7 @@ function today(): string {
  */
 export function TaxReturnsPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
 
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(today());
@@ -129,7 +131,7 @@ export function TaxReturnsPage(): React.JSX.Element {
             </ViewTab>
 
             <span className="ms-auto text-xs text-ink-muted">
-              {regimeName(data.regime, t)} · {data.currency}
+              {regimeName(data.regime, t)} · {named.label(data.currency)}
             </span>
           </div>
 

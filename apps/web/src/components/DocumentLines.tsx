@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { type SelectOption } from '@/components/SearchSelect';
 import { AdditionalLedgerList } from '@/components/AdditionalLedgerList';
 import { ProductThumbnail } from '@/components/product/ProductThumbnail';
+import { useCurrency } from '@/lib/currency';
 import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
 import type { ProductSummary } from '@/lib/products';
@@ -564,6 +565,7 @@ export function DocumentTotals({
   const { t } = useTranslation();
   const { moneyAlways } = useMoney();
   const taxOn = useTaxOn();
+  const named = useCurrency();
 
   const net = gross - discount;
   const total = net + tax + charges + rounding;
@@ -614,7 +616,7 @@ export function DocumentTotals({
 
       <Line
         label={t('documents.total')}
-        value={`${moneyAlways(total)}${currency ? ` ${currency}` : ''}`}
+        value={`${moneyAlways(total)}${currency ? ` ${named.label(currency)}` : ''}`}
         strong
       />
     </dl>

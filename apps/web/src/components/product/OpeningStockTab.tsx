@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useCurrency } from '@/lib/currency';
 import { ApiError } from '@/lib/api';
 import { listMaster, type UnitSummary, type WarehouseSummary } from '@/lib/inventory';
 import { moneyAlways } from '@/lib/money';
@@ -70,6 +71,7 @@ export function OpeningStockTab({
   readonly units: readonly UnitSummary[];
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
   const queryClient = useQueryClient();
   const { preferredWarehouseId } = useSettings();
   const godownsOn = useGodownsOn();
@@ -502,7 +504,8 @@ export function OpeningStockTab({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink">{t('openingStock.entered')}</h3>
           <span className="text-xs text-ink-muted tabular-nums">
-            {totalQuantity} {stockUnit} · {moneyAlways(totalValue)} {product.currency}
+            {totalQuantity} {stockUnit} · {named.label(product.currency)}{' '}
+            {moneyAlways(totalValue)}
           </span>
         </div>
 

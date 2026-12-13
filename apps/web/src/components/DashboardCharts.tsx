@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { useCurrency } from '@/lib/currency';
 import type { ApiError } from '@/lib/api';
 import {
   LONGEST_PERIOD_DAYS,
@@ -311,7 +312,8 @@ function ChartCards({
   const { t } = useTranslation();
   const { language } = useSession();
   const { moneyAlways } = useMoney();
-  const currency = charts.currency;
+  const named = useCurrency();
+  const currency = charts.currency ? named.label(charts.currency) : charts.currency;
   const withCurrency = (note: string): string =>
     currency ? `${note} · ${currency}` : note;
 
