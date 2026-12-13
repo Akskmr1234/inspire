@@ -2185,7 +2185,7 @@ function EntryDialog({
       title={documentTitle}
       onClose={close}
       dirty={!editing && (itemCount > 0 || narration.trim() !== '')}
-      docked={holdable}
+      holdsOnLeave={holdable}
       {...(holdable && itemCount > 0 ? { onHold: hold } : {})}
     >
       <InvoiceHeader
