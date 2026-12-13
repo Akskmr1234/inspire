@@ -1111,7 +1111,24 @@ function Navigation({
       )}
 
       {menu.data?.items.map((entry) =>
-        !collapsed && !entry.route ? (
+        // Pointing at a section lays its screens out beside the sidebar, open or folded,
+        // and whether the sidebar is wide or narrow.
+        collapsed && !entry.route ? (
+          <CollapsedGroup
+            key={entry.id}
+            entry={entry}
+            language={language}
+            active={entry.code === activeGroup}
+            flown={flyout.anchor?.code === entry.code}
+            onHover={(element) => flyout.hover(entry.code, element)}
+            onShow={(element) =>
+              flyout.anchor?.code === entry.code
+                ? flyout.close()
+                : flyout.show(entry.code, element)
+            }
+            onLeave={flyout.leave}
+          />
+        ) : !entry.route ? (
           <SidebarGroup
             key={entry.id}
             entry={entry}
@@ -1121,10 +1138,7 @@ function Navigation({
             flown={flyout.anchor?.code === entry.code}
             onToggle={() => toggle(entry.code)}
             onNavigate={onNavigate}
-            onHover={(element) =>
-              // An open section shows its entries already; the panel is for the folded.
-              open.has(entry.code) ? flyout.leave() : flyout.hover(entry.code, element)
-            }
+            onHover={(element) => flyout.hover(entry.code, element)}
             onLeave={flyout.leave}
           />
         ) : (
@@ -1138,7 +1152,7 @@ function Navigation({
         ),
       )}
 
-      {flown && flyout.anchor && !collapsed && (
+      {flown && flyout.anchor && (
         <NavFlyout
           entry={flown}
           anchor={flyout.anchor}
@@ -1152,6 +1166,52 @@ function Navigation({
         />
       )}
     </nav>
+  );
+}
+
+/**
+ * A top-level section of the narrow sidebar: its own icon, its screens laid out beside it
+ * when pointed at or clicked, rather than every screen's icon down the sidebar with no
+ * name to tell them apart.
+ */
+function CollapsedGroup({
+  entry,
+  language,
+  active,
+  flown,
+  onHover,
+  onShow,
+  onLeave,
+}: {
+  readonly entry: MenuEntry;
+  readonly language: string;
+  readonly active: boolean;
+  readonly flown: boolean;
+  readonly onHover: (element: HTMLElement) => void;
+  readonly onShow: (element: HTMLElement) => void;
+  readonly onLeave: () => void;
+}): React.JSX.Element {
+  const Icon = headingIconFor(entry.icon, entry.code);
+  const label = labelFor(entry, language);
+
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="true"
+      aria-expanded={flown}
+      onMouseEnter={(event) => onHover(event.currentTarget)}
+      onMouseLeave={onLeave}
+      onClick={(event) => onShow(event.currentTarget)}
+      className={clsx(
+        'nav-group justify-center px-0',
+        active && 'nav-group-active',
+        flown && 'nav-group-flown',
+      )}
+    >
+      <Icon />
+    </button>
   );
 }
 

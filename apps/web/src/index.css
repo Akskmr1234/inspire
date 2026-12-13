@@ -1581,7 +1581,7 @@
   /* The panel a main menu entry opens beside the sidebar when pointed at: every heading
      and screen of the section, in columns. See src/components/NavFlyout.tsx. */
   .nav-flyout {
-    @apply fixed z-40 grid max-h-[min(36rem,calc(100dvh-1rem))] w-max max-w-[min(46rem,calc(100vw-19rem))]
+    @apply fixed z-[45] grid max-h-[min(36rem,calc(100dvh-1rem))] w-max max-w-[min(46rem,calc(100vw-19rem))]
            animate-fade-in gap-x-5 gap-y-1 overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float;
   }
 
