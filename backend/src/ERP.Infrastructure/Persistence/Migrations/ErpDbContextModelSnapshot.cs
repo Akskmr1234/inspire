@@ -3439,6 +3439,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
                     b.Property<DateTimeOffset?>("ModifiedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_at_utc");
@@ -3482,6 +3486,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasIndex("FirmId", "Code")
                         .IsUnique()
                         .HasDatabaseName("ix_tax_slabs_code");
+
+                    b.HasIndex(new[] { "FirmId" }, "ix_tax_slabs_primary")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tax_slabs_primary")
+                        .HasFilter("is_primary = true");
 
                     b.ToTable("tax_slabs", (string)null);
                 });
@@ -3616,6 +3625,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
                     b.Property<bool>("IsTransit")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3668,6 +3681,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasIndex("FirmId", "Code")
                         .IsUnique()
                         .HasDatabaseName("ix_warehouses_code");
+
+                    b.HasIndex(new[] { "FirmId" }, "ix_warehouses_primary")
+                        .IsUnique()
+                        .HasDatabaseName("ix_warehouses_primary")
+                        .HasFilter("is_primary = true");
 
                     b.ToTable("warehouses", (string)null);
                 });

@@ -108,6 +108,7 @@ export function WarehousesPage(): React.JSX.Element {
       fetchRows={(includeInactive) =>
         listMaster<WarehouseSummary>('warehouses', includeInactive)
       }
+      hideRow={(row) => row.isPrimary === true}
       columns={columns}
       rowKey={(row) => row.id}
       addForm={(run, busy) => <AddWarehouse run={run} busy={busy} />}

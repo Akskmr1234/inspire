@@ -2926,7 +2926,7 @@ const en = {
     status: 'Status',
     active: 'Active',
     inactive: 'Inactive',
-    headOffice: 'Head office',
+    headOffice: 'Primary',
     switch: 'Branch',
     accessHint:
       "Each firm's branches are listed under it. Choose who may work in each under Settings › Users.",
@@ -6455,7 +6455,7 @@ const ar = {
     status: 'الحالة',
     active: 'نشط',
     inactive: 'غير نشط',
-    headOffice: 'المركز الرئيسي',
+    headOffice: 'رئيسي',
     switch: 'الفرع',
     accessHint:
       'تظهر فروع كل شركة تحتها. اختر من يعمل في كل فرع من الإعدادات › المستخدمون.',

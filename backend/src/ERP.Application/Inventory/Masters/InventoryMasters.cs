@@ -107,6 +107,7 @@ public sealed record ListWarehousesQuery(bool IncludeInactive = false)
 /// Whether it is the goods-in-transit location, which the stock screens leave out of their
 /// pickers because only a transfer request moves goods through it.
 /// </param>
+/// <param name="IsPrimary">Whether it is the firm's Primary warehouse, kept out of the master list.</param>
 public sealed record WarehouseSummary(
     Guid Id,
     string Code,
@@ -117,7 +118,8 @@ public sealed record WarehouseSummary(
     string? Address,
     bool IsDefault,
     bool IsActive,
-    bool IsTransit = false);
+    bool IsTransit = false,
+    bool IsPrimary = false);
 
 /// <summary>Reads the inventory masters for a firm.</summary>
 public interface IInventoryMasterReader

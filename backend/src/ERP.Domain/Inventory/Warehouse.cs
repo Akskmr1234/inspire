@@ -106,6 +106,14 @@ public sealed class Warehouse : AggregateRoot<WarehouseId>, IFirmScoped, IAudita
     /// </remarks>
     public bool IsTransit { get; private set; }
 
+    /// <summary>Gets whether this is the firm's Primary warehouse.</summary>
+    /// <remarks>
+    /// Kept out of the warehouse list, never cleared by a data reset, and never renamed or
+    /// withdrawn; there is one per firm, made the first time the firm's warehouses are
+    /// read, so stock always has somewhere to be. See <see cref="PrimaryCode"/>.
+    /// </remarks>
+    public bool IsPrimary { get; private set; }
+
     /// <inheritdoc />
     public DateTimeOffset CreatedAtUtc { get; private set; }
 

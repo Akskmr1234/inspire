@@ -21,6 +21,7 @@ public sealed record ListTaxSlabsQuery(bool IncludeInactive = false)
 /// <param name="Percentage">The percentage.</param>
 /// <param name="IsDefault">Whether new products start with it.</param>
 /// <param name="IsActive">Whether it may be given to products.</param>
+/// <param name="IsPrimary">Whether it is the firm's Primary rate, kept out of the master list.</param>
 public sealed record TaxSlabSummary(
     Guid Id,
     string Code,
@@ -28,7 +29,8 @@ public sealed record TaxSlabSummary(
     string? NameArabic,
     decimal Percentage,
     bool IsDefault,
-    bool IsActive);
+    bool IsActive,
+    bool IsPrimary = false);
 
 /// <summary>Adds a tax rate.</summary>
 /// <param name="Code">The code; made from the name when left blank.</param>
@@ -106,6 +108,12 @@ public interface ITaxSlabRepository
     /// <returns>The default, or null when the firm has none.</returns>
     Task<TaxSlab?> FindDefaultAsync(FirmId firmId, CancellationToken cancellationToken = default);
 
+    /// <summary>Gives the firm its Primary rate if it has none yet.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes once the firm has one.</returns>
+    Task EnsurePrimaryAsync(FirmId firmId, CancellationToken cancellationToken = default);
+
     /// <summary>Adds a rate.</summary>
     /// <param name="slab">The rate.</param>
     void Add(TaxSlab slab);
@@ -182,6 +190,8 @@ public sealed class TaxSlabHandlers
             return Result.Failure<IReadOnlyList<TaxSlabSummary>>(firm.Error);
         }
 
+        await _slabs.EnsurePrimaryAsync(firm.Value, cancellationToken);
+
         IReadOnlyList<TaxSlab> slabs = await _slabs.ListAsync(
             firm.Value, request.IncludeInactive, cancellationToken);
 
@@ -189,7 +199,7 @@ public sealed class TaxSlabHandlers
         [
             .. slabs.Select(slab => new TaxSlabSummary(
                 slab.Id.Value, slab.Code, slab.Name, slab.NameArabic, slab.Percentage,
-                slab.IsDefault, slab.IsActive)),
+                slab.IsDefault, slab.IsActive, slab.IsPrimary)),
         ]);
     }
 
@@ -261,6 +271,11 @@ public sealed class TaxSlabHandlers
 
         TaxSlab slab = found.Value;
 
+        if (slab.IsPrimary)
+        {
+            return MasterContext.PrimaryKept("tax rate");
+        }
+
         Result taken = await EnsurePercentageFreeAsync(
             slab.FirmId, request.Percentage, slab.Id, cancellationToken);
 
@@ -305,6 +320,11 @@ public sealed class TaxSlabHandlers
             return Result.Failure(found.Error);
         }
 
+        if (found.Value.IsPrimary && !request.IsActive)
+        {
+            return MasterContext.PrimaryKept("tax rate");
+        }
+
         if (request.IsActive)
         {
             found.Value.Activate();
@@ -345,7 +365,9 @@ public sealed class TaxSlabHandlers
     /// <remarks>
     /// Withdrawn rates count: two rates of the same percentage are two entries in every
     /// product's picker and two lines on the tax return for one tax, and the way back to
-    /// a withdrawn one is to restore it rather than to make another.
+    /// a withdrawn one is to restore it rather than to make another. The Primary rate does
+    /// not count: it stands for no tax at all, and a firm keeps its own exempt or
+    /// zero-rated rate beside it.
     /// </remarks>
     private async Task<Result> EnsurePercentageFreeAsync(
         FirmId firmId,
@@ -357,7 +379,9 @@ public sealed class TaxSlabHandlers
             firmId, includeInactive: true, cancellationToken);
 
         TaxSlab? holder = slabs.FirstOrDefault(slab =>
-            slab.Percentage == percentage && (except is null || slab.Id != except));
+            !slab.IsPrimary
+            && slab.Percentage == percentage
+            && (except is null || slab.Id != except));
 
         if (holder is null)
         {

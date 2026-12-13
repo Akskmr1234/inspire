@@ -81,7 +81,13 @@ public sealed class DataReset : IDataReset
         "DELETE FROM brands WHERE firm_id = @firm AND NOT is_primary",
         "UPDATE units_of_measure SET base_unit_id = NULL WHERE firm_id = @firm",
         "DELETE FROM units_of_measure WHERE firm_id = @firm",
-        "DELETE FROM warehouses WHERE firm_id = @firm",
+        // As is the Primary warehouse: stock always has somewhere to be.
+        "DELETE FROM warehouses WHERE firm_id = @firm AND NOT is_primary",
+        """
+        UPDATE warehouses SET is_default = true, is_active = true
+        WHERE firm_id = @firm AND is_primary
+          AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_default)
+        """,
         """
         DELETE FROM additional_ledgers WHERE firm_id = @firm AND ledger_id IN (
             SELECT id FROM ledgers WHERE firm_id = @firm AND NOT (code = ANY(@kept) OR is_primary))
@@ -153,7 +159,8 @@ public sealed class DataReset : IDataReset
             ["products"] = await _context.Products.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["parties"] = await _context.Ledgers.CountAsync(
                 x => x.FirmId == firmId && !kept.Contains(x.Code) && !x.IsPrimary, cancellationToken),
-            ["warehouses"] = await _context.Warehouses.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["warehouses"] = await _context.Warehouses.CountAsync(
+                x => x.FirmId == firmId && !x.IsPrimary, cancellationToken),
             ["categories"] = await _context.Categories.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["units"] = await _context.UnitsOfMeasure.CountAsync(x => x.FirmId == firmId, cancellationToken),
         };

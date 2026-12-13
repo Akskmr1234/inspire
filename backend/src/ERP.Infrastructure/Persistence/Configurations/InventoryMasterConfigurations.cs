@@ -192,6 +192,15 @@ public sealed class WarehouseConfiguration : IEntityTypeConfiguration<Warehouse>
             .HasFilter("is_default = true")
             .HasDatabaseName("ix_warehouses_default");
 
+        builder.Property(warehouse => warehouse.IsPrimary).IsRequired();
+
+        // One Primary warehouse per firm. Named, being a second index on the firm beside
+        // the one-default index above.
+        builder
+            .HasIndex(warehouse => warehouse.FirmId, "ix_warehouses_primary")
+            .IsUnique()
+            .HasFilter("is_primary = true");
+
         builder.HasIndex(warehouse => warehouse.TenantId).HasDatabaseName("ix_warehouses_tenant");
 
         ConfigurationConventions.ApplyAggregateConventions(builder);
@@ -218,11 +227,18 @@ public sealed class TaxSlabConfiguration : IEntityTypeConfiguration<TaxSlab>
         builder.Property(slab => slab.Percentage).HasPrecision(9, 4).IsRequired();
         builder.Property(slab => slab.IsDefault).IsRequired();
         builder.Property(slab => slab.IsActive).IsRequired();
+        builder.Property(slab => slab.IsPrimary).IsRequired();
 
         builder
             .HasIndex(slab => new { slab.FirmId, slab.Code })
             .IsUnique()
             .HasDatabaseName("ix_tax_slabs_code");
+
+        // One Primary tax rate per firm.
+        builder
+            .HasIndex(slab => slab.FirmId, "ix_tax_slabs_primary")
+            .IsUnique()
+            .HasFilter("is_primary = true");
 
         builder.HasIndex(slab => slab.TenantId).HasDatabaseName("ix_tax_slabs_tenant");
 

@@ -91,6 +91,7 @@ export function TaxRatesPage(): React.JSX.Element {
       editTitle={t('taxRates.edit')}
       queryKey="tax-rates"
       fetchRows={(includeInactive) => listTaxRates(includeInactive)}
+      hideRow={(row) => row.isPrimary === true}
       columns={columns}
       rowKey={(row) => row.id}
       addForm={(run, busy, rows) => <TaxRateForm rates={rows} run={run} busy={busy} />}

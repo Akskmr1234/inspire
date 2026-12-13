@@ -158,7 +158,7 @@ public sealed class BranchAdministration : IBranchAdministration
         if (!request.IsActive && branch.IsHeadOffice)
         {
             return Result.Failure<BranchSummary>(Error.BusinessRule(
-                "Branch.HeadOfficeActive", "The head office cannot be made inactive."));
+                "Branch.HeadOfficeActive", "The Primary branch (head office) cannot be made inactive."));
         }
 
         Apply(branch, request);

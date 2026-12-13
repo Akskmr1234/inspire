@@ -34,7 +34,10 @@ export function TaxRateForm({
   // The rate already carrying a percentage, named, or null.
   const duplicateOf = (value: string): string | null => {
     const twin = rates.find(
-      (rate) => rate.id !== record?.id && rate.percentage === Number(value),
+      (rate) =>
+        rate.id !== record?.id &&
+        rate.isPrimary !== true &&
+        rate.percentage === Number(value),
     );
     return twin ? t('taxRates.duplicate', { name: twin.name }) : null;
   };

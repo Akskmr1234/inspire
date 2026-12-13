@@ -51,6 +51,8 @@ export interface WarehouseSummary {
   readonly isActive: boolean;
   /** The goods-in-transit location, which only a transfer request moves goods through. */
   readonly isTransit?: boolean;
+  /** The firm's Primary godown: offered in pickers, kept out of the master list. */
+  readonly isPrimary?: boolean;
 }
 
 /**
