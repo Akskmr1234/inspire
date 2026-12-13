@@ -49,12 +49,14 @@ import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import {
   DECIMAL_CHOICES,
+  MASTER_FORMS,
   ratesFor,
   ROUND_TO_CHOICES,
   salesPaymentModeOf,
   useGodownsOn,
   useSettings,
   useTaxOn,
+  type MasterCursor,
   type OnlinePaymentType,
 } from '@/stores/settings';
 import { ledgerLabel, usePartyOption } from '@/lib/partyLabel';
@@ -97,6 +99,59 @@ function Cards({ children }: { readonly children: React.ReactNode }): React.JSX.
 }
 
 // ------------------------------------------------------------------------- general
+
+/**
+ * Which field a new record's form starts in, chosen for each master separately:
+ * the code, or the description (its name). An edit always starts on the name,
+ * because a saved record's code is rarely what is being changed.
+ */
+function MasterCursorSettings(): React.JSX.Element {
+  const { t } = useTranslation();
+  const chosen = useSettings((state) => state.masterCursor);
+  const update = useSettings((state) => state.update);
+  const choices: readonly MasterCursor[] = ['code', 'name'];
+
+  return (
+    <SettingsCard title={t('prefs.cursorTitle')}>
+      <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {MASTER_FORMS.map((form) => {
+          const current = chosen?.[form] ?? 'code';
+          const label = t(`prefs.cursorForms.${form}`);
+          return (
+            <li key={form} className="flex min-w-0 items-center justify-between gap-3">
+              <span className="truncate text-sm text-ink">{label}</span>
+              <div
+                role="radiogroup"
+                aria-label={label}
+                className="flex shrink-0 gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+              >
+                {choices.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    role="radio"
+                    aria-checked={current === choice}
+                    onClick={() =>
+                      update({ masterCursor: { ...chosen, [form]: choice } })
+                    }
+                    className={clsx(
+                      'rounded-md px-2 py-0.5 text-xs font-medium transition',
+                      current === choice
+                        ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
+                        : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
+                    )}
+                  >
+                    {choice === 'code' ? t('prefs.cursorCode') : t('prefs.cursorName')}
+                  </button>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </SettingsCard>
+  );
+}
 
 /** The firm's region and look, its tax, its decimals, its lists and its translation. */
 export function GeneralSettings(): React.JSX.Element {
@@ -164,6 +219,8 @@ export function GeneralSettings(): React.JSX.Element {
           ]}
         />
       </SettingsCard>
+
+      <MasterCursorSettings />
 
       <SettingsCard title={t('settings.taxTitle')} hint={t('settings.taxHint')}>
         <CheckField

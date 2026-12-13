@@ -23,7 +23,7 @@ import {
   required,
   useValidation,
 } from '@/lib/validation';
-import { useSettings, useTaxOn } from '@/stores/settings';
+import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 
 /**
  * The supplier master. A peer of the customer master of §12.1, which is what it is
@@ -206,6 +206,9 @@ function SupplierForm({
   readonly existing?: SupplierSummary;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // A new record starts where Settings says; a correction on its name, its code being fixed.
+  const chosen = useMasterCursor('suppliers');
+  const cursor = existing ? 'name' : chosen;
   const taxOn = useTaxOn();
   const regime = useSettings((state) => state.taxRegime);
 
@@ -328,6 +331,7 @@ function SupplierForm({
         ) : (
           <TextField
             label={t('masters.code')}
+            autoFocus={cursor === 'code'}
             value={draft.code}
             onChange={(value) => set('code', value)}
             error={errors['code']}
@@ -338,7 +342,7 @@ function SupplierForm({
         <TextField
           label={t('masters.name')}
           required
-          autoFocus
+          autoFocus={cursor === 'name'}
           value={draft.name}
           onChange={(value) => set('name', value)}
           error={errors['name']}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
 import { EditNamedMaster } from '@/components/EditNamedMaster';
 import { ArabicNameField } from '@/components/ArabicNameField';
@@ -125,6 +126,7 @@ function AddWarehouse({
   readonly busy: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const cursor = useMasterCursor('warehouses');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [nameArabic, setNameArabic] = useState('');
@@ -162,7 +164,7 @@ function AddWarehouse({
       <div className="form-grid">
         <TextField
           label={t('masters.code')}
-          autoFocus
+          autoFocus={cursor === 'code'}
           placeholder={t('masters.codeAuto')}
           value={code}
           onChange={setCode}
@@ -170,6 +172,7 @@ function AddWarehouse({
         />
         <TextField
           label={t('masters.name')}
+          autoFocus={cursor === 'name'}
           required
           value={name}
           onChange={setName}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
 import { Field, NumberField, SelectField, TextField } from '@/components/Form';
 import type { GridColumn } from '@/components/DataGrid';
@@ -225,6 +226,7 @@ function AddUnit({
   readonly rows: readonly UnitSummary[];
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const cursor = useMasterCursor('units');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
@@ -284,7 +286,7 @@ function AddUnit({
       <div className="form-grid">
         <TextField
           label={t('masters.code')}
-          autoFocus
+          autoFocus={cursor === 'code'}
           placeholder={t('masters.codeAuto')}
           value={code}
           onChange={setCode}
@@ -292,6 +294,7 @@ function AddUnit({
         />
         <TextField
           label={t('masters.name')}
+          autoFocus={cursor === 'name'}
           required
           value={name}
           onChange={setName}

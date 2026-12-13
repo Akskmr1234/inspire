@@ -27,7 +27,7 @@ import {
   type ProductSummary,
 } from '@/lib/products';
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
-import { useSettings, useTaxOn } from '@/stores/settings';
+import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
 
 /**
@@ -381,6 +381,7 @@ function AddProduct({
   ) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const cursor = useMasterCursor('products');
 
   const categories = useMasterRows<CategorySummary>('category');
   const brands = useMasterRows<BrandSummary>('brand');
@@ -519,7 +520,7 @@ function AddProduct({
       <div className="form-grid">
         <TextField
           label={t('masters.code')}
-          autoFocus
+          autoFocus={cursor === 'code'}
           value={code}
           onChange={setCode}
           error={errors['code']}
@@ -540,6 +541,7 @@ function AddProduct({
         <div className="sm:col-span-2">
           <TextField
             label={t('products.description')}
+            autoFocus={cursor === 'name'}
             required
             value={description}
             onChange={setDescription}
