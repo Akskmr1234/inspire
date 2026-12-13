@@ -797,6 +797,53 @@
     @apply p-4 sm:p-5;
   }
 
+  /*
+    The settings screen: group boxes that flow in columns - one on a phone, two on a
+    laptop, three on a wide screen - each as tall as its own settings, so a tab reads in
+    one window rather than as a column of half-empty cards to scroll past.
+  */
+  .settings-columns {
+    @apply columns-1 gap-3 lg:columns-2 2xl:columns-3;
+  }
+
+  .settings-group {
+    @apply mb-3 break-inside-avoid;
+  }
+
+  /* A table of its own, the payment types' say, spans every column. */
+  .settings-group-wide {
+    column-span: all;
+  }
+
+  /* The group's heading on a band of the surface below it, with the theme's colour as
+     a mark beside it: every group reads as a box, and every box the same way. */
+  .settings-group-head {
+    @apply flex items-center gap-2 rounded-t-xl border-b border-line bg-surface-2/70 px-3.5 py-2;
+  }
+
+  .settings-group-head::before {
+    content: '';
+    @apply h-3.5 w-1 shrink-0 rounded-full bg-brand-500;
+  }
+
+  .settings-group-body {
+    @apply space-y-2.5 px-3.5 py-3;
+  }
+
+  /* Switches sit closer together here than on a form: a group is a list of them. */
+  .settings-group-body .field-check {
+    @apply min-h-7;
+  }
+
+  .settings-group-body > .field:has(> .field-check):has(+ .field > .field-check) {
+    margin-block-end: 0.125rem;
+  }
+
+  /* A long list of switches, in two columns where the box is wide enough. */
+  .settings-switches {
+    @apply grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2;
+  }
+
   /* An inset region within a card: a filter strip, an add form, a totals block. */
   .panel {
     @apply rounded-xl border border-line bg-surface-2 p-3 sm:p-4;
@@ -2055,6 +2102,24 @@
   /* A text area keeps room for its lines under the caption. */
   .field-label + textarea.field-input {
     min-height: 5.5rem;
+  }
+
+  /* On the settings screen the boxes are a size smaller: a tab of them should fit in a
+     window, and nothing there is typed into for long. */
+  .settings-group-body
+    :is(
+      .field-label + .field-input,
+      .field-label + * > .field-input:first-child,
+      .field-label + * > :first-child > .field-input:first-child,
+      .field-label + * > :first-child > :first-child > .field-input:first-child
+    ) {
+    min-height: 2.75rem;
+    padding-top: 1.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .settings-group-body .field-label {
+    top: 0.3125rem;
   }
 
   /*

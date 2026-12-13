@@ -86,19 +86,27 @@ export function SettingsCard({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className={clsx('card card-body space-y-4', wide && 'lg:col-span-2')}>
-      <header className="border-b border-line pb-3">
-        <h2 className="text-sm font-semibold tracking-tight text-ink">{title}</h2>
+    <section className={clsx('settings-group card', wide && 'settings-group-wide')}>
+      <header className="settings-group-head">
+        <h2 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h2>
       </header>
 
-      <div className="space-y-3">{children}</div>
+      <div className="settings-group-body">{children}</div>
     </section>
   );
 }
 
-/** Two columns of cards on a wide screen, one on a narrow one. */
-function Cards({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
-  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{children}</div>;
+/**
+ * The cards of a settings tab, flowing in columns: one on a phone, two on a laptop and
+ * three on a wide screen, each card as tall as its own settings rather than as its
+ * neighbour's, so a tab reads in one window with little to scroll.
+ */
+export function Cards({
+  children,
+}: {
+  readonly children: React.ReactNode;
+}): React.JSX.Element {
+  return <div className="settings-columns">{children}</div>;
 }
 
 // ------------------------------------------------------------------------- general
@@ -283,27 +291,11 @@ function MasterCursorSettings(): React.JSX.Element {
 export function GeneralSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
-  const [ratesDraft, setRatesDraft] = useState(settings.taxRates.join(', '));
 
   // The branch this session is working in, whose decimal places the control below
   // sets. Null where the user holds none, and then the firm-wide value is edited.
   const branchId = currentBranchId();
   const { places } = useMoney();
-  const states = statesFor(settings.taxRegime);
-
-  const applyRates = (raw: string): void => {
-    const parsed = raw
-      .split(/[,\s]+/)
-      .map((piece) => Number(piece))
-      .filter((rate) => Number.isFinite(rate) && rate >= 0 && rate <= 100);
-
-    // An unparseable list leaves the stored rates alone. Emptying the picker because
-    // somebody was midway through typing "1" of "18" would be worse than ignoring the
-    // keystroke.
-    if (parsed.length > 0) {
-      settings.update({ taxRates: parsed });
-    }
-  };
 
   const decimalsLabel = (choice: number): string =>
     `${t('prefs.decimalPlaces', { count: choice })} — ${SAMPLE.toLocaleString(undefined, {
@@ -344,79 +336,23 @@ export function GeneralSettings(): React.JSX.Element {
             { value: 'nameOnly', label: t('prefs.partyNameOnly') },
           ]}
         />
+        <NumberField
+          label={t('settings.pageSize')}
+          hint={t('settings.pageSizeHint')}
+          min={5}
+          step="5"
+          value={String(settings.pageSize)}
+          onChange={(value) => {
+            const parsed = Number(value);
+
+            if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 500) {
+              settings.update({ pageSize: Math.round(parsed) });
+            }
+          }}
+        />
       </SettingsCard>
 
       <MasterCursorSettings />
-
-      <SettingsCard title={t('settings.taxTitle')} hint={t('settings.taxHint')}>
-        <CheckField
-          label={t('settings.taxEnabled')}
-          checked={settings.taxEnabled !== false}
-          onChange={(taxEnabled) => settings.update({ taxEnabled })}
-        />
-        <SelectField
-          label={t('settings.regime')}
-          value={settings.taxRegime}
-          onChange={(regime) => {
-            // The rates and the home state belong to the regime: a firm switched from
-            // VAT to GST would otherwise be offering 5% on a GST invoice and holding an
-            // emirate in the field that decides IGST.
-            const rates = ratesFor(regime);
-
-            settings.update({
-              taxRegime: regime,
-              taxRates: rates,
-              defaultTaxRate: rates.includes(settings.defaultTaxRate)
-                ? settings.defaultTaxRate
-                : (rates[0] ?? 0),
-              firmStateCode: '',
-            });
-
-            setRatesDraft(rates.join(', '));
-          }}
-          options={[
-            { value: TaxRegime.gccVat, label: t('settings.regimeVat') },
-            { value: TaxRegime.indiaGst, label: t('settings.regimeGst') },
-            { value: TaxRegime.none, label: t('settings.regimeNone') },
-          ]}
-        />
-
-        <Field
-          label={t('settings.firmState')}
-          hint={t('settings.firmStateHint')}
-          className={states.length === 0 ? 'opacity-50' : ''}
-        >
-          <SearchSelect
-            value={settings.firmStateCode}
-            onChange={(code) => settings.update({ firmStateCode: code })}
-            disabled={states.length === 0}
-            clearable
-            placeholder={t('settings.noState')}
-            label={t('settings.firmState')}
-            options={states.map((state) => ({
-              value: state.code,
-              label: `${state.code} — ${state.name}`,
-            }))}
-          />
-        </Field>
-
-        <TextField
-          label={t('settings.taxRates')}
-          hint={t('settings.taxRatesHint')}
-          value={ratesDraft}
-          onChange={(value) => {
-            setRatesDraft(value);
-            applyRates(value);
-          }}
-        />
-
-        <SelectField
-          label={t('settings.defaultTaxRate')}
-          value={settings.defaultTaxRate}
-          onChange={(rate) => settings.update({ defaultTaxRate: rate })}
-          options={settings.taxRates.map((rate) => ({ value: rate, label: `${rate}%` }))}
-        />
-      </SettingsCard>
 
       <SettingsCard
         title={t('prefs.currencyTitle')}
@@ -469,47 +405,6 @@ export function GeneralSettings(): React.JSX.Element {
             </button>
           </div>
         )}
-
-        <SelectField
-          label={t('settings.quantityDecimals')}
-          hint={t('settings.quantityDecimalsHint')}
-          value={String(settings.quantityDecimals ?? 2)}
-          onChange={(value) => settings.update({ quantityDecimals: Number(value) })}
-          options={DECIMAL_CHOICES.map((choice) => ({
-            value: String(choice),
-            label: t('prefs.decimalPlaces', { count: choice }),
-          }))}
-        />
-      </SettingsCard>
-
-      <SettingsCard title={t('settings.listsTitle')} hint={t('settings.listsHint')}>
-        <NumberField
-          label={t('settings.pageSize')}
-          hint={t('settings.pageSizeHint')}
-          min={5}
-          step="5"
-          value={String(settings.pageSize)}
-          onChange={(value) => {
-            const parsed = Number(value);
-
-            if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 500) {
-              settings.update({ pageSize: Math.round(parsed) });
-            }
-          }}
-        />
-
-        <div className="form-actions">
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => {
-              settings.reset();
-              setRatesDraft(useSettings.getState().taxRates.join(', '));
-            }}
-          >
-            {t('settings.reset')}
-          </button>
-        </div>
       </SettingsCard>
 
       <SettingsCard
@@ -651,66 +546,66 @@ export function SalesSettings(): React.JSX.Element {
   return (
     <Cards>
       <SettingsCard title={t('prefs.salesScreenTitle')}>
-        {screen.map((option) => (
-          <CheckField
-            key={option.key}
-            label={option.label}
-            checked={settings[option.key] !== false}
-            onChange={(checked) => settings.update({ [option.key]: checked })}
-          />
-        ))}
+        <div className="settings-switches">
+          {screen.map((option) => (
+            <CheckField
+              key={option.key}
+              label={option.label}
+              checked={settings[option.key] !== false}
+              onChange={(checked) => settings.update({ [option.key]: checked })}
+            />
+          ))}
+        </div>
       </SettingsCard>
 
-      <div className="space-y-4">
-        <SettingsCard title={t('prefs.salesRulesTitle')} hint={t('policies.hint')}>
-          <DefaultPicker
-            label={t('prefs.walkInCustomer')}
-            value={settings.walkInCustomerId}
-            onChange={(id) => settings.update({ walkInCustomerId: id })}
-            options={(customers.data ?? []).map((customer) => ({
-              value: customer.customerId,
-              ...partyOption(customer),
-            }))}
-            placeholder={t('prefs.primaryCustomer')}
-          />
-          <CheckField
-            label={t('prefs.namedCustomerForNonCash')}
-            checked={settings.namedCustomerForNonCash !== false}
-            onChange={(namedCustomerForNonCash) =>
-              settings.update({ namedCustomerForNonCash })
-            }
-          />
-          <PolicySettings only={['creditLimit', 'allowZeroValueSales']} />
-        </SettingsCard>
+      <SettingsCard title={t('prefs.salesRulesTitle')} hint={t('policies.hint')}>
+        <DefaultPicker
+          label={t('prefs.walkInCustomer')}
+          value={settings.walkInCustomerId}
+          onChange={(id) => settings.update({ walkInCustomerId: id })}
+          options={(customers.data ?? []).map((customer) => ({
+            value: customer.customerId,
+            ...partyOption(customer),
+          }))}
+          placeholder={t('prefs.primaryCustomer')}
+        />
+        <CheckField
+          label={t('prefs.namedCustomerForNonCash')}
+          checked={settings.namedCustomerForNonCash !== false}
+          onChange={(namedCustomerForNonCash) =>
+            settings.update({ namedCustomerForNonCash })
+          }
+        />
+        <PolicySettings only={['creditLimit', 'allowZeroValueSales']} />
+      </SettingsCard>
 
-        <SettingsCard title={t('prefs.salesPaymentTitle')}>
-          <SelectField<number>
-            label={t('prefs.defaultSalesPaymentMode')}
-            value={salesPaymentModeOf(settings)}
-            onChange={(mode) => settings.update({ defaultSalesPaymentMode: mode })}
-            options={[
-              { value: 2, label: t('paymentModes.cash') },
-              { value: 4, label: t('paymentModes.card') },
-              { value: 3, label: t('paymentModes.online') },
-              { value: 1, label: t('paymentModes.credit') },
-            ]}
-          />
-          <SelectField<number>
-            label={t('prefs.salesRoundTo')}
-            value={settings.salesRoundTo}
-            onChange={(unit) => settings.update({ salesRoundTo: unit })}
-            options={ROUND_TO_CHOICES.map((unit) => ({
-              value: unit,
-              label:
-                unit === 0
-                  ? t('prefs.noRounding')
-                  : t('prefs.roundToNearest', { unit: moneyAlways(unit) }),
-            }))}
-          />
-        </SettingsCard>
-      </div>
+      <SettingsCard title={t('prefs.salesPaymentTitle')}>
+        <SelectField<number>
+          label={t('prefs.defaultSalesPaymentMode')}
+          value={salesPaymentModeOf(settings)}
+          onChange={(mode) => settings.update({ defaultSalesPaymentMode: mode })}
+          options={[
+            { value: 2, label: t('paymentModes.cash') },
+            { value: 4, label: t('paymentModes.card') },
+            { value: 3, label: t('paymentModes.online') },
+            { value: 1, label: t('paymentModes.credit') },
+          ]}
+        />
+        <SelectField<number>
+          label={t('prefs.salesRoundTo')}
+          value={settings.salesRoundTo}
+          onChange={(unit) => settings.update({ salesRoundTo: unit })}
+          options={ROUND_TO_CHOICES.map((unit) => ({
+            value: unit,
+            label:
+              unit === 0
+                ? t('prefs.noRounding')
+                : t('prefs.roundToNearest', { unit: moneyAlways(unit) }),
+          }))}
+        />
+      </SettingsCard>
 
-      <SettingsCard title={t('prefs.onlineTypesTitle')} wide>
+      <SettingsCard title={t('prefs.onlineTypesTitle')}>
         <Link
           to="/masters/online-payment-types"
           className="text-sm font-medium underline"
@@ -1071,6 +966,16 @@ export function InventorySettings(): React.JSX.Element {
           checked={settings.enableDeviceAttributes}
           onChange={(checked) => settings.update({ enableDeviceAttributes: checked })}
         />
+        <SelectField
+          label={t('settings.quantityDecimals')}
+          hint={t('settings.quantityDecimalsHint')}
+          value={String(settings.quantityDecimals ?? 2)}
+          onChange={(value) => settings.update({ quantityDecimals: Number(value) })}
+          options={DECIMAL_CHOICES.map((choice) => ({
+            value: String(choice),
+            label: t('prefs.decimalPlaces', { count: choice }),
+          }))}
+        />
       </SettingsCard>
 
       <SettingsCard title={t('prefs.stockRulesTitle')} hint={t('policies.hint')}>
@@ -1111,6 +1016,103 @@ export function InventorySettings(): React.JSX.Element {
   );
 }
 
+/**
+ * Whether the firm charges tax, under which regime, from which state, and at which
+ * rates. Under Accounts: it decides what every sale and purchase posts.
+ */
+function TaxSettingsCard(): React.JSX.Element {
+  const { t } = useTranslation();
+  const settings = useSettings();
+  const [ratesDraft, setRatesDraft] = useState(settings.taxRates.join(', '));
+  const states = statesFor(settings.taxRegime);
+
+  const applyRates = (raw: string): void => {
+    const parsed = raw
+      .split(/[,\s]+/)
+      .map((piece) => Number(piece))
+      .filter((rate) => Number.isFinite(rate) && rate >= 0 && rate <= 100);
+
+    // An unparseable list leaves the stored rates alone. Emptying the picker because
+    // somebody was midway through typing "1" of "18" would be worse than ignoring the
+    // keystroke.
+    if (parsed.length > 0) {
+      settings.update({ taxRates: parsed });
+    }
+  };
+
+  return (
+    <SettingsCard title={t('settings.taxTitle')} hint={t('settings.taxHint')}>
+      <CheckField
+        label={t('settings.taxEnabled')}
+        checked={settings.taxEnabled !== false}
+        onChange={(taxEnabled) => settings.update({ taxEnabled })}
+      />
+      <SelectField
+        label={t('settings.regime')}
+        value={settings.taxRegime}
+        onChange={(regime) => {
+          // The rates and the home state belong to the regime: a firm switched from
+          // VAT to GST would otherwise be offering 5% on a GST invoice and holding an
+          // emirate in the field that decides IGST.
+          const rates = ratesFor(regime);
+
+          settings.update({
+            taxRegime: regime,
+            taxRates: rates,
+            defaultTaxRate: rates.includes(settings.defaultTaxRate)
+              ? settings.defaultTaxRate
+              : (rates[0] ?? 0),
+            firmStateCode: '',
+          });
+
+          setRatesDraft(rates.join(', '));
+        }}
+        options={[
+          { value: TaxRegime.gccVat, label: t('settings.regimeVat') },
+          { value: TaxRegime.indiaGst, label: t('settings.regimeGst') },
+          { value: TaxRegime.none, label: t('settings.regimeNone') },
+        ]}
+      />
+
+      <Field
+        label={t('settings.firmState')}
+        hint={t('settings.firmStateHint')}
+        className={states.length === 0 ? 'opacity-50' : ''}
+      >
+        <SearchSelect
+          value={settings.firmStateCode}
+          onChange={(code) => settings.update({ firmStateCode: code })}
+          disabled={states.length === 0}
+          clearable
+          placeholder={t('settings.noState')}
+          label={t('settings.firmState')}
+          options={states.map((state) => ({
+            value: state.code,
+            label: `${state.code} — ${state.name}`,
+          }))}
+        />
+      </Field>
+
+      <TextField
+        label={t('settings.taxRates')}
+        hint={t('settings.taxRatesHint')}
+        value={ratesDraft}
+        onChange={(value) => {
+          setRatesDraft(value);
+          applyRates(value);
+        }}
+      />
+
+      <SelectField
+        label={t('settings.defaultTaxRate')}
+        value={settings.defaultTaxRate}
+        onChange={(rate) => settings.update({ defaultTaxRate: rate })}
+        options={settings.taxRates.map((rate) => ({ value: rate, label: `${rate}%` }))}
+      />
+    </SettingsCard>
+  );
+}
+
 // ------------------------------------------------------------------------- accounts
 
 /** The accounts money moves through unless another is chosen, bill-wise settlement, and the years. */
@@ -1121,6 +1123,8 @@ export function AccountsSettings(): React.JSX.Element {
 
   return (
     <Cards>
+      <TaxSettingsCard />
+
       <SettingsCard title={t('prefs.accountsTitle')} hint={t('prefs.accountsHint')}>
         <DefaultPicker
           label={t('prefs.defaultCash')}
@@ -1166,45 +1170,43 @@ export function AccountsSettings(): React.JSX.Element {
         />
       </SettingsCard>
 
-      <div className="space-y-4">
-        <SettingsCard
-          title={t('prefs.billWiseReceiptsTitle')}
-          hint={t('prefs.billWiseHint')}
-        >
-          <CheckField
-            label={t('prefs.billWise')}
-            hint={t('prefs.billWiseReceiptsHint')}
-            checked={settings.billWiseReceipts}
-            onChange={(billWiseReceipts) => settings.update({ billWiseReceipts })}
-          />
-          <CheckField
-            label={t('prefs.fillBills')}
-            hint={t('prefs.fillBillsHint')}
-            checked={settings.fillBillsOnReceipts}
-            disabled={!settings.billWiseReceipts}
-            onChange={(fillBillsOnReceipts) => settings.update({ fillBillsOnReceipts })}
-          />
-        </SettingsCard>
+      <SettingsCard
+        title={t('prefs.billWiseReceiptsTitle')}
+        hint={t('prefs.billWiseHint')}
+      >
+        <CheckField
+          label={t('prefs.billWise')}
+          hint={t('prefs.billWiseReceiptsHint')}
+          checked={settings.billWiseReceipts}
+          onChange={(billWiseReceipts) => settings.update({ billWiseReceipts })}
+        />
+        <CheckField
+          label={t('prefs.fillBills')}
+          hint={t('prefs.fillBillsHint')}
+          checked={settings.fillBillsOnReceipts}
+          disabled={!settings.billWiseReceipts}
+          onChange={(fillBillsOnReceipts) => settings.update({ fillBillsOnReceipts })}
+        />
+      </SettingsCard>
 
-        <SettingsCard
-          title={t('prefs.billWisePaymentsTitle')}
-          hint={t('prefs.billWiseHint')}
-        >
-          <CheckField
-            label={t('prefs.billWise')}
-            hint={t('prefs.billWisePaymentsHint')}
-            checked={settings.billWisePayments}
-            onChange={(billWisePayments) => settings.update({ billWisePayments })}
-          />
-          <CheckField
-            label={t('prefs.fillBills')}
-            hint={t('prefs.fillBillsHint')}
-            checked={settings.fillBillsOnPayments}
-            disabled={!settings.billWisePayments}
-            onChange={(fillBillsOnPayments) => settings.update({ fillBillsOnPayments })}
-          />
-        </SettingsCard>
-      </div>
+      <SettingsCard
+        title={t('prefs.billWisePaymentsTitle')}
+        hint={t('prefs.billWiseHint')}
+      >
+        <CheckField
+          label={t('prefs.billWise')}
+          hint={t('prefs.billWisePaymentsHint')}
+          checked={settings.billWisePayments}
+          onChange={(billWisePayments) => settings.update({ billWisePayments })}
+        />
+        <CheckField
+          label={t('prefs.fillBills')}
+          hint={t('prefs.fillBillsHint')}
+          checked={settings.fillBillsOnPayments}
+          disabled={!settings.billWisePayments}
+          onChange={(fillBillsOnPayments) => settings.update({ fillBillsOnPayments })}
+        />
+      </SettingsCard>
 
       <SettingsCard title={t('years.title')} hint={t('years.hint')} wide>
         <FinancialYearsSettings />
@@ -1596,6 +1598,20 @@ export function DataSettings(): React.JSX.Element {
           <Link to="/settings/data" className="btn-secondary btn-sm">
             {t('prefs.clearData')}
           </Link>
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title={t('prefs.resetTitle')}>
+        <div>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => {
+              if (window.confirm(t('prefs.resetConfirm'))) useSettings.getState().reset();
+            }}
+          >
+            {t('settings.reset')}
+          </button>
         </div>
       </SettingsCard>
 
