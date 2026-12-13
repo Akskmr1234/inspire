@@ -56,17 +56,22 @@ public interface ITokenService
 /// with, so a user looking at where they are signed in can be told which one is
 /// this device.
 /// </param>
+/// <param name="MustCompleteProfile">
+/// Whether the client must ask the user for their email address and name before
+/// anything else.
+/// </param>
 public sealed record AccessTokenRequest(
     UserId UserId,
     TenantId TenantId,
     string UserName,
     string DisplayName,
-    string Email,
+    string? Email,
     IReadOnlyCollection<FirmId> FirmIds,
     IReadOnlyCollection<BranchId> BranchIds,
     IReadOnlyCollection<string> Roles,
     bool MustChangePassword,
-    Guid? SessionId = null);
+    Guid? SessionId = null,
+    bool MustCompleteProfile = false);
 
 /// <summary>A signed access token and its expiry.</summary>
 /// <param name="Value">The encoded JWT.</param>

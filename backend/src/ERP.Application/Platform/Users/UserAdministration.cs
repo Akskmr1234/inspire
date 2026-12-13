@@ -14,10 +14,13 @@ namespace ERP.Application.Platform.Users;
 /// <param name="LastLoginAtUtc">When they last signed in.</param>
 /// <param name="RoleIds">The roles they hold.</param>
 /// <param name="BranchIds">The branches they may work in.</param>
+/// <param name="MustCompleteProfile">Whether their next sign-in asks for their email address and name.</param>
+/// <param name="FirstName">Their first name, once they have given it.</param>
+/// <param name="LastName">Their last name, once they have given it.</param>
 public sealed record UserSummary(
     Guid UserId,
     string UserName,
-    string Email,
+    string? Email,
     string DisplayName,
     string? MobileNumber,
     bool IsActive,
@@ -25,7 +28,10 @@ public sealed record UserSummary(
     bool IsLockedOut,
     DateTimeOffset? LastLoginAtUtc,
     IReadOnlyList<Guid> RoleIds,
-    IReadOnlyList<Guid> BranchIds);
+    IReadOnlyList<Guid> BranchIds,
+    bool MustCompleteProfile = false,
+    string? FirstName = null,
+    string? LastName = null);
 
 /// <summary>A role as the administration screen lists it.</summary>
 /// <param name="RoleId">The role.</param>
@@ -73,8 +79,11 @@ public sealed record PermissionDefinition(
 
 /// <summary>A user as somebody enters or corrects them.</summary>
 /// <param name="UserName">What they sign in with. Fixed once created.</param>
-/// <param name="Email">Their email address.</param>
-/// <param name="DisplayName">The name shown on screens and documents.</param>
+/// <param name="Email">
+/// Their email address, or none: a new user gives it, with their first and last name, at
+/// their first sign-in.
+/// </param>
+/// <param name="DisplayName">The name shown on screens and documents; the user name where none is given.</param>
 /// <param name="MobileNumber">Their mobile number.</param>
 /// <param name="Password">
 /// A starting password, required for a new user and ignored on a correction; it has to be
@@ -88,8 +97,8 @@ public sealed record PermissionDefinition(
 /// </param>
 public sealed record SaveUserRequest(
     string UserName,
-    string Email,
-    string DisplayName,
+    string? Email,
+    string? DisplayName,
     string? MobileNumber,
     string? Password,
     IReadOnlyList<Guid> RoleIds,

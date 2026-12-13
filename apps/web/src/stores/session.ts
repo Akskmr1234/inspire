@@ -28,6 +28,8 @@ interface SessionState {
   readonly displayName: string | null;
   readonly tenantCode: string | null;
   readonly mustChangePassword: boolean;
+  /** The user's first sign-in: their email address and name are still to be given. */
+  readonly mustCompleteProfile: boolean;
   readonly permissions: ReadonlySet<string>;
   readonly theme: Theme;
   /**
@@ -58,6 +60,8 @@ interface SessionState {
   /** Finishes a sign-in whose second factor has passed. */
   completeSignIn: (auth: api.AuthenticationResponse, tenantCode: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Completes a first sign-in, and carries on signed in. */
+  completeProfile: (body: api.CompleteProfileBody) => Promise<void>;
   signOut: () => Promise<void>;
   setTheme: (theme: Theme) => void;
   /** Applies the theme the person's role, branch or firm chose for them. */
@@ -335,6 +339,7 @@ export const useSession = create<SessionState>((set, get) => ({
   displayName: api.getStoredDisplayName(),
   tenantCode: api.getStoredTenantCode(),
   mustChangePassword: false,
+  mustCompleteProfile: false,
   permissions: new Set<string>(),
   theme: readTheme(),
   assignedTheme: null,
@@ -347,7 +352,12 @@ export const useSession = create<SessionState>((set, get) => ({
     const restored = await api.restoreSession();
 
     if (!restored) {
-      set({ status: 'signedOut', displayName: null, mustChangePassword: false });
+      set({
+        status: 'signedOut',
+        displayName: null,
+        mustChangePassword: false,
+        mustCompleteProfile: false,
+      });
       return;
     }
 
@@ -360,6 +370,7 @@ export const useSession = create<SessionState>((set, get) => ({
       displayName,
       tenantCode,
       mustChangePassword: api.currentPasswordChangeRequired(),
+      mustCompleteProfile: api.currentProfileCompletionRequired(),
       permissions: new Set(permissions),
     });
 
@@ -400,6 +411,25 @@ export const useSession = create<SessionState>((set, get) => ({
       displayName,
       tenantCode: tenantCode || api.getStoredTenantCode(),
       mustChangePassword: auth.mustChangePassword,
+      mustCompleteProfile: auth.mustCompleteProfile === true,
+      permissions: new Set(permissions),
+    });
+  },
+
+  completeProfile: async (body) => {
+    const auth = await api.completeProfile(body);
+    const permissions = await api.fetchPermissions().catch(() => [...get().permissions]);
+
+    try {
+      localStorage.setItem('erp.displayName', auth.displayName);
+    } catch {
+      // Storage quota fallback.
+    }
+
+    set({
+      displayName: auth.displayName,
+      mustChangePassword: auth.mustChangePassword,
+      mustCompleteProfile: auth.mustCompleteProfile === true,
       permissions: new Set(permissions),
     });
   },

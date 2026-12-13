@@ -516,7 +516,12 @@ function Flags({ user }: { readonly user: UserSummary }): React.JSX.Element {
 
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      {user.mustChangePassword && (
+      {user.mustCompleteProfile === true && (
+        <span className="text-[11px] text-ink-muted">
+          {t('users.awaitingFirstSignIn')}
+        </span>
+      )}
+      {user.mustChangePassword && user.mustCompleteProfile !== true && (
         <span className="text-[11px] text-ink-muted">{t('users.mustChange')}</span>
       )}
       {user.isLockedOut && (
@@ -575,8 +580,8 @@ function UserDialog({
     mutationFn: () => {
       const body = {
         userName: userName.trim(),
-        email: email.trim(),
-        displayName: displayName.trim(),
+        email: email.trim() || null,
+        displayName: displayName.trim() || null,
         mobileNumber: mobile.trim() || null,
         password: user ? null : password,
         roleIds,
@@ -655,16 +660,16 @@ function UserDialog({
           label={t('users.displayName')}
           value={displayName}
           onChange={setDisplayName}
-          required
           maxLength={100}
+          {...(user ? {} : { hint: t('users.givenAtFirstSignIn') })}
         />
         <TextField
           label={t('users.email')}
           type="email"
           value={email}
           onChange={setEmail}
-          required
           maxLength={256}
+          {...(user ? {} : { hint: t('users.givenAtFirstSignIn') })}
         />
         <TextField
           label={t('users.mobile')}
@@ -814,7 +819,6 @@ function UserDialog({
           disabled={
             save.isPending ||
             userName.trim() === '' ||
-            email.trim() === '' ||
             roleIds.length === 0 ||
             (branches !== undefined &&
               branches.length > 0 &&

@@ -4,11 +4,14 @@ import { request } from '@/lib/api';
 export interface UserSummary {
   readonly userId: string;
   readonly userName: string;
-  readonly email: string;
+  /** None until the user gives it at their first sign-in. */
+  readonly email: string | null;
   readonly displayName: string;
   readonly mobileNumber: string | null;
   readonly isActive: boolean;
   readonly mustChangePassword: boolean;
+  /** Whether their first sign-in, giving their email address and name, is still to come. */
+  readonly mustCompleteProfile?: boolean;
   readonly isLockedOut: boolean;
   readonly lastLoginAtUtc: string | null;
   readonly roleIds: readonly string[];
@@ -64,8 +67,10 @@ export interface PermissionDefinition {
 
 export interface SaveUser {
   readonly userName: string;
-  readonly email: string;
-  readonly displayName: string;
+  /** Optional: the user gives it at their first sign-in. */
+  readonly email: string | null;
+  /** Optional: the user name stands in until they give their own. */
+  readonly displayName: string | null;
   readonly mobileNumber: string | null;
   /** A starting password for a new user, changed at their first sign-in. */
   readonly password: string | null;

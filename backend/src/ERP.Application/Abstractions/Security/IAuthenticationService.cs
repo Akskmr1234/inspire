@@ -69,13 +69,19 @@ public sealed record RefreshRequest(
 /// Set when the password was right but a second factor is still needed: the tokens are
 /// then empty, and the client finishes sign-in with the ticket.
 /// </param>
+/// <param name="MustCompleteProfile">
+/// Whether the client must ask the user for their email address, first name and last
+/// name before anything else: a user an administrator added gives them at their first
+/// sign-in.
+/// </param>
 public sealed record AuthenticationResponse(
     string AccessToken,
     DateTimeOffset ExpiresAtUtc,
     string RefreshToken,
     bool MustChangePassword,
     string DisplayName,
-    MfaChallenge? Mfa = null);
+    MfaChallenge? Mfa = null,
+    bool MustCompleteProfile = false);
 
 /// <summary>A second factor the user can finish signing in with.</summary>
 /// <param name="FactorId">The factor.</param>
@@ -206,7 +212,45 @@ public interface IAuthenticationService
         string currentPassword,
         string newPassword,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A user's first sign-in: they give their email address, first name and last name,
+    /// and a password of their own where the one they were given has to be changed.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="request">What they gave.</param>
+    /// <param name="userAgent">The client's user agent, recorded with the new sign-in.</param>
+    /// <param name="ipAddress">The client's address, recorded with the new sign-in.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>
+    /// A fresh sign-in, every other one ended where the password changed; or a validation
+    /// failure.
+    /// </returns>
+    Task<Result<AuthenticationResponse>> CompleteProfileAsync(
+        UserId userId,
+        CompleteProfileRequest request,
+        string? userAgent,
+        string? ipAddress,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>What a user gives at their first sign-in.</summary>
+/// <param name="FirstName">Their first name.</param>
+/// <param name="LastName">Their last name.</param>
+/// <param name="Email">Their email address.</param>
+/// <param name="CurrentPassword">
+/// The password they signed in with, needed only where they are choosing a new one.
+/// </param>
+/// <param name="NewPassword">
+/// A password of their own: required where the one they were given has to be changed,
+/// otherwise optional.
+/// </param>
+public sealed record CompleteProfileRequest(
+    string FirstName,
+    string LastName,
+    string Email,
+    string? CurrentPassword = null,
+    string? NewPassword = null);
 
 /// <summary>Errors surfaced by authentication.</summary>
 public static class AuthenticationErrors

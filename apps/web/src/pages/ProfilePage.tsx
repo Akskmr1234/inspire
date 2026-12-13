@@ -248,19 +248,19 @@ function DetailsTab({ account }: { readonly account: MyAccount }): React.JSX.Ele
   const queryClient = useQueryClient();
   const setDisplayName = useSession((s) => s.setDisplayName);
   const [name, setName] = useState(account.displayName);
-  const [email, setEmail] = useState(account.email);
+  const [email, setEmail] = useState(account.email ?? '');
   const [mobile, setMobile] = useState(account.mobileNumber ?? '');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setName(account.displayName);
-    setEmail(account.email);
+    setEmail(account.email ?? '');
     setMobile(account.mobileNumber ?? '');
   }, [account.displayName, account.email, account.mobileNumber]);
 
   const dirty =
     name.trim() !== account.displayName ||
-    email.trim().toLowerCase() !== account.email ||
+    email.trim().toLowerCase() !== (account.email ?? '') ||
     mobile.trim() !== (account.mobileNumber ?? '');
 
   const save = useMutation<MyAccount, ApiError>({
@@ -355,7 +355,7 @@ function DetailsTab({ account }: { readonly account: MyAccount }): React.JSX.Ele
             disabled={!dirty || save.isPending}
             onClick={() => {
               setName(account.displayName);
-              setEmail(account.email);
+              setEmail(account.email ?? '');
               setMobile(account.mobileNumber ?? '');
             }}
           >

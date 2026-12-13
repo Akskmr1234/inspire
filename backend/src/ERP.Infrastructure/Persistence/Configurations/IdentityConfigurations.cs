@@ -127,7 +127,12 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Id).ValueGeneratedNever();
 
         builder.Property(u => u.UserName).HasMaxLength(100).IsRequired();
-        builder.Property(u => u.Email).HasMaxLength(256).IsRequired();
+        // None until the user gives it at their first sign-in. A unique index treats each
+        // missing address as distinct, so any number of users may be waiting to give one.
+        builder.Property(u => u.Email).HasMaxLength(256);
+        builder.Property(u => u.FirstName).HasMaxLength(User.MaximumNamePartLength);
+        builder.Property(u => u.LastName).HasMaxLength(User.MaximumNamePartLength);
+        builder.Property(u => u.MustCompleteProfile).IsRequired();
         builder.Property(u => u.DisplayName).HasMaxLength(200).IsRequired();
         builder.Property(u => u.MobileNumber).HasMaxLength(32);
         builder.Property(u => u.PasswordHash).HasMaxLength(512).IsRequired();

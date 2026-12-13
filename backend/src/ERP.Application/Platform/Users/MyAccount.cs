@@ -30,7 +30,7 @@ public sealed record MySession(
 /// <param name="UserId">The user.</param>
 /// <param name="UserName">What they sign in with.</param>
 /// <param name="DisplayName">The name shown on screens and documents.</param>
-/// <param name="Email">Their email address.</param>
+/// <param name="Email">Their email address, once they have given it.</param>
 /// <param name="MobileNumber">Their mobile number, if given.</param>
 /// <param name="TenantCode">The company code they sign in to.</param>
 /// <param name="TenantName">The company's name.</param>
@@ -44,7 +44,7 @@ public sealed record MyAccountResponse(
     Guid UserId,
     string UserName,
     string DisplayName,
-    string Email,
+    string? Email,
     string? MobileNumber,
     string TenantCode,
     string TenantName,

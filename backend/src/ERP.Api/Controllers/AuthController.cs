@@ -227,6 +227,48 @@ public sealed class AuthController : ApiControllerBase
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
 
+    /// <summary>A user's first sign-in: their email address, name and, where due, their own password.</summary>
+    /// <param name="request">What they give.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A fresh sign-in carrying the completed profile.</returns>
+    /// <remarks>
+    /// An administrator adds a user with no more than a sign-in name, a starting password
+    /// and roles; the user gives the rest here before anything else. Where the password is
+    /// changed, every other sign-in ends, as a password change does.
+    /// </remarks>
+    /// <response code="200">Completed; the new tokens.</response>
+    /// <response code="400">A name or address is missing or invalid, or the new password fails policy.</response>
+    /// <response code="401">Not signed in.</response>
+    /// <response code="409">Another user already has that email address.</response>
+    [HttpPost("complete-profile")]
+    [Authorize]
+    [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CompleteProfileAsync(
+        [FromBody] CompleteProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        string? subject = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+
+        if (!Guid.TryParse(subject, out Guid userId))
+        {
+            return Unauthorized();
+        }
+
+        Result<AuthenticationResponse> result = await _authentication.CompleteProfileAsync(
+            UserId.From(userId),
+            request,
+            Request.Headers.UserAgent.ToString(),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
     /// <summary>Returns the signed-in user's effective permissions.</summary>
     /// <param name="permissionChecker">The permission checker.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -304,6 +346,7 @@ public sealed class AuthController : ApiControllerBase
             .ToArray();
 
         bool mustChangePassword = User.FindFirstValue("must_change_password") == "true";
+        bool mustCompleteProfile = User.FindFirstValue("must_complete_profile") == "true";
 
         return Ok(new UserProfileResponse(
             UserId: userId,
@@ -314,7 +357,8 @@ public sealed class AuthController : ApiControllerBase
             FirmId: firmId,
             BranchId: branchId,
             Roles: roles,
-            MustChangePassword: mustChangePassword));
+            MustChangePassword: mustChangePassword,
+            MustCompleteProfile: mustCompleteProfile));
     }
 }
 
@@ -354,6 +398,7 @@ public sealed record ChangePasswordRequest(string CurrentPassword, string NewPas
 /// <param name="BranchId">The active branch identifier, if any.</param>
 /// <param name="Roles">The assigned roles.</param>
 /// <param name="MustChangePassword">Whether a password reset is required.</param>
+/// <param name="MustCompleteProfile">Whether the user has still to give their email address and name.</param>
 public sealed record UserProfileResponse(
     Guid UserId,
     string UserName,
@@ -363,7 +408,8 @@ public sealed record UserProfileResponse(
     Guid? FirmId,
     Guid? BranchId,
     IReadOnlyCollection<string> Roles,
-    bool MustChangePassword);
+    bool MustChangePassword,
+    bool MustCompleteProfile = false);
 
 /// <summary>A code to finish signing in with.</summary>
 /// <param name="Ticket">The ticket from the password step.</param>
