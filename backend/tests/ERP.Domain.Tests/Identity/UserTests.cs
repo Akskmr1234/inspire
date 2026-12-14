@@ -57,9 +57,56 @@ public sealed class UserTests
     [InlineData("user@@example.com")]
     [InlineData("user name@example.com")]
     [InlineData("user@examplecom")]
-    [InlineData("")]
     public void An_invalid_email_is_rejected(string email) =>
         User.Create(Tenant, "clerk", email, "Clerk", "hash").Error.Code.ShouldBe("User.EmailInvalid");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(null)]
+    public void A_user_may_be_added_with_no_email_and_no_name(string? email)
+    {
+        // An administrator gives a sign-in name and a password; the user gives the rest at
+        // their first sign-in.
+        User user = User.Create(Tenant, "Clerk", email, null, "hash").Value;
+
+        user.Email.ShouldBeNull();
+        user.DisplayName.ShouldBe("Clerk");
+        user.MustCompleteProfile.ShouldBeFalse();
+
+        user.RequireProfile();
+        user.MustCompleteProfile.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Completing_the_profile_sets_the_names_and_email_and_clears_the_requirement()
+    {
+        User user = User.Create(Tenant, "clerk", null, null, "hash").Value;
+        user.RequireProfile();
+
+        user.CompleteProfile(" Aisha ", " Rahman ", " Aisha@Example.com ").IsSuccess.ShouldBeTrue();
+
+        user.FirstName.ShouldBe("Aisha");
+        user.LastName.ShouldBe("Rahman");
+        user.DisplayName.ShouldBe("Aisha Rahman");
+        user.Email.ShouldBe("aisha@example.com");
+        user.MustCompleteProfile.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("", "Rahman", "a@example.com", "User.FirstNameInvalid")]
+    [InlineData("Aisha", " ", "a@example.com", "User.LastNameInvalid")]
+    [InlineData("Aisha", "Rahman", "", "User.EmailInvalid")]
+    [InlineData("Aisha", "Rahman", "not-an-email", "User.EmailInvalid")]
+    public void Completing_the_profile_needs_both_names_and_an_email(
+        string firstName, string lastName, string email, string expected)
+    {
+        User user = User.Create(Tenant, "clerk", null, null, "hash").Value;
+        user.RequireProfile();
+
+        user.CompleteProfile(firstName, lastName, email).Error.Code.ShouldBe(expected);
+        user.MustCompleteProfile.ShouldBeTrue();
+    }
 
     [Fact]
     public void A_user_without_a_password_hash_is_rejected() =>

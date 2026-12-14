@@ -184,7 +184,7 @@ public sealed class FirmAdministration : IFirmAdministration
             storage = FirmStorage.Shared;
         }
 
-        Branch head = firm.AddBranch("HO", "Head Office", isHeadOffice: true).Value;
+        Branch head = firm.AddBranch(Branch.PrimaryCode, Branch.PrimaryName, isHeadOffice: true).Value;
         _context.Firms.Add(firm);
 
         // Whoever adds a firm may work in it at once, in its head office.

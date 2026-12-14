@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useGodownsOn } from '@/stores/settings';
 import clsx from 'clsx';
 import { moneyAlways } from '@/lib/money';
-import { amountInWords, amountInWordsArabic } from '@/lib/amountInWords';
+import { useCurrency } from '@/lib/currency';
 import {
   TOTAL_LABELS,
   type PaperSize,
@@ -81,6 +81,7 @@ export function PrintedDocument({
   readonly bilingual?: boolean;
 }): React.JSX.Element {
   const { t, i18n } = useTranslation();
+  const currency = useCurrency();
   const en = useMemo(() => i18n.getFixedT('en'), [i18n]);
   const ar = useMemo(() => i18n.getFixedT('ar'), [i18n]);
   // With one godown there is nothing to say about where the goods came from.
@@ -421,9 +422,7 @@ export function PrintedDocument({
                     <span className="text-[0.85em] font-bold opacity-70">
                       {ar('printing.inWords')}:
                     </span>{' '}
-                    <i>
-                      {amountInWordsArabic(document.grandTotal)} {document.currency}
-                    </i>
+                    <i>{currency.wordsArabic(document.grandTotal, document.currency)}</i>
                   </>
                 }
                 en={
@@ -431,9 +430,7 @@ export function PrintedDocument({
                     <span className="text-[0.85em] font-bold uppercase opacity-70">
                       {en('printing.inWords')}:
                     </span>{' '}
-                    <i>
-                      {document.currency} {amountInWords(document.grandTotal)}
-                    </i>
+                    <i>{currency.words(document.grandTotal, document.currency)}</i>
                   </>
                 }
               />
@@ -442,9 +439,7 @@ export function PrintedDocument({
                 <span className="text-[0.85em] font-bold uppercase opacity-70">
                   {t('printing.inWords')}:
                 </span>{' '}
-                <i>
-                  {document.currency} {amountInWords(document.grandTotal)}
-                </i>
+                <i>{currency.words(document.grandTotal, document.currency)}</i>
               </div>
             ))}
           {template.show.narration &&
@@ -492,7 +487,8 @@ export function PrintedDocument({
           >
             <span className="font-sans uppercase">{label('printing.total')}</span>
             <span>
-              {moneyAlways(document.grandTotal)} {roll ? '' : document.currency}
+              {roll ? '' : `${currency.label(document.currency)} `}
+              {moneyAlways(document.grandTotal)}
             </span>
           </div>
         </div>

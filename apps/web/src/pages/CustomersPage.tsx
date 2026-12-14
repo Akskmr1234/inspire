@@ -42,7 +42,7 @@ import {
   required,
   useValidation,
 } from '@/lib/validation';
-import { useSettings, useTaxOn } from '@/stores/settings';
+import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import {
   savePrintSetup,
   usePrintSetup,
@@ -412,6 +412,9 @@ function CustomerForm({
   readonly existing?: CustomerSummary;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // A new record starts where Settings says; a correction on its name, its code being fixed.
+  const chosen = useMasterCursor('customers');
+  const cursor = existing ? 'name' : chosen;
   const taxOn = useTaxOn();
   const settings = useSettings();
   const regime = settings.taxRegime;
@@ -631,6 +634,7 @@ function CustomerForm({
         ) : (
           <TextField
             label={t('masters.code')}
+            autoFocus={cursor === 'code'}
             value={draft.code}
             onChange={(value) => set('code', value)}
             error={errors['code']}
@@ -641,7 +645,7 @@ function CustomerForm({
         <TextField
           label={t('masters.name')}
           required
-          autoFocus
+          autoFocus={cursor === 'name'}
           value={draft.name}
           onChange={(value) => set('name', value)}
           error={errors['name']}

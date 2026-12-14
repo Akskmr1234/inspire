@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
 import { IconClose, IconDocument } from '@/components/icons';
+import { useMenuLeaveGuard } from '@/lib/leaveGuard';
 import { shortcutFor, shortcutProps, type EntryAction } from '@/lib/shortcuts';
 
 /**
@@ -121,6 +122,10 @@ export function Modal({
   );
   // A form submit that was answered yes, let through on its second pass.
   const confirmedForm = useRef<HTMLFormElement | null>(null);
+  // Full screen, a window sits beside the sidebar, as an invoice does, so the menu never
+  // disappears; an editor in it asks before a link chosen from the menu takes it away.
+  const docked = isFullscreen;
+  const leave = useMenuLeaveGuard(() => docked && isEditor(content.current));
 
   const requestClose = useCallback((): void => {
     if (isEditor(content.current)) setAsking('close');
@@ -184,13 +189,17 @@ export function Modal({
       unmounted when it should not, which is how every caller already uses it.
       `onOpenChange` therefore only ever fires to close.
     */
-    <Dialog.Root open onOpenChange={(open) => !open && requestClose()}>
+    <Dialog.Root open modal={!docked} onOpenChange={(open) => !open && requestClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
+        {!docked && (
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
+        )}
         <div
           className={clsx(
-            'fixed inset-0 z-50 overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
-            isFullscreen ? 'p-0' : 'p-2 sm:p-4 md:p-6',
+            'fixed overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
+            docked
+              ? 'inset-y-0 end-0 start-0 z-40 p-0 lg:start-[var(--app-sidebar-width,0px)]'
+              : 'inset-0 z-50 p-2 sm:p-4 md:p-6',
           )}
         >
           <Dialog.Content
@@ -205,11 +214,11 @@ export function Modal({
             onPointerDownOutside={(event) => event.preventDefault()}
             onInteractOutside={(event) => event.preventDefault()}
             className={clsx(
-              'animate-rise flex w-full flex-col overflow-hidden border border-line/80 bg-surface shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10 outline-none transition-all duration-200',
+              'animate-rise flex flex-col overflow-hidden border border-line/80 bg-surface shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10 outline-none transition-all duration-200',
               isFullscreen
-                ? 'modal-fullscreen fixed inset-0 h-dvh max-h-dvh w-full max-w-none rounded-none border-0 ring-0 m-0 z-50'
+                ? 'modal-fullscreen fixed inset-y-0 end-0 start-0 h-dvh max-h-dvh w-auto max-w-none rounded-none border-0 ring-0 m-0 z-40 lg:start-[var(--app-sidebar-width,0px)] lg:border-s lg:border-line'
                 : clsx(
-                    'max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] rounded-2xl my-auto',
+                    'w-full max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] rounded-2xl my-auto',
                     size === 'full'
                       ? 'max-w-7xl'
                       : size === 'wide'
@@ -318,6 +327,16 @@ export function Modal({
                   onClose();
                 }}
                 onCancel={() => setAsking(null)}
+              />
+            )}
+            {leave.leavingTo !== null && (
+              <ConfirmPrompt
+                title={t('common.confirmClose')}
+                onConfirm={() => {
+                  onClose();
+                  leave.go();
+                }}
+                onCancel={leave.stay}
               />
             )}
             {asking !== null && asking !== 'close' && (

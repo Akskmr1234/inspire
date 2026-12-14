@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import clsx from 'clsx';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
 import { ArabicNameField } from '@/components/ArabicNameField';
@@ -148,6 +149,9 @@ function CountryForm({
   readonly existing?: CountrySummary;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // A new record starts where Settings says; a correction on its name, its code being fixed.
+  const chosen = useMasterCursor('countries');
+  const cursor = existing ? 'name' : chosen;
   const [code, setCode] = useState(existing?.code ?? '');
   const [name, setName] = useState(existing?.name ?? '');
   const [nameArabic, setNameArabic] = useState(existing?.nameArabic ?? '');
@@ -202,7 +206,7 @@ function CountryForm({
           <TextField
             label={t('masters.code')}
             required
-            autoFocus
+            autoFocus={cursor === 'code'}
             value={code}
             onChange={setCode}
             error={errors['code']}
@@ -213,7 +217,7 @@ function CountryForm({
         <TextField
           label={t('masters.name')}
           required
-          {...(existing ? { autoFocus: true } : {})}
+          autoFocus={cursor === 'name'}
           value={name}
           onChange={setName}
           error={errors['name']}

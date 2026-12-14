@@ -46,10 +46,16 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 let accessToken: string | null = null;
 let passwordChangeRequired = false;
+let profileCompletionRequired = false;
 
 /** The requirement returned by sign-in or refresh, including after a reload. */
 export function currentPasswordChangeRequired(): boolean {
   return passwordChangeRequired;
+}
+
+/** Whether the user has still to give their email address and name: their first sign-in. */
+export function currentProfileCompletionRequired(): boolean {
+  return profileCompletionRequired;
 }
 
 /** An error carrying the API's RFC 9457 problem details. */
@@ -79,6 +85,8 @@ export interface AuthenticationResponse {
   readonly displayName: string;
   /** Set when the password was right but a second factor is still needed. */
   readonly mfa?: MfaChallenge | null;
+  /** The user's first sign-in: their email address and name are still to be given. */
+  readonly mustCompleteProfile?: boolean;
 }
 
 /** The kinds of second factor, as the server numbers them. */
@@ -112,6 +120,7 @@ export function getStoredTenantCode(): string | null {
 export function setSession(auth: AuthenticationResponse, tenantCode?: string): void {
   accessToken = auth.accessToken;
   passwordChangeRequired = auth.mustChangePassword;
+  profileCompletionRequired = auth.mustCompleteProfile === true;
   localStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken);
 
   const name = auth.displayName || displayNameOf(auth.accessToken);
@@ -272,6 +281,7 @@ export function currentDisplayName(): string | null {
 export function clearSession(): void {
   accessToken = null;
   passwordChangeRequired = false;
+  profileCompletionRequired = false;
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(DISPLAY_NAME_KEY);
 }
@@ -545,6 +555,32 @@ export async function logout(): Promise<void> {
 /** Restores a session from a stored refresh token on first load. */
 export async function restoreSession(): Promise<boolean> {
   return getStoredRefreshToken() ? refreshSession() : false;
+}
+
+/** What a user gives at their first sign-in. */
+export interface CompleteProfileBody {
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly email: string;
+  /** The password they signed in with: needed where they are choosing their own. */
+  readonly currentPassword?: string | null;
+  readonly newPassword?: string | null;
+}
+
+/**
+ * Completes a first sign-in: the user's email address and name, and their own password
+ * where the one they were given has to go. The server answers with a fresh sign-in.
+ */
+export async function completeProfile(
+  body: CompleteProfileBody,
+): Promise<AuthenticationResponse> {
+  const auth = await request<AuthenticationResponse>('/auth/complete-profile', {
+    method: 'POST',
+    body,
+  });
+
+  setSession(auth, getStoredTenantCode() ?? undefined);
+  return auth;
 }
 
 /** Returns every permission code the signed-in user holds. */

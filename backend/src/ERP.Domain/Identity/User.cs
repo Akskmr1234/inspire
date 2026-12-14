@@ -42,6 +42,9 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
     /// <summary>Failed attempts tolerated before the account locks.</summary>
     public const int MaxFailedAttempts = 5;
 
+    /// <summary>The longest a first or last name may be.</summary>
+    public const int MaximumNamePartLength = 75;
+
     /// <summary>How long an account stays locked.</summary>
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
@@ -52,7 +55,7 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
         UserId id,
         TenantId tenantId,
         string userName,
-        string email,
+        string? email,
         string displayName,
         string passwordHash)
         : base(id)
@@ -70,7 +73,6 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
     private User()
     {
         UserName = string.Empty;
-        Email = string.Empty;
         DisplayName = string.Empty;
         PasswordHash = string.Empty;
     }
@@ -82,7 +84,25 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
     public string UserName { get; private set; }
 
     /// <summary>Gets the email address, used for notifications and email OTP.</summary>
-    public string Email { get; private set; }
+    /// <remarks>
+    /// None until the user gives it: an administrator adds a user with no more than a
+    /// sign-in name, a password and roles, and the user completes the rest at their first
+    /// sign-in. See <see cref="MustCompleteProfile"/>.
+    /// </remarks>
+    public string? Email { get; private set; }
+
+    /// <summary>Gets the user's first name, as they gave it.</summary>
+    public string? FirstName { get; private set; }
+
+    /// <summary>Gets the user's last name, as they gave it.</summary>
+    public string? LastName { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the user must give their email address, first name
+    /// and last name before doing anything else.
+    /// </summary>
+    /// <remarks>Set for a user an administrator adds; cleared by <see cref="CompleteProfile"/>.</remarks>
+    public bool MustCompleteProfile { get; private set; }
 
     /// <summary>Gets the name shown in the interface and in audit records.</summary>
     public string DisplayName { get; private set; }
@@ -154,15 +174,15 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
     /// <summary>Creates a user.</summary>
     /// <param name="tenantId">The owning tenant.</param>
     /// <param name="userName">The sign-in name.</param>
-    /// <param name="email">The email address.</param>
-    /// <param name="displayName">The display name.</param>
+    /// <param name="email">The email address, or none until the user gives it.</param>
+    /// <param name="displayName">The display name; the sign-in name where none is given.</param>
     /// <param name="passwordHash">The already-hashed password.</param>
     /// <returns>The user, or a validation failure.</returns>
     public static Result<User> Create(
         TenantId tenantId,
         string userName,
-        string email,
-        string displayName,
+        string? email,
+        string? displayName,
         string passwordHash)
     {
         if (string.IsNullOrWhiteSpace(userName))
@@ -177,7 +197,7 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
                 "User.UserNameLength", "A user name must be between 3 and 100 characters."));
         }
 
-        if (!LooksLikeEmail(email))
+        if (!string.IsNullOrWhiteSpace(email) && !LooksLikeEmail(email))
         {
             return Result.Failure<User>(Error.Validation(
                 "User.EmailInvalid", $"'{email}' is not a valid email address."));
@@ -193,7 +213,7 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
             UserId.NewId(),
             tenantId,
             userName.Trim().ToLowerInvariant(),
-            email.Trim().ToLowerInvariant(),
+            string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant(),
             string.IsNullOrWhiteSpace(displayName) ? userName.Trim() : displayName.Trim(),
             passwordHash));
     }
@@ -358,6 +378,60 @@ public sealed class User : AggregateRoot<UserId>, ITenantScoped, IAuditable, ISo
         }
 
         Email = email.Trim().ToLowerInvariant();
+
+        return Result.Success();
+    }
+
+    /// <summary>Sets or clears the email address, as an administrator corrects it.</summary>
+    /// <param name="email">The address, or blank for none.</param>
+    /// <returns>Success, or a validation failure.</returns>
+    public Result SetEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            Email = null;
+            return Result.Success();
+        }
+
+        return ChangeEmail(email);
+    }
+
+    /// <summary>Asks the user for their email address and name at their next sign-in.</summary>
+    public void RequireProfile() => MustCompleteProfile = true;
+
+    /// <summary>The user gives their email address, first name and last name.</summary>
+    /// <param name="firstName">Their first name.</param>
+    /// <param name="lastName">Their last name.</param>
+    /// <param name="email">Their email address.</param>
+    /// <returns>Success, or a validation failure.</returns>
+    /// <remarks>Their display name becomes the two names together.</remarks>
+    public Result CompleteProfile(string firstName, string lastName, string email)
+    {
+        if (string.IsNullOrWhiteSpace(firstName) || firstName.Trim().Length > MaximumNamePartLength)
+        {
+            return Result.Failure(Error.Validation(
+                "User.FirstNameInvalid",
+                $"A first name of at most {MaximumNamePartLength} characters is required."));
+        }
+
+        if (string.IsNullOrWhiteSpace(lastName) || lastName.Trim().Length > MaximumNamePartLength)
+        {
+            return Result.Failure(Error.Validation(
+                "User.LastNameInvalid",
+                $"A last name of at most {MaximumNamePartLength} characters is required."));
+        }
+
+        Result changed = ChangeEmail(email);
+
+        if (changed.IsFailure)
+        {
+            return changed;
+        }
+
+        FirstName = firstName.Trim();
+        LastName = lastName.Trim();
+        DisplayName = $"{FirstName} {LastName}";
+        MustCompleteProfile = false;
 
         return Result.Success();
     }

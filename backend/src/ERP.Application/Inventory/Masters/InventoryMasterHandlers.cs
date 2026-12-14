@@ -581,25 +581,33 @@ public sealed class SetDefaultWarehouseCommandHandler
         // Demoted before the new one is promoted, and in the same transaction. The
         // filtered unique index permits one default per firm, so writing the second
         // without clearing the first would be rejected by the database - correctly,
-        // and with a message about an index rather than about warehouses.
+        // and with a message about an index rather than about warehouses. The demotion
+        // is written on its own first: saved together, the two updates go in the order
+        // of the warehouses' ids, which says nothing about which must come first.
         Warehouse? current = await _masters.FindDefaultWarehouseAsync(
             firm.Value, cancellationToken);
 
-        if (current is not null && current.Id != warehouse.Id)
-        {
-            current.ClearDefault();
-        }
+        return await _unitOfWork.ExecuteInTransactionAsync(
+            async token =>
+            {
+                if (current is not null && current.Id != warehouse.Id)
+                {
+                    current.ClearDefault();
+                    await _unitOfWork.SaveChangesAsync(token);
+                }
 
-        Result promoted = warehouse.MakeDefault();
+                Result promoted = warehouse.MakeDefault();
 
-        if (promoted.IsFailure)
-        {
-            return promoted;
-        }
+                if (promoted.IsFailure)
+                {
+                    throw new TransactionRollbackException(promoted, promoted.Error.Code);
+                }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _unitOfWork.SaveChangesAsync(token);
 
-        return Result.Success();
+                return Result.Success();
+            },
+            cancellationToken);
     }
 }
 
@@ -759,6 +767,11 @@ public sealed class SetMasterActiveCommandHandler : ICommandHandler<SetMasterAct
         if (warehouse is null || warehouse.FirmId != firmId)
         {
             return NotFound("warehouse");
+        }
+
+        if (warehouse.IsPrimary && !request.IsActive)
+        {
+            return MasterContext.PrimaryKept("warehouse");
         }
 
         if (request.IsActive)
@@ -953,6 +966,11 @@ public sealed class UpdateMasterCommandHandler : ICommandHandler<UpdateMasterCom
         if (warehouse is null || warehouse.FirmId != firmId)
         {
             return NotFound("warehouse");
+        }
+
+        if (warehouse.IsPrimary)
+        {
+            return MasterContext.PrimaryKept("warehouse");
         }
 
         Result renamed = warehouse.Rename(request.Name);

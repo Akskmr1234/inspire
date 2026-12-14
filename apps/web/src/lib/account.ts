@@ -23,7 +23,8 @@ export interface MyAccount {
   readonly userId: string;
   readonly userName: string;
   readonly displayName: string;
-  readonly email: string;
+  /** None where an administrator cleared it; the user gives one here. */
+  readonly email: string | null;
   readonly mobileNumber: string | null;
   readonly tenantCode: string;
   readonly tenantName: string;

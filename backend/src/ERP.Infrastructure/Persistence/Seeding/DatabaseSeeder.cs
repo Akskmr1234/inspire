@@ -374,7 +374,7 @@ public sealed partial class DatabaseSeeder
             tenantId, code, _options.FirmName, currency,
             _options.TaxRegime, _options.TimeZoneId).Value;
 
-        firm.AddBranch("HO", "Head Office", isHeadOffice: true);
+        firm.AddBranch(Branch.PrimaryCode, Branch.PrimaryName, isHeadOffice: true);
 
         _context.Firms.Add(firm);
         await _context.SaveChangesAsync(cancellationToken);

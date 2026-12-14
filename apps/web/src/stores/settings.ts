@@ -40,6 +40,26 @@ export interface OnlinePaymentType {
 /** The units a sale's total can be rounded to. Zero rounds to the currency alone. */
 export const ROUND_TO_CHOICES: readonly number[] = [0, 0.05, 0.1, 0.25, 0.5, 1, 5, 10];
 
+/** The master forms whose starting field a firm chooses, in the order Settings lists them. */
+export const MASTER_FORMS = [
+  'products',
+  'categories',
+  'brands',
+  'units',
+  'warehouses',
+  'taxRates',
+  'customers',
+  'suppliers',
+  'agents',
+  'employees',
+  'ledgers',
+  'countries',
+] as const;
+export type MasterForm = (typeof MASTER_FORMS)[number];
+
+/** The field a new record's form starts on. */
+export type MasterCursor = 'code' | 'name';
+
 export interface AppSettings {
   /**
    * Whether an Arabic name is filled in automatically from the English one.
@@ -110,6 +130,25 @@ export interface AppSettings {
    * full precision it was given, and this decides what a screen prints.
    */
   readonly decimals: number;
+  /**
+   * The country the firm trades in, as an ISO code; blank until chosen. Choosing one in
+   * Settings fills in the currency below, each part of which can then be corrected.
+   */
+  readonly country: string;
+  /** The currency's code, as documents carry it: INR, AED. Blank for the firm's own. */
+  readonly currencyCode: string;
+  /** The currency's symbol, printed beside amounts: ₹, د.إ. */
+  readonly currencySymbol: string;
+  /** The main unit as an amount in words names it: Rupees, Dirhams. */
+  readonly currencyUnit: string;
+  /** The subunit: Paise, Fils. */
+  readonly currencySubunit: string;
+  /** The main unit in Arabic, for bilingual prints. */
+  readonly currencyUnitArabic: string;
+  /** The subunit in Arabic. */
+  readonly currencySubunitArabic: string;
+  /** Whether an amount in words counts in lakhs and crores rather than millions. */
+  readonly indianNumbering: boolean;
   /**
    * The places a particular branch shows, keyed by branch identifier.
    *
@@ -198,6 +237,11 @@ export interface AppSettings {
    * wants the branch in sight, turns it on.
    */
   readonly showFirmNameInMenu: boolean;
+  /**
+   * Where the cursor starts on each master's form for a new record: its Code or its
+   * Description (the name). A form not listed starts on its Code.
+   */
+  readonly masterCursor: Readonly<Partial<Record<MasterForm, MasterCursor>>>;
   /**
    * Whether the firm charges tax at all. Off, every tax field and column - the tax
    * mode, the rate on a line, the tax on a bill, the tax rate on a product - stays out
@@ -323,6 +367,7 @@ export const VAT_RATES: readonly number[] = [0, 5];
 const DEFAULTS: AppSettings = {
   autoTranslateArabic: false,
   showFirmNameInMenu: false,
+  masterCursor: {},
   translationApiKey: '',
   taxRegime: TaxRegime.gccVat,
   taxEnabled: true,
@@ -340,6 +385,14 @@ const DEFAULTS: AppSettings = {
   defaultCharges: NO_DEFAULT_CHARGES,
   pageSize: 25,
   decimals: 2,
+  country: '',
+  currencyCode: '',
+  currencySymbol: '',
+  currencyUnit: '',
+  currencySubunit: '',
+  currencyUnitArabic: '',
+  currencySubunitArabic: '',
+  indianNumbering: false,
   decimalsByBranch: {},
   quantityDecimals: 2,
   enableDeviceAttributes: true,
@@ -724,4 +777,9 @@ export function useChargesAddable(setup: string): boolean {
 /** Whether the additional ledgers are entered inside the bill card. */
 export function useChargesInBill(): boolean {
   return useSettings((state) => state.chargesInBill ?? false);
+}
+
+/** Where the cursor starts on a master's form for a new record: Settings › General. */
+export function useMasterCursor(form: MasterForm): MasterCursor {
+  return useSettings((state) => state.masterCursor?.[form] ?? 'code');
 }

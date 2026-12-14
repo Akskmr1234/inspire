@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { BalanceBadge, ReportFrame, Spinner } from '@/components/ReportFrame';
+import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 import { money } from '@/lib/money';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -69,6 +70,7 @@ function startOfMonth(): string {
  */
 export function DayBookPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
   const navigate = useNavigate();
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(today());
@@ -223,7 +225,7 @@ export function DayBookPage(): React.JSX.Element {
             <div className="space-y-4">
               <p className="text-sm text-ink-muted">
                 {t('reports.voucherCount', { count: data.voucherCount })} ·{' '}
-                {data.currency}
+                {named.label(data.currency)}
               </p>
 
               <div className="table-wrap table-wrap-tall card overflow-hidden border border-line">
@@ -311,7 +313,7 @@ export function DayBookPage(): React.JSX.Element {
 
               <BalanceBadge
                 isBalanced={data.totalDebit === data.totalCredit}
-                currency={data.currency}
+                currency={named.label(data.currency)}
               />
             </div>
           );
@@ -321,7 +323,7 @@ export function DayBookPage(): React.JSX.Element {
           <HierarchicalAccountsTable
             heads={heads}
             columns={columns}
-            currency={data.currency}
+            currency={named.label(data.currency)}
             isBalanced={data.totalDebit === data.totalCredit}
             grandTotals={grandTotals}
             onVoucherClick={(vNum) => {

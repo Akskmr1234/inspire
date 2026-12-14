@@ -14,6 +14,7 @@ import {
   IconSearch,
   IconTrash,
 } from '@/components/icons';
+import { useMenuLeaveGuard } from '@/lib/leaveGuard';
 import { openMenu } from '@/lib/shell';
 import {
   activeDialog,
@@ -59,7 +60,8 @@ export function InvoiceWindow({
   onClose,
   dirty = false,
   onHold,
-  docked = false,
+  docked = true,
+  holdsOnLeave = false,
   children,
 }: {
   /** What a screen reader announces the window as. */
@@ -69,12 +71,22 @@ export function InvoiceWindow({
   readonly dirty?: boolean;
   /** Puts the bill on hold and closes the window; offered beside discarding it. */
   readonly onHold?: () => void;
-  /** Beside the sidebar, with the menu left usable. */
+  /**
+   * Beside the sidebar, with the menu left usable - as every transaction window is, so
+   * the menu never disappears while a document is entered.
+   */
   readonly docked?: boolean;
+  /**
+   * Whether the window puts itself on hold when its screen goes - a new sale - so the
+   * menu may take it away without asking. Any other docked window asks first.
+   */
+  readonly holdsOnLeave?: boolean;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false);
   const clicked = useRef<EventTarget | null>(null);
+  // A link chosen from the menu beside it: "Do you want to close?", then there.
+  const leave = useMenuLeaveGuard(docked && !holdsOnLeave);
 
   // Every way out asks first - "Do you want to close?" - and, with work entered,
   // says it will be lost and offers to hold the bill where that is possible.
@@ -88,7 +100,7 @@ export function InvoiceWindow({
         )}
         <Dialog.Content
           aria-describedby={undefined}
-          {...(docked ? { 'data-holds-on-leave': '' } : {})}
+          {...(docked && holdsOnLeave ? { 'data-holds-on-leave': '' } : {})}
           /*
             Prevent outside clicks or interactions from closing the window (including
             when docked beside the menu); it should only close via explicit close
@@ -133,6 +145,16 @@ export function InvoiceWindow({
               onKeep={() => setConfirming(false)}
               onClose={onClose}
               {...(onHold ? { onHold } : {})}
+            />
+          )}
+          {leave.leavingTo !== null && (
+            <ClosePrompt
+              dirty={dirty}
+              onKeep={leave.stay}
+              onClose={() => {
+                onClose();
+                leave.go();
+              }}
             />
           )}
         </Dialog.Content>

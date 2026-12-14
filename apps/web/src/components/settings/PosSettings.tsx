@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { CheckField, SelectField, TextField } from '@/components/Form';
-import { SettingsCard } from '@/components/settings/SettingsSections';
+import { Cards, SettingsCard } from '@/components/settings/SettingsSections';
 import { useSettings } from '@/stores/settings';
 
 /**
@@ -12,7 +12,7 @@ export function PosSettings(): React.JSX.Element {
   const settings = useSettings();
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <Cards>
       <SettingsCard title={t('posSettings.billing')}>
         <SelectField<string>
           label={t('posSettings.defaultPayment')}
@@ -73,6 +73,6 @@ export function PosSettings(): React.JSX.Element {
         />
         <p className="text-xs text-ink-muted">{t('posSettings.dayCloseHint')}</p>
       </SettingsCard>
-    </div>
+    </Cards>
   );
 }

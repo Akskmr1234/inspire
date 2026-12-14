@@ -82,11 +82,13 @@ public sealed class FirmMasterCopier
         },
         new(CopiedMasters.TaxRates, CopiedMasters.TaxRates, "tax_slabs", "firm_id = {from}", ["code"], [])
         {
+            Primary = true,
             Set = new(StringComparer.Ordinal) { ["is_default"] = OnlyDefault("tax_slabs") },
             Sequences = [CodedMaster.TaxSlab],
         },
         new(CopiedMasters.Warehouses, CopiedMasters.Warehouses, "warehouses", "firm_id = {from}", ["code"], [])
         {
+            Primary = true,
             Set = new(StringComparer.Ordinal)
             {
                 ["branch_id"] = "@head",

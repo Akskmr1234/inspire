@@ -48,6 +48,8 @@ function canHover(): boolean {
 export function useNavFlyout(): {
   readonly anchor: FlyoutAnchor | null;
   readonly hover: (code: string, element: HTMLElement) => void;
+  /** Opens at once, without waiting and with or without a hovering pointer: a click. */
+  readonly show: (code: string, element: HTMLElement) => void;
   readonly leave: () => void;
   readonly keep: () => void;
   readonly close: () => void;
@@ -66,27 +68,41 @@ export function useNavFlyout(): {
     setAnchor(null);
   }, []);
 
-  const hover = useCallback((code: string, element: HTMLElement): void => {
-    if (!canHover()) return;
+  const place = useCallback((code: string, element: HTMLElement): void => {
+    const row = element.getBoundingClientRect();
+    const sidebar = element.closest('.app-sidebar')?.getBoundingClientRect() ?? row;
+    const rtl = document.documentElement.dir === 'rtl';
 
-    window.clearTimeout(closing.current);
-    window.clearTimeout(opening.current);
-
-    opening.current = window.setTimeout(
-      () => {
-        const row = element.getBoundingClientRect();
-        const sidebar = element.closest('.app-sidebar')?.getBoundingClientRect() ?? row;
-        const rtl = document.documentElement.dir === 'rtl';
-
-        setAnchor({
-          code,
-          top: row.top,
-          edge: rtl ? window.innerWidth - sidebar.left : sidebar.right,
-        });
-      },
-      shown.current ? SWITCH_AFTER_MS : OPEN_AFTER_MS,
-    );
+    setAnchor({
+      code,
+      top: row.top,
+      edge: rtl ? window.innerWidth - sidebar.left : sidebar.right,
+    });
   }, []);
+
+  const hover = useCallback(
+    (code: string, element: HTMLElement): void => {
+      if (!canHover()) return;
+
+      window.clearTimeout(closing.current);
+      window.clearTimeout(opening.current);
+
+      opening.current = window.setTimeout(
+        () => place(code, element),
+        shown.current ? SWITCH_AFTER_MS : OPEN_AFTER_MS,
+      );
+    },
+    [place],
+  );
+
+  const show = useCallback(
+    (code: string, element: HTMLElement): void => {
+      window.clearTimeout(closing.current);
+      window.clearTimeout(opening.current);
+      place(code, element);
+    },
+    [place],
+  );
 
   const leave = useCallback((): void => {
     window.clearTimeout(opening.current);
@@ -114,7 +130,7 @@ export function useNavFlyout(): {
     [],
   );
 
-  return { anchor, hover, leave, keep, close };
+  return { anchor, hover, show, leave, keep, close };
 }
 
 /** One column of the panel: a heading and the screens under it. */

@@ -23,6 +23,17 @@ namespace ERP.Domain.Tenancy;
 /// </remarks>
 public sealed class Branch : Entity<BranchId>, IFirmScoped, IAuditable, ISoftDeletable
 {
+    /// <summary>The code a new firm's first branch, its Primary branch, is given.</summary>
+    /// <remarks>
+    /// One below the <c>10001</c> every other Primary record carries, so the firm's
+    /// first branch reads as its Primary one. Firms set up before keep their head office
+    /// as it was; a branch's code never changes once given.
+    /// </remarks>
+    public const string PrimaryCode = "10000";
+
+    /// <summary>The name a new firm's first branch is given.</summary>
+    public const string PrimaryName = "Primary Branch";
+
     private Branch(
         BranchId id,
         TenantId tenantId,

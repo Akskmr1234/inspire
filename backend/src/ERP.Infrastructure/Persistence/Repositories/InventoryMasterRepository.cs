@@ -187,22 +187,32 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
         ON CONFLICT DO NOTHING
         """;
 
-    // A firm with no godown of its own - none set up yet, or its masters cleared - is
-    // given a Primary one, as its default, so stock has somewhere to be from the first
-    // document. The goods-in-transit location does not count: nothing is entered there.
+    // Every firm has a Primary godown, so stock has somewhere to be from the first
+    // document: the one a firm was given before the flag existed is adopted, or one is
+    // added. It is the default only where the firm has none.
     private const string PrimaryWarehouseSql = """
+        WITH adopted AS (
+            UPDATE warehouses SET is_primary = true, is_active = true
+            WHERE id = (
+                SELECT id FROM warehouses
+                WHERE firm_id = @firm AND NOT is_transit AND lower(btrim(name)) = 'primary'
+                ORDER BY created_at_utc
+                LIMIT 1)
+              AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_primary)
+            RETURNING id)
         INSERT INTO warehouses (
             id, tenant_id, firm_id, code, name, name_arabic, is_default, is_active, is_transit,
-            created_at_utc, created_by)
+            is_primary, created_at_utc, created_by)
         SELECT gen_random_uuid(), firm.tenant_id, firm.id,
                CASE WHEN EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND code = @code)
                     THEN @fallbackCode ELSE @code END,
                @name, @nameArabic,
                NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_default),
-               true, false, now(), '00000000-0000-0000-0000-00000000513e'::uuid
+               true, false, true, now(), '00000000-0000-0000-0000-00000000513e'::uuid
         FROM firms firm
         WHERE firm.id = @firm
-          AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND NOT is_transit)
+          AND NOT EXISTS (SELECT 1 FROM adopted)
+          AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_primary)
         ON CONFLICT DO NOTHING
         """;
 
@@ -438,6 +448,7 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
                     pair.warehouse.IsDefault,
                     pair.warehouse.IsActive,
                     pair.warehouse.IsTransit,
+                    pair.warehouse.IsPrimary,
                 })
             // The default leads, being the one most rows will be entered against.
             .OrderByDescending(row => row.IsDefault)
@@ -456,7 +467,8 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
                 row.Address,
                 row.IsDefault,
                 row.IsActive,
-                row.IsTransit)),
+                row.IsTransit,
+                row.IsPrimary)),
         ];
     }
 }

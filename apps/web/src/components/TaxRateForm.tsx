@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import { ArabicNameField } from '@/components/ArabicNameField';
 import { NumberField, TextField } from '@/components/Form';
 import { createTaxRate, updateTaxRate, type TaxRate } from '@/lib/taxRates';
@@ -19,6 +20,9 @@ export function TaxRateForm({
   readonly busy: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // A new record starts where Settings says; a correction on its name, its code being fixed.
+  const chosen = useMasterCursor('taxRates');
+  const cursor = record ? 'name' : chosen;
   const [code, setCode] = useState('');
   const [name, setName] = useState(record?.name ?? '');
   const [nameArabic, setNameArabic] = useState(record?.nameArabic ?? '');
@@ -30,7 +34,10 @@ export function TaxRateForm({
   // The rate already carrying a percentage, named, or null.
   const duplicateOf = (value: string): string | null => {
     const twin = rates.find(
-      (rate) => rate.id !== record?.id && rate.percentage === Number(value),
+      (rate) =>
+        rate.id !== record?.id &&
+        rate.isPrimary !== true &&
+        rate.percentage === Number(value),
     );
     return twin ? t('taxRates.duplicate', { name: twin.name }) : null;
   };
@@ -82,7 +89,7 @@ export function TaxRateForm({
         ) : (
           <TextField
             label={t('masters.code')}
-            autoFocus
+            autoFocus={cursor === 'code'}
             value={code}
             onChange={setCode}
             placeholder={t('masters.codeAuto')}
@@ -91,6 +98,7 @@ export function TaxRateForm({
         <TextField
           label={t('masters.name')}
           required
+          autoFocus={cursor === 'name'}
           value={name}
           onChange={setName}
           error={errors['name']}

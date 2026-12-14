@@ -142,7 +142,11 @@ public sealed class UserAdministration : IUserAdministration
             return Result.Failure<UserSummary>(unique.Error);
         }
 
-        user.SetContactDetails(request.DisplayName, request.MobileNumber);
+        user.SetContactDetails(request.DisplayName ?? string.Empty, request.MobileNumber);
+
+        // The administrator gives no more than a sign-in name, a password and roles; the
+        // user gives their email address and name at their first sign-in.
+        user.RequireProfile();
 
         foreach (Role role in roles.Value)
         {
@@ -255,7 +259,7 @@ public sealed class UserAdministration : IUserAdministration
                 "You cannot deactivate the account you are signed in with."));
         }
 
-        Result email = user.ChangeEmail(request.Email);
+        Result email = user.SetEmail(request.Email);
 
         if (email.IsFailure)
         {
@@ -269,7 +273,7 @@ public sealed class UserAdministration : IUserAdministration
             return Result.Failure<UserSummary>(unique.Error);
         }
 
-        user.SetContactDetails(request.DisplayName, request.MobileNumber);
+        user.SetContactDetails(request.DisplayName ?? string.Empty, request.MobileNumber);
 
         // The difference only: a role held before and after is left as it is, rather
         // than removed and added back as a second row with the same key.
@@ -644,7 +648,10 @@ public sealed class UserAdministration : IUserAdministration
             [.. user.FirmAccess
                 .Where(access => access.BranchId.HasValue)
                 .Select(access => access.BranchId!.Value.Value)
-                .Distinct()]);
+                .Distinct()],
+            user.MustCompleteProfile,
+            user.FirstName,
+            user.LastName);
 
     private static RoleSummary Describe(
         Role role,
@@ -818,7 +825,7 @@ public sealed class UserAdministration : IUserAdministration
 
     private async Task<Result> EnsureUniqueAsync(
         string userName,
-        string email,
+        string? email,
         UserId? except,
         CancellationToken cancellationToken)
     {
@@ -832,7 +839,7 @@ public sealed class UserAdministration : IUserAdministration
                 "User.UserNameTaken", $"The user name '{userName}' is already in use."));
         }
 
-        bool emailTaken = await _context.Users.AnyAsync(
+        bool emailTaken = email is not null && await _context.Users.AnyAsync(
             user => user.Email == email && (except == null || user.Id != except),
             cancellationToken);
 

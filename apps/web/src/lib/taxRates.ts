@@ -10,6 +10,8 @@ export interface TaxRate {
   /** Whether new products start with it. */
   readonly isDefault: boolean;
   readonly isActive: boolean;
+  /** The firm's Primary rate, no tax: offered in pickers, kept out of the master list. */
+  readonly isPrimary?: boolean;
 }
 
 export interface SaveTaxRate {

@@ -25,6 +25,15 @@ public sealed class TaxSlab : AggregateRoot<TaxSlabId>, IFirmScoped, IAuditable
     /// <summary>The longest name.</summary>
     public const int MaximumNameLength = 100;
 
+    /// <summary>The code the Primary tax rate is given, as every Primary record is.</summary>
+    public const string PrimaryCode = Category.PrimaryCode;
+
+    /// <summary>The code it is given where another rate already holds <see cref="PrimaryCode"/>.</summary>
+    public const string FallbackPrimaryCode = Category.FallbackPrimaryCode;
+
+    /// <summary>The name the Primary tax rate is given.</summary>
+    public const string PrimaryName = Category.PrimaryName;
+
     private TaxSlab(
         TaxSlabId id,
         TenantId tenantId,
@@ -71,6 +80,15 @@ public sealed class TaxSlab : AggregateRoot<TaxSlabId>, IFirmScoped, IAuditable
 
     /// <summary>Gets whether the rate may be given to products.</summary>
     public bool IsActive { get; private set; }
+
+    /// <summary>Gets whether this is the firm's Primary tax rate: no tax, at nought per cent.</summary>
+    /// <remarks>
+    /// Kept out of the tax rate list and never renamed or withdrawn; there is one per
+    /// firm, made the first time the firm's tax rates are read. It does not count against
+    /// the rule that two rates may not carry the same percentage, so a firm keeps its own
+    /// nought per cent rates (exempt, zero-rated) beside it. See <see cref="PrimaryCode"/>.
+    /// </remarks>
+    public bool IsPrimary { get; private set; }
 
     /// <inheritdoc />
     public DateTimeOffset CreatedAtUtc { get; private set; }

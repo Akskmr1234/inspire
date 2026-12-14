@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
 import { EditNamedMaster } from '@/components/EditNamedMaster';
 import { ArabicNameField } from '@/components/ArabicNameField';
@@ -106,6 +107,7 @@ function AddCategory({
   readonly rows: readonly CategorySummary[];
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const cursor = useMasterCursor('categories');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [nameArabic, setNameArabic] = useState('');
@@ -143,7 +145,7 @@ function AddCategory({
       <div className="form-grid">
         <TextField
           label={t('masters.code')}
-          autoFocus
+          autoFocus={cursor === 'code'}
           placeholder={t('masters.codeAuto')}
           value={code}
           onChange={setCode}
@@ -151,6 +153,7 @@ function AddCategory({
         />
         <TextField
           label={t('masters.name')}
+          autoFocus={cursor === 'name'}
           required
           value={name}
           onChange={setName}
@@ -267,6 +270,7 @@ function AddBrand({
   readonly busy: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const cursor = useMasterCursor('brands');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [nameArabic, setNameArabic] = useState('');
@@ -302,7 +306,7 @@ function AddBrand({
       <div className="form-grid">
         <TextField
           label={t('masters.code')}
-          autoFocus
+          autoFocus={cursor === 'code'}
           placeholder={t('masters.codeAuto')}
           value={code}
           onChange={setCode}
@@ -310,6 +314,7 @@ function AddBrand({
         />
         <TextField
           label={t('masters.name')}
+          autoFocus={cursor === 'name'}
           required
           value={name}
           onChange={setName}

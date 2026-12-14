@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ReportFrame, Spinner, moneyAlways } from '@/components/ReportFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 import { SearchSelect } from '@/components/SearchSelect';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
@@ -114,6 +115,7 @@ function VoucherStatus({ status }: { readonly status: number }): React.JSX.Eleme
  */
 export function VoucherReportPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
 
   /*
     An entry screen sends somebody here on a successful post: `type` narrows the list
@@ -351,7 +353,9 @@ export function VoucherReportPage(): React.JSX.Element {
                         </td>
                         <td className="cell-numeric py-1.5">
                           {moneyAlways(voucher.documentAmount)}{' '}
-                          <span className="text-ink-subtle">{voucher.currency}</span>
+                          <span className="text-ink-subtle">
+                            {named.label(voucher.currency)}
+                          </span>
                         </td>
                         <td className="py-1.5 text-end whitespace-nowrap">
                           <button
@@ -393,7 +397,7 @@ export function VoucherReportPage(): React.JSX.Element {
               <dl className="panel grid max-w-sm grid-cols-2 gap-x-6 gap-y-1 text-sm">
                 <dt className="text-ink-muted">{t('reports.totals')}</dt>
                 <dd className="text-end font-mono font-semibold tabular-nums">
-                  {moneyAlways(data.totalBaseAmount)} {data.currency}
+                  {named.label(data.currency)} {moneyAlways(data.totalBaseAmount)}
                 </dd>
               </dl>
             </div>

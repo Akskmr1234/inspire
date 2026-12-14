@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMasterCursor } from '@/stores/settings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { Field, NumberField, SelectField, TextField } from '@/components/Form';
@@ -168,6 +169,16 @@ function LedgerForm({
   readonly onSaved?: (ledger: LedgerDetail) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  // A new record starts where Settings says - the employee or agent screen's, or the
+  // ledgers' - and a correction on its name, its code being fixed.
+  const chosen = useMasterCursor(
+    fixedKind === LedgerKind.employee
+      ? 'employees'
+      : fixedKind === LedgerKind.agent
+        ? 'agents'
+        : 'ledgers',
+  );
+  const cursor = existing ? 'name' : chosen;
   const invalidate = useInvalidateLedgers();
   const groups = useAccountGroups();
   const paths = useMemo(() => groupPaths(groups.data ?? []), [groups.data]);
@@ -291,7 +302,7 @@ function LedgerForm({
           required
           value={name}
           onChange={setName}
-          autoFocus
+          autoFocus={cursor === 'name'}
           maxLength={200}
           className="sm:col-span-2"
         />
@@ -305,6 +316,7 @@ function LedgerForm({
           <TextField
             label={t('ledgerMaster.code')}
             hint={t('ledgerMaster.codeHint')}
+            autoFocus={cursor === 'code'}
             value={code}
             onChange={setCode}
             maxLength={30}

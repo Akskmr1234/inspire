@@ -7,6 +7,7 @@ import {
   ReportFrame,
   moneyAlways,
 } from '@/components/ReportFrame';
+import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 
 /** The voucher types, keyed by the wire value, for the `voucherTypes.<name>` lookup. */
@@ -74,6 +75,7 @@ function monthLabel(year: number, month: number): string {
  */
 export function TransactionSummaryPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const named = useCurrency();
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
@@ -142,7 +144,7 @@ export function TransactionSummaryPage(): React.JSX.Element {
                       <td className="cell-numeric">{data.voucherCount}</td>
                       <td />
                       <td className="cell-numeric">
-                        {moneyAlways(data.totalAmount)} {data.currency}
+                        {named.label(data.currency)} {moneyAlways(data.totalAmount)}
                       </td>
                     </tr>
                   </tfoot>

@@ -25,6 +25,9 @@ public sealed class JwtTokenService : ITokenService
     /// <summary>The claim flagging that a password change is outstanding.</summary>
     public const string MustChangePasswordClaim = "must_change_password";
 
+    /// <summary>The claim flagging that the user has still to give their email address and name.</summary>
+    public const string MustCompleteProfileClaim = "must_complete_profile";
+
     /// <summary>The claim naming the sign-in, which is the refresh-token family.</summary>
     public const string SessionClaim = "sid";
 
@@ -64,11 +67,12 @@ public sealed class JwtTokenService : ITokenService
             new(JwtRegisteredClaimNames.Sub, request.UserId.Value.ToString()),
             new(JwtRegisteredClaimNames.Jti, Guid.CreateVersion7().ToString()),
             new(JwtRegisteredClaimNames.UniqueName, request.UserName),
-            new(JwtRegisteredClaimNames.Email, request.Email),
+            new(JwtRegisteredClaimNames.Email, request.Email ?? string.Empty),
             new(ClaimTypes.NameIdentifier, request.UserId.Value.ToString()),
             new(ClaimTypes.Name, request.DisplayName),
             new(TenantClaim, request.TenantId.Value.ToString()),
             new(MustChangePasswordClaim, request.MustChangePassword ? "true" : "false"),
+            new(MustCompleteProfileClaim, request.MustCompleteProfile ? "true" : "false"),
         ];
 
         if (request.SessionId is { } sessionId)

@@ -5,6 +5,7 @@ import { HomeRedirect } from '@/components/HomeRedirect';
 import { lazyScreen } from '@/lib/screens';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
+import { FirstSignInPage } from '@/pages/FirstSignInPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { safeNext } from '@/lib/branding';
 import { applyPresentation, useSession } from '@/stores/session';
@@ -309,7 +310,8 @@ function SignInRedirect(): React.JSX.Element {
 }
 
 export function App(): React.JSX.Element {
-  const { status, mustChangePassword, theme, language, restore } = useSession();
+  const { status, mustChangePassword, mustCompleteProfile, theme, language, restore } =
+    useSession();
 
   useEffect(() => {
     applyPresentation(theme, language);
@@ -341,6 +343,12 @@ export function App(): React.JSX.Element {
         <Route path="*" element={<SignInRedirect />} />
       </Routes>
     );
+  }
+
+  // A first sign-in: the user gives their email address and name, and their own
+  // password where due, before anything else is reachable.
+  if (mustCompleteProfile) {
+    return <FirstSignInPage />;
   }
 
   return (

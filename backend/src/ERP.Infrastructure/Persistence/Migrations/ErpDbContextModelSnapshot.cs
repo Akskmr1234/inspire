@@ -1470,7 +1470,6 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnName("display_name");
 
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
@@ -1478,6 +1477,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<int>("FailedLoginAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("failed_login_attempts");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(75)
+                        .HasColumnType("character varying(75)")
+                        .HasColumnName("first_name");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -1490,6 +1494,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LastLoginAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_at_utc");
+
+                    b.Property<string>("LastName")
+                        .HasMaxLength(75)
+                        .HasColumnType("character varying(75)")
+                        .HasColumnName("last_name");
 
                     b.Property<DateTimeOffset?>("LockedOutUntilUtc")
                         .HasColumnType("timestamp with time zone")
@@ -1515,6 +1524,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean")
                         .HasColumnName("must_change_password");
+
+                    b.Property<bool>("MustCompleteProfile")
+                        .HasColumnType("boolean")
+                        .HasColumnName("must_complete_profile");
 
                     b.Property<DateTimeOffset?>("PasswordChangedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -3439,6 +3452,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
                     b.Property<DateTimeOffset?>("ModifiedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_at_utc");
@@ -3482,6 +3499,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasIndex("FirmId", "Code")
                         .IsUnique()
                         .HasDatabaseName("ix_tax_slabs_code");
+
+                    b.HasIndex(new[] { "FirmId" }, "ix_tax_slabs_primary")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tax_slabs_primary")
+                        .HasFilter("is_primary = true");
 
                     b.ToTable("tax_slabs", (string)null);
                 });
@@ -3616,6 +3638,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
                     b.Property<bool>("IsTransit")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3668,6 +3694,11 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasIndex("FirmId", "Code")
                         .IsUnique()
                         .HasDatabaseName("ix_warehouses_code");
+
+                    b.HasIndex(new[] { "FirmId" }, "ix_warehouses_primary")
+                        .IsUnique()
+                        .HasDatabaseName("ix_warehouses_primary")
+                        .HasFilter("is_primary = true");
 
                     b.ToTable("warehouses", (string)null);
                 });

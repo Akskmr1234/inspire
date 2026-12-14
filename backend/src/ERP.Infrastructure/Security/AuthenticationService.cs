@@ -705,6 +705,94 @@ public sealed partial class AuthenticationService : IAuthenticationService
         return Result.Success();
     }
 
+    /// <inheritdoc />
+    public async Task<Result<AuthenticationResponse>> CompleteProfileAsync(
+        UserId userId,
+        CompleteProfileRequest request,
+        string? userAgent,
+        string? ipAddress,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        DateTimeOffset now = _clock.UtcNow;
+
+        User? user = await _context.Users
+            .Include(u => u.Roles)
+            .Include(u => u.FirmAccess)
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+        if (user is null || user.EnsureCanAuthenticate(now).IsFailure)
+        {
+            return Result.Failure<AuthenticationResponse>(AuthenticationErrors.InvalidCredentials);
+        }
+
+        bool choosingPassword = user.MustChangePassword || !string.IsNullOrEmpty(request.NewPassword);
+
+        if (choosingPassword)
+        {
+            if (_passwordHasher.Verify(request.CurrentPassword ?? string.Empty, user.PasswordHash)
+                == PasswordVerificationResult.Failed)
+            {
+                return Result.Failure<AuthenticationResponse>(AuthenticationErrors.CurrentPasswordIncorrect);
+            }
+
+            Result policy = PasswordPolicy.Validate(request.NewPassword);
+
+            if (policy.IsFailure)
+            {
+                return Result.Failure<AuthenticationResponse>(policy.Error);
+            }
+        }
+
+        Result completed = user.CompleteProfile(request.FirstName, request.LastName, request.Email);
+
+        if (completed.IsFailure)
+        {
+            return Result.Failure<AuthenticationResponse>(completed.Error);
+        }
+
+        bool emailTaken = await _context.Users.AnyAsync(
+            other => other.Email == user.Email && other.Id != user.Id,
+            cancellationToken);
+
+        if (emailTaken)
+        {
+            return Result.Failure<AuthenticationResponse>(Error.Conflict(
+                "User.EmailTaken",
+                $"The email address '{user.Email}' is already used by another user."));
+        }
+
+        if (choosingPassword)
+        {
+            Result applied = user.SetPassword(_passwordHasher.Hash(request.NewPassword!), now);
+
+            if (applied.IsFailure)
+            {
+                return Result.Failure<AuthenticationResponse>(applied.Error);
+            }
+
+            // As a password change does: every sign-in made with the old password ends,
+            // and this one carries on as a new one.
+            List<RefreshToken> sessions = await _context.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (RefreshToken session in sessions)
+            {
+                session.Revoke(RefreshTokenRevocationReason.Administrative, now);
+            }
+        }
+
+        AuthenticationResponse response = await IssueTokensAsync(
+            user, now, userAgent, ipAddress, existingToken: null, cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _permissionChecker.InvalidateAsync(userId, cancellationToken);
+
+        return Result.Success(response);
+    }
+
     private async Task<AuthenticationResponse> IssueTokensAsync(
         User user,
         DateTimeOffset now,
@@ -755,14 +843,16 @@ public sealed partial class AuthenticationService : IAuthenticationService
             [.. user.FirmAccess.Where(a => a.BranchId.HasValue).Select(a => a.BranchId!.Value).Distinct()],
             roleNames,
             user.MustChangePassword,
-            refresh.FamilyId));
+            refresh.FamilyId,
+            user.MustCompleteProfile));
 
         return new AuthenticationResponse(
             accessToken.Value,
             accessToken.ExpiresAtUtc,
             rawRefresh,
             user.MustChangePassword,
-            user.DisplayName);
+            user.DisplayName,
+            MustCompleteProfile: user.MustCompleteProfile);
     }
 
     private async Task RevokeFamilyAsync(
