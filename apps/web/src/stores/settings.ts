@@ -327,6 +327,11 @@ export interface AppSettings {
    * anything else is cash.
    */
   readonly defaultSalesPaymentMode: number;
+  /**
+   * How a new purchase is paid for, numbered as a sale's: 2 cash, 4 card, 3 online,
+   * 1 credit. Zero puts it on account, as every purchase was before it could be paid.
+   */
+  readonly defaultPurchasePaymentMode: number;
   /** The ways a sale paid online can have been paid. */
   readonly onlinePaymentTypes: readonly OnlinePaymentType[];
   /**
@@ -444,6 +449,7 @@ const DEFAULTS: AppSettings = {
   walkInCustomerId: '',
   salesRoundTo: 0,
   defaultSalesPaymentMode: 0,
+  defaultPurchasePaymentMode: 0,
   onlinePaymentTypes: [],
   hiddenChargeSetups: [],
   fixedChargeSetups: [],
@@ -759,6 +765,15 @@ export function salesPaymentModeOf(
   }
 
   return settings.defaultPaymentMode === 'Credit' ? 1 : 2;
+}
+
+/** How a new purchase is paid for: the firm's choice, or on account where it has made none. */
+export function purchasePaymentModeOf(
+  settings: Pick<AppSettings, 'defaultPurchasePaymentMode'>,
+): number {
+  return [1, 2, 3, 4].includes(settings.defaultPurchasePaymentMode)
+    ? settings.defaultPurchasePaymentMode
+    : 1;
 }
 
 /**

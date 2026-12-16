@@ -246,7 +246,13 @@ public sealed class PurchaseController : ApiControllerBase
             request.SupplierInvoiceNumber,
             request.SupplierInvoiceDate,
             request.Narration,
-            ReturnsInvoiceId: request.ReturnsInvoiceId);
+            ReturnsInvoiceId: request.ReturnsInvoiceId,
+            PaymentMode: request.PaymentMode,
+            AmountPaid: request.AmountPaid,
+            PaidFromLedgerId: request.PaidFromLedgerId,
+            PaymentReference: request.PaymentReference,
+            PaidInFull: request.PaidInFull,
+            OnlinePaymentType: request.OnlinePaymentType);
 
         return new UpdatePurchaseInvoiceCommand(id, changes, request.Post, request.Reason);
     }
@@ -265,6 +271,12 @@ public sealed class PurchaseController : ApiControllerBase
 /// <param name="ReturnsInvoiceId">For a return, the purchase it is against.</param>
 /// <param name="Post">Post a draft once it is corrected. A posted purchase is always posted again.</param>
 /// <param name="Reason">Why a posted purchase was changed.</param>
+/// <param name="PaymentMode">In cash, online, by card, or on account.</param>
+/// <param name="AmountPaid">What was paid to the supplier with it.</param>
+/// <param name="PaidFromLedgerId">The cash or bank account the payment came out of.</param>
+/// <param name="PaymentReference">The payment's own reference.</param>
+/// <param name="PaidInFull">Pays the whole total, whatever it comes to.</param>
+/// <param name="OnlinePaymentType">How an online payment was made.</param>
 public sealed record UpdatePurchaseInvoiceRequest(
     [property: JsonRequired] DateOnly Date,
     [property: JsonRequired] Guid SupplierLedgerId,
@@ -277,7 +289,13 @@ public sealed record UpdatePurchaseInvoiceRequest(
     string? Narration = null,
     Guid? ReturnsInvoiceId = null,
     bool Post = false,
-    string? Reason = null);
+    string? Reason = null,
+    PurchasePaymentMode PaymentMode = PurchasePaymentMode.Credit,
+    decimal AmountPaid = 0m,
+    Guid? PaidFromLedgerId = null,
+    string? PaymentReference = null,
+    bool PaidInFull = false,
+    string? OnlinePaymentType = null);
 
 /// <summary>Why a purchase is being cancelled.</summary>
 /// <param name="Reason">

@@ -179,6 +179,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(details.Error);
         }
 
+        Result paid = ApplyPayment(invoice, request, context);
+
+        if (paid.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(paid.Error);
+        }
+
         _invoices.Add(invoice);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -295,6 +302,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         if (details.IsFailure)
         {
             return Result.Failure<PurchaseInvoiceResponse>(details.Error);
+        }
+
+        Result paid = ApplyPayment(invoice, changes, context);
+
+        if (paid.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(paid.Error);
         }
 
         Result ordered = await ResyncOrderAsync(invoice, before, cancellationToken);
@@ -540,6 +554,22 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         IReadOnlyList<AdditionalLedger> mapped = await _charges.ListForDocumentAsync(
             firmId, ChargeableDocument.Purchase, cancellationToken);
 
+        // Read here and judged by the purchase, which knows whether it is a return and
+        // whether anything was paid at all.
+        bool paying = request.AmountPaid > 0m || request.PaidInFull;
+
+        Ledger? paidFrom = paying && request.PaidFromLedgerId is { } fromId
+            ? await _ledgers.FindAsync(LedgerId.From(fromId), cancellationToken)
+            : null;
+
+        if (paying && request.PaidFromLedgerId is not null
+            && (paidFrom is null || paidFrom.FirmId != firmId))
+        {
+            return Result.Failure<Context>(Error.NotFound(
+                "PurchaseInvoice.PaidFromNotFound",
+                "That cash or bank account does not exist in the selected firm."));
+        }
+
         return Result.Success(new Context(
             firm,
             year,
@@ -547,7 +577,31 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             warehouse,
             products,
             units,
-            mapped.ToDictionary(charge => charge.LedgerId)));
+            mapped.ToDictionary(charge => charge.LedgerId),
+            paidFrom));
+    }
+
+    /// <summary>Records how the purchase was paid for, once its total is known.</summary>
+    /// <remarks>
+    /// After the lines and charges, so "paid in full" takes the total posting will see.
+    /// </remarks>
+    private static Result ApplyPayment(
+        PurchaseInvoice invoice,
+        CreatePurchaseInvoiceCommand request,
+        Context context)
+    {
+        Result terms = invoice.SetPaymentTerms(request.PaymentMode, request.OnlinePaymentType);
+
+        if (terms.IsFailure)
+        {
+            return terms;
+        }
+
+        decimal paid = request.PaidInFull && !invoice.IsReturn
+            ? Math.Max(invoice.Total.Amount, 0m)
+            : request.AmountPaid;
+
+        return invoice.SetPayment(paid, context.PaidFrom, request.PaymentReference);
     }
 
     /// <summary>Puts the order's figures right after a purchase raised from it changes.</summary>
@@ -704,5 +758,6 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         Warehouse Warehouse,
         IReadOnlyDictionary<ProductId, Product> Products,
         IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units,
-        IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges);
+        IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges,
+        Ledger? PaidFrom);
 }

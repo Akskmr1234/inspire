@@ -106,6 +106,34 @@ public sealed class PurchaseInvoiceConfiguration : IEntityTypeConfiguration<Purc
             .HasForeignKey(invoice => invoice.JournalVoucherId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // How the purchase was paid for, as a sale's is. Every purchase entered before the
+        // columns existed was on account, with nothing paid.
+        builder.Property(invoice => invoice.PaymentMode)
+            .HasConversion<int>()
+            .HasDefaultValue(PurchasePaymentMode.Credit)
+            .IsRequired();
+
+        builder.Property(invoice => invoice.AmountPaid)
+            .HasPrecision(19, 4)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(invoice => invoice.PaymentReference)
+            .HasMaxLength(PurchaseInvoice.MaximumPaymentReferenceLength);
+
+        builder.Property(invoice => invoice.OnlinePaymentType)
+            .HasMaxLength(PurchaseInvoice.MaximumOnlinePaymentTypeLength);
+
+        builder.HasOne<Ledger>()
+            .WithMany()
+            .HasForeignKey(invoice => invoice.PaidFromLedgerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Voucher>()
+            .WithMany()
+            .HasForeignKey(invoice => invoice.PaymentVoucherId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // The firm's own number, unique within the firm as a sale's is.
         builder
             .HasIndex(invoice => new { invoice.FirmId, invoice.Number })

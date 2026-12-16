@@ -67,6 +67,12 @@ public static class VoucherSources
                     invoice.IsReturn ? "PurchaseReturn" : "Purchase",
                     invoice.Id.Value,
                     invoice.Number);
+                yield return new(
+                    invoice.PaymentVoucherId,
+                    1,
+                    invoice.IsReturn ? "PurchaseReturn" : "Purchase",
+                    invoice.Id.Value,
+                    invoice.Number);
                 break;
 
             case StockDocument document:

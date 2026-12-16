@@ -202,12 +202,30 @@ public sealed class PostPurchaseInvoiceCommandHandler
             return Result.Failure<PostPurchaseInvoiceResponse>(billed.Error);
         }
 
+        Result<Voucher?> paid = await PayAsync(
+            invoice, loaded.Value, billed.Value, branchId, cancellationToken);
+
+        if (paid.IsFailure)
+        {
+            return Result.Failure<PostPurchaseInvoiceResponse>(paid.Error);
+        }
+
         Result recorded = invoice.RecordPosting(
             received.Value.Id, billed.Value?.Id, journalled.Value.Id);
 
         if (recorded.IsFailure)
         {
             return Result.Failure<PostPurchaseInvoiceResponse>(recorded.Error);
+        }
+
+        if (paid.Value is { } payment)
+        {
+            Result noted = invoice.RecordPayment(payment.Id);
+
+            if (noted.IsFailure)
+            {
+                return Result.Failure<PostPurchaseInvoiceResponse>(noted.Error);
+            }
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -537,6 +555,123 @@ public sealed class PostPurchaseInvoiceCommandHandler
         return allocatable.IsPositive
             ? bill.Allocate(journal.Id, allocatable, invoice.Date)
             : Result.Success();
+    }
+
+    /// <summary>Raises the payment for what was paid with the purchase, settling its own bill.</summary>
+    /// <remarks>
+    /// The mirror of a cash sale's receipt. An ordinary payment, numbered from the firm's own
+    /// payment series and posted like one entered by hand, so the cash book and the bank
+    /// book show it where they would show any other: in cash for a cash purchase, in the
+    /// bank for a transfer or a card, with the transaction ID as its reference.
+    /// </remarks>
+    private async Task<Result<Voucher?>> PayAsync(
+        PurchaseInvoice invoice,
+        Context context,
+        Bill? bill,
+        BranchId branchId,
+        CancellationToken cancellationToken)
+    {
+        if (invoice.AmountPaid <= 0m || invoice.PaidFromLedgerId is not { } fromId)
+        {
+            return Result.Success<Voucher?>(null);
+        }
+
+        Ledger? from = await _ledgers.FindAsync(fromId, cancellationToken);
+
+        if (from is null || from.FirmId != invoice.FirmId || !from.IsCashOrBank)
+        {
+            return Result.Failure<Voucher?>(Error.NotFound(
+                "PurchaseInvoice.PaidFromNotFound",
+                "The cash or bank account the payment came out of no longer exists."));
+        }
+
+        VoucherType type = from.Kind == LedgerKind.Bank
+            ? VoucherType.BankPayment
+            : VoucherType.CashPayment;
+
+        Result<string> number = await VoucherNumbering.ReserveAsync(
+            _numbering, invoice.TenantId, invoice.FirmId, branchId, context.Year, type,
+            cancellationToken);
+
+        if (number.IsFailure)
+        {
+            return Result.Failure<Voucher?>(number.Error);
+        }
+
+        Result<Voucher> draft = Voucher.CreateDraft(
+            invoice.TenantId,
+            invoice.FirmId,
+            invoice.BranchId,
+            context.Year,
+            type,
+            number.Value,
+            invoice.Date,
+            invoice.Currency,
+            context.Firm.BaseCurrency);
+
+        if (draft.IsFailure)
+        {
+            return Result.Failure<Voucher?>(draft.Error);
+        }
+
+        Voucher payment = draft.Value;
+        decimal amount = invoice.AmountPaid;
+        string narration = $"Paid with purchase {invoice.Number}";
+
+        Result<VoucherLine> debit = payment.AddLine(
+            invoice.SupplierLedgerId, EntrySide.Debit, amount, narration);
+
+        if (debit.IsFailure)
+        {
+            return Result.Failure<Voucher?>(debit.Error);
+        }
+
+        Result<VoucherLine> credit = payment.AddLine(from.Id, EntrySide.Credit, amount, narration);
+
+        if (credit.IsFailure)
+        {
+            return Result.Failure<Voucher?>(credit.Error);
+        }
+
+        string mode = invoice.PaymentMode switch
+        {
+            PurchasePaymentMode.Online => "Online",
+            PurchasePaymentMode.Card => "Card",
+            _ when from.Kind == LedgerKind.Bank => "Bank transfer",
+            _ => "Cash",
+        };
+
+        Result details = payment.SetDetails(
+            invoice.PaymentReference ?? invoice.SupplierInvoiceNumber ?? invoice.Number,
+            narration,
+            mode);
+
+        if (details.IsFailure)
+        {
+            return Result.Failure<Voucher?>(details.Error);
+        }
+
+        Result posted = payment.Post(_currentUser.UserId, _clock.UtcNow);
+
+        if (posted.IsFailure)
+        {
+            return Result.Failure<Voucher?>(posted.Error);
+        }
+
+        if (bill is not null)
+        {
+            Result allocated = bill.Allocate(
+                payment.Id, Money.Of(amount, invoice.Currency), invoice.Date);
+
+            if (allocated.IsFailure)
+            {
+                return Result.Failure<Voucher?>(allocated.Error);
+            }
+        }
+
+        _vouchers.Add(payment);
+
+        return Result.Success<Voucher?>(payment);
     }
 
     /// <summary>Takes the next number for the receipt, creating the series if there is none.</summary>

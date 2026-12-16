@@ -81,6 +81,12 @@ public sealed record PurchaseInvoiceChargeDetail(
 /// <param name="BillId">The bill owed to the supplier, once posted.</param>
 /// <param name="JournalVoucherId">The journal in the nominal ledger, once posted.</param>
 /// <param name="ReceiptNoteId">The receipt note whose goods it pays for, where it pays for one.</param>
+/// <param name="PaymentMode">Whether it was paid in cash, online, by card or put on account.</param>
+/// <param name="AmountPaid">What was paid to the supplier with it.</param>
+/// <param name="PaidFromLedgerId">The cash or bank account the payment came out of.</param>
+/// <param name="PaymentReference">The payment's own reference.</param>
+/// <param name="PaymentVoucherId">The payment posting raised, once posted.</param>
+/// <param name="OnlinePaymentType">How an online payment was made.</param>
 public sealed record PurchaseInvoiceDetail(
     PurchaseInvoiceResponse Header,
     DateOnly Date,
@@ -98,7 +104,13 @@ public sealed record PurchaseInvoiceDetail(
     Guid? StockDocumentId,
     Guid? BillId,
     Guid? JournalVoucherId,
-    Guid? ReceiptNoteId = null);
+    Guid? ReceiptNoteId = null,
+    PurchasePaymentMode PaymentMode = PurchasePaymentMode.Credit,
+    decimal AmountPaid = 0m,
+    Guid? PaidFromLedgerId = null,
+    string? PaymentReference = null,
+    Guid? PaymentVoucherId = null,
+    string? OnlinePaymentType = null);
 
 /// <summary>Handles <see cref="GetPurchaseInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -189,6 +201,12 @@ public sealed class GetPurchaseInvoiceQueryHandler
             invoice.StockDocumentId?.Value,
             invoice.BillId?.Value,
             invoice.JournalVoucherId?.Value,
-            invoice.ReceiptNoteId?.Value));
+            invoice.ReceiptNoteId?.Value,
+            invoice.PaymentMode,
+            invoice.AmountPaid,
+            invoice.PaidFromLedgerId?.Value,
+            invoice.PaymentReference,
+            invoice.PaymentVoucherId?.Value,
+            invoice.OnlinePaymentType));
     }
 }

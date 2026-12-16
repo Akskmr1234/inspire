@@ -218,7 +218,22 @@ public sealed class CancelPurchaseInvoiceCommandHandler
             return Result.Failure(bill.Error);
         }
 
-        if (bill.Value is { } outstanding && !outstanding.SettledAmount.IsZero)
+        // The payment the purchase raised for what was paid with it goes with the purchase:
+        // it is the same event, and refusing to cancel a cash purchase because its own cash
+        // had been paid would make every cash purchase impossible to correct. Money paid any
+        // other way - a payment entered later, a return debited against it - still blocks.
+        Voucher? ownPayment = invoice.PaymentVoucherId is { } paymentId
+            ? await _vouchers.FindAsync(paymentId, cancellationToken)
+            : null;
+
+        decimal ownSettlement = bill.Value is { } paidBill && ownPayment is not null
+            ? paidBill.Allocations
+                .Where(allocation => allocation.VoucherId == ownPayment.Id)
+                .Sum(allocation => allocation.Amount.Amount)
+            : 0m;
+
+        if (bill.Value is { } outstanding
+            && outstanding.SettledAmount.Amount - ownSettlement != 0m)
         {
             return Result.Failure(Error.BusinessRule(
                 "Bill.PartlySettled",
@@ -241,6 +256,21 @@ public sealed class CancelPurchaseInvoiceCommandHandler
         if (cancelled.IsFailure)
         {
             return cancelled;
+        }
+
+        if (ownPayment is not null)
+        {
+            bill.Value?.ReleaseAllocationsFrom(ownPayment.Id);
+
+            string undone = reopen ? "edited" : "cancelled";
+            Result unpaid = ownPayment.Status == VoucherStatus.Cancelled
+                ? Result.Success()
+                : ownPayment.Cancel($"Purchase {invoice.Number} {undone}: {reason}");
+
+            if (unpaid.IsFailure)
+            {
+                return unpaid;
+            }
         }
 
         Result withdrawn = bill.Value?.Cancel() ?? Result.Success();

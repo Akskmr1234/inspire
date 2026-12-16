@@ -16,6 +16,12 @@ export const PurchaseDocumentKind = { invoice: 1, return: 2 } as const;
 /** Where a purchase document stands. */
 export const PurchaseInvoiceStatus = { draft: 1, posted: 2, cancelled: 3 } as const;
 
+/**
+ * How a purchase was paid for, numbered as a sale's is: on account, in cash, online
+ * (a bank transfer or UPI) or by the firm's card.
+ */
+export const PurchasePaymentMode = { credit: 1, cash: 2, online: 3, card: 4 } as const;
+
 /** A purchase document as the list shows it. */
 export interface PurchaseInvoiceSummary {
   readonly purchaseInvoiceId: string;
@@ -33,6 +39,10 @@ export interface PurchaseInvoiceSummary {
   readonly taxable: number;
   readonly tax: number;
   readonly total: number;
+  /** How it was paid for. */
+  readonly paymentMode?: number;
+  /** What was paid with it. */
+  readonly amountPaid?: number;
 }
 
 /** One tax head as it was charged on a line. */
@@ -99,6 +109,18 @@ export interface PurchaseInvoiceDetail {
   readonly stockDocumentId: string | null;
   readonly billId: string | null;
   readonly journalVoucherId: string | null;
+  /** How it was paid for. */
+  readonly paymentMode?: number;
+  /** What was paid to the supplier with it. */
+  readonly amountPaid?: number;
+  /** The cash or bank account the payment came out of. */
+  readonly paidFromLedgerId?: string | null;
+  /** The payment's own reference: a transfer's ID or a card's approval code. */
+  readonly paymentReference?: string | null;
+  /** The payment posting raised for it. */
+  readonly paymentVoucherId?: string | null;
+  /** How an online payment was made. */
+  readonly onlinePaymentType?: string | null;
 }
 
 /** What posting produced. */
@@ -209,6 +231,16 @@ export interface PurchaseInvoiceInput {
   readonly supplierInvoiceNumber?: string | null;
   readonly supplierInvoiceDate?: string | null;
   readonly narration?: string | null;
+  /** In cash, online, by card or on account. */
+  readonly paymentMode?: number;
+  /** What is paid now. Ignored where paid in full. */
+  readonly amountPaid?: number;
+  /** Pays the whole total, as the server rounds it. */
+  readonly paidInFull?: boolean;
+  /** The cash or bank account the payment comes out of. */
+  readonly paidFromLedgerId?: string | null;
+  readonly paymentReference?: string | null;
+  readonly onlinePaymentType?: string | null;
 }
 
 export async function createPurchaseInvoice(
