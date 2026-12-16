@@ -49,6 +49,8 @@ public sealed record ListPurchaseInvoicesQuery(
 /// <param name="Taxable">The goods, before tax.</param>
 /// <param name="Tax">The input tax on them.</param>
 /// <param name="Total">What it comes to.</param>
+/// <param name="PaymentMode">Whether it was paid in cash, online, by card or put on account.</param>
+/// <param name="AmountPaid">What was paid to the supplier with it.</param>
 public sealed record PurchaseInvoiceSummary(
     Guid PurchaseInvoiceId,
     string Number,
@@ -64,7 +66,9 @@ public sealed record PurchaseInvoiceSummary(
     int LineCount,
     decimal Taxable,
     decimal Tax,
-    decimal Total);
+    decimal Total,
+    PurchasePaymentMode PaymentMode = PurchasePaymentMode.Credit,
+    decimal AmountPaid = 0m);
 
 /// <summary>Validates <see cref="ListPurchaseInvoicesQuery"/>.</summary>
 public sealed class ListPurchaseInvoicesQueryValidator

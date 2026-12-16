@@ -4696,6 +4696,13 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal>("AmountPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("amount_paid");
+
                     b.Property<Guid?>("BillId")
                         .HasColumnType("uuid")
                         .HasColumnName("bill_id");
@@ -4778,6 +4785,30 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("number");
+
+                    b.Property<string>("OnlinePaymentType")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("online_payment_type");
+
+                    b.Property<Guid?>("PaidFromLedgerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("paid_from_ledger_id");
+
+                    b.Property<int>("PaymentMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("payment_mode");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("payment_reference");
+
+                    b.Property<Guid?>("PaymentVoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_voucher_id");
 
                     b.Property<DateTimeOffset?>("PostedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -4873,6 +4904,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasIndex("IsDeleted");
 
                     b.HasIndex("JournalVoucherId");
+
+                    b.HasIndex("PaidFromLedgerId");
+
+                    b.HasIndex("PaymentVoucherId");
 
                     b.HasIndex("ReceiptNoteId")
                         .HasFilter("receipt_note_id IS NOT NULL");
@@ -8439,6 +8474,16 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasOne("ERP.Domain.Accounting.Voucher", null)
                         .WithMany()
                         .HasForeignKey("JournalVoucherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ERP.Domain.Accounting.Ledger", null)
+                        .WithMany()
+                        .HasForeignKey("PaidFromLedgerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ERP.Domain.Accounting.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentVoucherId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ERP.Domain.Inventory.StockDocument", null)

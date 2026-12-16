@@ -14,6 +14,7 @@ import { QuickAdd } from '@/components/QuickAdd';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import {
   IconBox,
+  IconCreditCard,
   IconDocument,
   IconPercent,
   IconPrinter,
@@ -22,6 +23,7 @@ import {
 import {
   AddLineButton,
   BillCard,
+  CompactField,
   FooterSection,
   formatQuantity,
   InvoiceBody,
@@ -41,6 +43,7 @@ import {
   PartyCard,
   RemoveLineButton,
   useLineAttention,
+  ValueField,
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
 import { ShortcutHints } from '@/components/ShortcutHints';
@@ -62,7 +65,7 @@ import {
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
-import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
@@ -74,6 +77,7 @@ import {
   useChargesInBill,
   useChargesShown,
   useDirectSave,
+  purchasePaymentModeOf,
   useGodownsOn,
   useSettings,
   useTaxOn,
@@ -96,6 +100,7 @@ import {
   postPurchaseInvoice,
   PurchaseDocumentKind,
   PurchaseInvoiceStatus,
+  PurchasePaymentMode,
   PurchaseTaxMode,
   updatePurchaseInvoice,
   type PurchaseInvoiceDetail,
@@ -334,6 +339,21 @@ export function PurchasePage({
       value: (row) => row.total,
       numeric: true,
       render: (row) => moneyAlways(row.total),
+    },
+    {
+      key: 'paymentMode',
+      header: t('purchase.paymentMode'),
+      value: (row) =>
+        purchasePaymentLabel(row.paymentMode ?? PurchasePaymentMode.credit, t),
+    },
+    {
+      key: 'amountPaid',
+      header: t('purchase.paidNow'),
+      value: (row) => row.amountPaid ?? 0,
+      numeric: true,
+      hiddenByDefault: true,
+      render: (row) =>
+        (row.amountPaid ?? 0) > 0 ? moneyAlways(row.amountPaid ?? 0) : '',
     },
     {
       key: 'status',
@@ -584,6 +604,29 @@ function EntryDialog({
   // Why the last save was refused, shown in the window the user is still in.
   const [failure, setFailure] = useState<string | null>(null);
 
+  // How the purchase is paid for, as a sale is: on account, in cash, online or by card.
+  // A return pays nothing; money back from a supplier is a receipt of its own.
+  const defaultPurchasePaymentMode = useSettings(
+    (state) => state.defaultPurchasePaymentMode,
+  );
+  const onlinePaymentTypes = useSettings((state) => state.onlinePaymentTypes);
+  const defaultCashLedgerId = useSettings((state) => state.defaultCashLedgerId);
+  const defaultBankLedgerId = useSettings((state) => state.defaultBankLedgerId);
+  const [paymentMode, setPaymentMode] = useState<number>(() =>
+    isReturn
+      ? PurchasePaymentMode.credit
+      : (editing?.paymentMode ?? purchasePaymentModeOf({ defaultPurchasePaymentMode })),
+  );
+  const [onlineType, setOnlineType] = useState(editing?.onlinePaymentType ?? '');
+  // Blank is the whole bill for cash, card or online, and nothing on account.
+  const [paidAmount, setPaidAmount] = useState<string>(() => {
+    const paid = editing?.amountPaid ?? 0;
+    return editing && paid > 0 && paid < editing.header.total ? String(paid) : '';
+  });
+  const [paymentReference, setPaymentReference] = useState(
+    editing?.paymentReference ?? '',
+  );
+
   const suppliers = useQuery<readonly SupplierSummary[], ApiError>({
     queryKey: ['suppliers', 'picker'],
     queryFn: () => listSuppliers('', true),
@@ -741,6 +784,72 @@ function EntryDialog({
 
   const chargesTotal = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
 
+  // The payment: which accounts it can come out of, the one it does, and how much.
+  const payable = totals.taxable + totals.tax + chargesTotal;
+  const throughBank =
+    paymentMode === PurchasePaymentMode.online ||
+    paymentMode === PurchasePaymentMode.card;
+  const cashAccounts = (ledgers.data ?? []).filter(
+    (ledger) => ledger.kind === LedgerKind.cash,
+  );
+  const bankAccounts = (ledgers.data ?? []).filter(
+    (ledger) => ledger.kind === LedgerKind.bank,
+  );
+  const payingAccounts = throughBank
+    ? bankAccounts
+    : paymentMode === PurchasePaymentMode.cash
+      ? cashAccounts
+      : [...cashAccounts, ...bankAccounts];
+
+  // The online payment types offered - the active ones, and the one a corrected purchase
+  // already names - and the bank the one chosen pays out of.
+  const onlineOn = paymentMode === PurchasePaymentMode.online;
+  const onlineChoices = onlinePaymentTypes.filter(
+    (type) =>
+      (type.active || type.name === (editing?.onlinePaymentType ?? '')) &&
+      type.name.trim() !== '',
+  );
+  const onlineLedger = onlineOn
+    ? onlineChoices.find((type) => type.name === onlineType)?.ledgerId
+    : undefined;
+
+  // With one way to pay online there is nothing to choose: it is that one.
+  useEffect(() => {
+    const only = onlineChoices.length === 1 ? onlineChoices[0] : undefined;
+
+    if (onlineOn && only && onlineType === '') setOnlineType(only.name);
+  }, [onlineOn, onlineChoices, onlineType]);
+
+  // The account a corrected purchase already names, or the bank the online type pays
+  // out of, or the firm's default for the mode, or the first there is - as a sale's.
+  const chosenAccount = editing?.paidFromLedgerId ?? '';
+  const paidFromId = payingAccounts.some((ledger) => ledger.ledgerId === chosenAccount)
+    ? chosenAccount
+    : onlineLedger && payingAccounts.some((ledger) => ledger.ledgerId === onlineLedger)
+      ? onlineLedger
+      : (payingAccounts.find(
+          (ledger) =>
+            ledger.ledgerId === (throughBank ? defaultBankLedgerId : defaultCashLedgerId),
+        )?.ledgerId ??
+        payingAccounts[0]?.ledgerId ??
+        '');
+  const paidFrom = payingAccounts.find((ledger) => ledger.ledgerId === paidFromId);
+
+  const typedPaid = paidAmount.trim() === '' ? null : Number(paidAmount);
+  const paidInFull =
+    !isReturn &&
+    payable > 0 &&
+    (typedPaid === null
+      ? paymentMode !== PurchasePaymentMode.credit
+      : Number.isFinite(typedPaid) && typedPaid >= payable);
+  const effectivePaid = isReturn
+    ? 0
+    : paidInFull
+      ? payable
+      : typedPaid !== null && Number.isFinite(typedPaid)
+        ? Math.max(0, typedPaid)
+        : 0;
+
   // A line just added, or just scanned onto, is scrolled to and picked out; Add item
   // leaves the cursor in the new line's product.
   const lineAttention = useLineAttention();
@@ -811,6 +920,16 @@ function EntryDialog({
       return;
     }
 
+    if (!isReturn && (paidInFull || effectivePaid > 0) && paidFromId === '') {
+      setFailure(t('purchase.noPayingAccount'));
+      return;
+    }
+
+    if (onlineOn && onlineChoices.length > 0 && onlineType.trim() === '') {
+      setFailure(t('sales.chooseOnlineType'));
+      return;
+    }
+
     setBusy(true);
 
     try {
@@ -853,6 +972,19 @@ function EntryDialog({
           ? draft.supplierInvoiceDate || null
           : null,
         narration: draft.narration.trim() || null,
+        // What was paid with it. In full is sent as such, so the server takes the figure
+        // from its own rounded total rather than this screen's arithmetic.
+        ...(isReturn
+          ? { paymentMode: PurchasePaymentMode.credit }
+          : {
+              paymentMode,
+              amountPaid: paidInFull ? 0 : Math.round(effectivePaid * 100) / 100,
+              paidInFull,
+              paidFromLedgerId:
+                paidInFull || effectivePaid > 0 ? paidFromId || null : null,
+              paymentReference: paymentReference.trim() || null,
+              onlinePaymentType: onlineOn ? onlineType.trim() || null : null,
+            }),
       };
 
       if (editing) {
@@ -1086,6 +1218,39 @@ function EntryDialog({
               onChange={(value) => set('date', value)}
               error={errors['date']}
             />
+
+            {!isReturn && (
+              <SelectField<number>
+                label={t('sales.paymentMode')}
+                value={paymentMode}
+                onChange={(value) => setPaymentMode(Number(value))}
+                options={[
+                  { value: PurchasePaymentMode.cash, label: t('paymentModes.cash') },
+                  { value: PurchasePaymentMode.card, label: t('paymentModes.card') },
+                  { value: PurchasePaymentMode.online, label: t('paymentModes.online') },
+                  { value: PurchasePaymentMode.credit, label: t('paymentModes.credit') },
+                ]}
+              />
+            )}
+
+            {/* Paid online: which of the firm's ways - beside the mode it belongs to. */}
+            {onlineOn && !isReturn && onlineChoices.length > 0 && (
+              <SelectField<string>
+                label={t('sales.onlineType')}
+                required
+                value={onlineType}
+                onChange={setOnlineType}
+                options={[
+                  ...(onlineType === ''
+                    ? [{ value: '', label: t('sales.chooseOnlineType') }]
+                    : []),
+                  ...onlineChoices.map((type) => ({
+                    value: type.name,
+                    label: type.name,
+                  })),
+                ]}
+              />
+            )}
 
             {/*
               The document's own number is not asked for: it is issued by the
@@ -1332,9 +1497,13 @@ function EntryDialog({
             card; and the bill set out line by line. */}
         <InvoiceFooter
           className={
-            taxOn || chargesShown
-              ? 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)]'
-              : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+            isReturn
+              ? taxOn || chargesShown
+                ? 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)]'
+                : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+              : taxOn || chargesShown
+                ? 'xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1fr)]'
+                : 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)]'
           }
         >
           <PartyCard
@@ -1379,9 +1548,77 @@ function EntryDialog({
             </FooterSection>
           )}
 
+          {!isReturn && (
+            <FooterSection
+              icon={<IconCreditCard className="size-[18px]" />}
+              title={t('invoice.paymentDetails')}
+            >
+              <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                <CompactField label={t('purchase.paidNow')}>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    aria-label={t('purchase.paidNow')}
+                    value={paidAmount}
+                    placeholder={
+                      paymentMode === PurchasePaymentMode.credit
+                        ? '0.00'
+                        : moneyAlways(payable)
+                    }
+                    onChange={(event) => setPaidAmount(event.target.value)}
+                    className="field-input-sm text-end font-semibold tabular-nums"
+                  />
+                </CompactField>
+                {throughBank ? (
+                  <CompactField
+                    label={
+                      paymentMode === PurchasePaymentMode.card
+                        ? t('sales.cardApproval')
+                        : t('sales.transactionId')
+                    }
+                  >
+                    <input
+                      value={paymentReference}
+                      maxLength={60}
+                      aria-label={
+                        paymentMode === PurchasePaymentMode.card
+                          ? t('sales.cardApproval')
+                          : t('sales.transactionId')
+                      }
+                      onChange={(event) => setPaymentReference(event.target.value)}
+                      placeholder={
+                        paymentMode === PurchasePaymentMode.card
+                          ? t('sales.cardApprovalPlaceholder')
+                          : t('sales.transactionIdPlaceholder')
+                      }
+                      className="field-input-sm tabular-nums"
+                    />
+                  </CompactField>
+                ) : (
+                  <ValueField
+                    label={t('purchase.paidFrom')}
+                    value={effectivePaid > 0 ? (paidFrom?.name ?? '—') : '—'}
+                  />
+                )}
+                <ValueField
+                  label={t('purchase.billDue')}
+                  value={moneyAlways(Math.max(0, payable - effectivePaid))}
+                  tone={payable - effectivePaid > 0.004 ? 'due' : 'strong'}
+                />
+                {throughBank && (
+                  <ValueField
+                    label={t('purchase.paidFrom')}
+                    value={effectivePaid > 0 ? (paidFrom?.name ?? '—') : '—'}
+                  />
+                )}
+              </div>
+            </FooterSection>
+          )}
+
           <BillCard
             className={
-              taxOn || (chargesShown && !chargesInBill)
+              isReturn && (taxOn || (chargesShown && !chargesInBill))
                 ? 'md:col-span-2 lg:col-span-1'
                 : ''
             }
@@ -2106,4 +2343,12 @@ function PurchasePrint({
       onDone={onDone}
     />
   );
+}
+
+/** How a purchase was paid for, in words. */
+function purchasePaymentLabel(mode: number, t: (key: string) => string): string {
+  if (mode === PurchasePaymentMode.cash) return t('paymentModes.cash');
+  if (mode === PurchasePaymentMode.card) return t('paymentModes.card');
+  if (mode === PurchasePaymentMode.online) return t('paymentModes.online');
+  return t('paymentModes.credit');
 }

@@ -39,6 +39,30 @@ public enum PurchaseInvoiceStatus
     Cancelled = 3,
 }
 
+/// <summary>How a purchase was paid for.</summary>
+/// <remarks>
+/// The same choices as a sale's. Posting raises the supplier's bill either way; what was
+/// actually paid is <see cref="PurchaseInvoice.AmountPaid"/>, and posting raises the
+/// payment for it against that bill, so a purchase paid in full leaves nothing owing.
+/// </remarks>
+public enum PurchasePaymentMode
+{
+    /// <summary>On account: the firm owes the supplier until a payment settles it.</summary>
+    Credit = 1,
+
+    /// <summary>Paid in cash when the goods came.</summary>
+    Cash = 2,
+
+    /// <summary>
+    /// Paid online - a bank transfer or UPI - from one of the firm's bank accounts, with the
+    /// transaction's own reference kept as the proof of it.
+    /// </summary>
+    Online = 3,
+
+    /// <summary>Paid by the firm's card, from the bank account the card draws on.</summary>
+    Card = 4,
+}
+
 /// <summary>
 /// A purchase: what arrived, what it cost, what tax was charged on it, and what is owed.
 /// </summary>
@@ -72,6 +96,12 @@ public abstract class PurchaseInvoice
 {
     /// <summary>The longest a narration or a reference may be.</summary>
     public const int MaximumNarrationLength = 500;
+
+    /// <summary>The longest a payment's own reference - a transfer's transaction ID - may be.</summary>
+    public const int MaximumPaymentReferenceLength = 60;
+
+    /// <summary>The longest the name of an online payment type may be.</summary>
+    public const int MaximumOnlinePaymentTypeLength = 60;
 
     private readonly List<PurchaseInvoiceLine> _lines = [];
     private readonly List<PurchaseInvoiceCharge> _charges = [];
@@ -215,6 +245,28 @@ public abstract class PurchaseInvoice
 
     /// <summary>Gets the journal it raised in the nominal ledger.</summary>
     public VoucherId? JournalVoucherId { get; private set; }
+
+    /// <summary>Gets whether the purchase was paid for at once or put on account.</summary>
+    public PurchasePaymentMode PaymentMode { get; private set; } = PurchasePaymentMode.Credit;
+
+    /// <summary>Gets what was paid to the supplier with the purchase, in its currency.</summary>
+    /// <remarks>
+    /// Zero for a purchase on account. Less than the total is a part payment, with the rest
+    /// left owing on the bill; never more.
+    /// </remarks>
+    public decimal AmountPaid { get; private set; }
+
+    /// <summary>Gets the cash or bank account the payment came out of.</summary>
+    public LedgerId? PaidFromLedgerId { get; private set; }
+
+    /// <summary>Gets the payment's own reference: a transfer's transaction ID.</summary>
+    public string? PaymentReference { get; private set; }
+
+    /// <summary>Gets how an online payment was made, as it was named when the purchase was entered.</summary>
+    public string? OnlinePaymentType { get; private set; }
+
+    /// <summary>Gets the payment posting raised for what was paid, if anything was.</summary>
+    public VoucherId? PaymentVoucherId { get; private set; }
 
     /// <summary>Gets the lines.</summary>
     public IReadOnlyList<PurchaseInvoiceLine> Lines => _lines.AsReadOnly();
@@ -432,6 +484,7 @@ public abstract class PurchaseInvoice
         StockDocumentId = null;
         BillId = null;
         JournalVoucherId = null;
+        PaymentVoucherId = null;
 
         return Result.Success();
     }
@@ -686,6 +739,139 @@ public abstract class PurchaseInvoice
         return Result.Success();
     }
 
+    /// <summary>Records how the purchase was paid for.</summary>
+    /// <param name="paymentMode">In cash, online, by card, or on account.</param>
+    /// <param name="onlinePaymentType">How an online payment was made. Kept for an online purchase only.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    public Result SetPaymentTerms(PurchasePaymentMode paymentMode, string? onlinePaymentType = null)
+    {
+        if (!IsEditable)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.NotEditable",
+                $"Purchase '{Number}' is {Status} and can no longer be changed."));
+        }
+
+        if (!Enum.IsDefined(paymentMode))
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.PaymentModeInvalid",
+                "A purchase is paid in cash, by card, online or on credit."));
+        }
+
+        string? online = paymentMode == PurchasePaymentMode.Online ? Trimmed(onlinePaymentType) : null;
+
+        if (online is { Length: > MaximumOnlinePaymentTypeLength })
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.OnlinePaymentTypeTooLong",
+                $"An online payment type is at most {MaximumOnlinePaymentTypeLength} characters."));
+        }
+
+        PaymentMode = paymentMode;
+        OnlinePaymentType = online;
+
+        return Result.Success();
+    }
+
+    /// <summary>Records what was paid to the supplier with the purchase, and where it came from.</summary>
+    /// <param name="amountPaid">What was paid. Zero for a purchase on account.</param>
+    /// <param name="paidFrom">The cash or bank account it came out of. Required when anything was paid.</param>
+    /// <param name="paymentReference">The payment's own reference: a transfer's transaction ID.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    /// <remarks>
+    /// Posting raises the payment for it against the purchase's own bill, so a purchase paid
+    /// in full is settled the moment it is posted - nobody enters the same money again as a
+    /// payment. Whether the amount fits the total is checked at posting, once the total can
+    /// no longer move.
+    /// </remarks>
+    public Result SetPayment(decimal amountPaid, Ledger? paidFrom, string? paymentReference)
+    {
+        if (!IsEditable)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.NotEditable",
+                $"Purchase '{Number}' is {Status} and can no longer be changed."));
+        }
+
+        if (amountPaid < 0m)
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.AmountPaidNegative", "An amount paid cannot be negative."));
+        }
+
+        string? reference = Trimmed(paymentReference);
+
+        if (reference is { Length: > MaximumPaymentReferenceLength })
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.PaymentReferenceTooLong",
+                $"A payment reference is at most {MaximumPaymentReferenceLength} characters."));
+        }
+
+        if (amountPaid == 0m)
+        {
+            AmountPaid = 0m;
+            PaidFromLedgerId = null;
+            PaymentReference = reference;
+
+            return Result.Success();
+        }
+
+        // Money coming back from a supplier is a receipt of its own; paying out against a
+        // return would be the wrong way round.
+        if (IsReturn)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.ReturnCannotPay",
+                "A purchase return does not pay the supplier. Record the refund as a receipt."));
+        }
+
+        if (paidFrom is null)
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.PaidFromRequired",
+                "Say which cash or bank account the payment came out of."));
+        }
+
+        if (paidFrom.FirmId != FirmId || !paidFrom.IsCashOrBank)
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseInvoice.PaidFromNotCashOrBank",
+                $"'{paidFrom.Name}' is not a cash or bank account of this firm."));
+        }
+
+        AmountPaid = decimal.Round(amountPaid, 4, MidpointRounding.AwayFromZero);
+        PaidFromLedgerId = paidFrom.Id;
+        PaymentReference = reference;
+
+        return Result.Success();
+    }
+
+    /// <summary>Names the payment posting raised for what was paid with the purchase.</summary>
+    /// <param name="paymentVoucherId">The payment.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    public Result RecordPayment(VoucherId paymentVoucherId)
+    {
+        if (Status != PurchaseInvoiceStatus.Posted)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.NotPosted",
+                $"Purchase '{Number}' is {Status}, so it has made no payment to record."));
+        }
+
+        if (PaymentVoucherId is not null)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.PaymentAlreadyRecorded",
+                $"Purchase '{Number}' already names the payment made with it."));
+        }
+
+        PaymentVoucherId = paymentVoucherId;
+
+        return Result.Success();
+    }
+
     /// <summary>Marks the purchase posted, once every invariant it owns is satisfied.</summary>
     /// <param name="postedBy">The user posting it.</param>
     /// <param name="nowUtc">The current instant.</param>
@@ -713,6 +899,14 @@ public abstract class PurchaseInvoice
                 "PurchaseInvoice.NothingToBill",
                 $"Purchase '{Number}' comes to nothing once its discounts and charges are "
                 + "applied."));
+        }
+
+        if (AmountPaid > Total.Amount)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.PaidMoreThanTotal",
+                $"Purchase '{Number}' comes to {Total.Amount:0.00##}, so "
+                + $"{AmountPaid:0.00##} cannot have been paid against it."));
         }
 
         Status = PurchaseInvoiceStatus.Posted;

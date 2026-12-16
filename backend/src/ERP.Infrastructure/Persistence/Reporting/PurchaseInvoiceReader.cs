@@ -139,6 +139,8 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             document.Lines.Count,
             document.Taxable.Amount,
             document.Tax.Amount,
-            document.Total.Amount);
+            document.Total.Amount,
+            document.PaymentMode,
+            document.AmountPaid);
     }
 }

@@ -58,6 +58,12 @@ public sealed record PurchaseInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// go back without the original paperwork to hand often enough that refusing would leave a
 /// storekeeper unable to record what has just left the yard.
 /// </param>
+/// <param name="PaymentMode">In cash, online, by card, or on account - as a sale is.</param>
+/// <param name="AmountPaid">What was paid to the supplier with it. Zero on account.</param>
+/// <param name="PaidFromLedgerId">The cash or bank account the payment came out of.</param>
+/// <param name="PaymentReference">The payment's own reference: a transfer's transaction ID.</param>
+/// <param name="PaidInFull">Pays the whole total, whatever it comes to, in place of an amount.</param>
+/// <param name="OnlinePaymentType">How an online payment was made.</param>
 /// <remarks>
 /// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
 /// own - so a purchase can be corrected while it is being keyed off the supplier's
@@ -74,7 +80,13 @@ public sealed record CreatePurchaseInvoiceCommand(
     DateOnly? SupplierInvoiceDate = null,
     string? Narration = null,
     PurchaseDocumentKind Kind = PurchaseDocumentKind.Invoice,
-    Guid? ReturnsInvoiceId = null) : ICommand<PurchaseInvoiceResponse>, ITransactional;
+    Guid? ReturnsInvoiceId = null,
+    PurchasePaymentMode PaymentMode = PurchasePaymentMode.Credit,
+    decimal AmountPaid = 0m,
+    Guid? PaidFromLedgerId = null,
+    string? PaymentReference = null,
+    bool PaidInFull = false,
+    string? OnlinePaymentType = null) : ICommand<PurchaseInvoiceResponse>, ITransactional;
 
 /// <summary>A purchase as it now stands.</summary>
 /// <param name="PurchaseInvoiceId">The document.</param>
@@ -119,6 +131,22 @@ public sealed class CreatePurchaseInvoiceCommandValidator
             .WithMessage("A purchase must name the warehouse its goods arrive at.");
 
         RuleFor(c => c.Mode!.Value).IsInEnum().When(c => c.Mode is not null);
+        RuleFor(c => c.PaymentMode).IsInEnum();
+
+        RuleFor(c => c.AmountPaid)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("An amount paid cannot be negative.");
+
+        RuleFor(c => c.PaidFromLedgerId)
+            .NotNull()
+            .When(c => c.AmountPaid > 0m || c.PaidInFull)
+            .WithMessage("Say which cash or bank account the payment came out of.");
+
+        RuleFor(c => c.PaymentReference)
+            .MaximumLength(PurchaseInvoice.MaximumPaymentReferenceLength);
+
+        RuleFor(c => c.OnlinePaymentType)
+            .MaximumLength(PurchaseInvoice.MaximumOnlinePaymentTypeLength);
 
         RuleFor(c => c.SupplierInvoiceNumber)
             .NotEmpty()

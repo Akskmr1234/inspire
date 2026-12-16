@@ -53,6 +53,7 @@ import { useSession } from '@/stores/session';
 import {
   DECIMAL_CHOICES,
   MASTER_FORMS,
+  purchasePaymentModeOf,
   ratesFor,
   ROUND_TO_CHOICES,
   salesPaymentModeOf,
@@ -881,6 +882,17 @@ export function PurchaseSettings(): React.JSX.Element {
       </SettingsCard>
 
       <SettingsCard title={t('prefs.purchaseDefaultsTitle')}>
+        <SelectField<number>
+          label={t('purchase.defaultPaymentMode')}
+          value={purchasePaymentModeOf(settings)}
+          onChange={(mode) => settings.update({ defaultPurchasePaymentMode: mode })}
+          options={[
+            { value: 2, label: t('paymentModes.cash') },
+            { value: 4, label: t('paymentModes.card') },
+            { value: 3, label: t('paymentModes.online') },
+            { value: 1, label: t('paymentModes.credit') },
+          ]}
+        />
         <DefaultPicker
           label={t('settings.defaultSupplier')}
           value={settings.defaultSupplierId}
