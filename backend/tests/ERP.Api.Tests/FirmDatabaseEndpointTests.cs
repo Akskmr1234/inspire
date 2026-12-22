@@ -129,6 +129,36 @@ public sealed class FirmDatabaseEndpointTests
     }
 
     [Fact]
+    public async Task A_firm_whose_books_cannot_be_opened_is_taken_back_and_can_be_added_again()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        object firm = new { Code = $"FX{tag}", Name = $"Firm taken back {tag}", BaseCurrency = "KWD" };
+
+        // Something of the same name already stands where one of its tables goes.
+        string schema = $"firm_fx{tag.ToLowerInvariant()}";
+        string customers = $"{new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString).Database}_{ApiFactory.TenantCode}"
+            .ToLowerInvariant();
+        await EnsureDatabaseAsync(customers);
+        await RunAsync(customers, $"CREATE SCHEMA \"{schema}\"; CREATE TABLE \"{schema}\".ledgers (id uuid)");
+
+        (await admin.PostAsJsonAsync(Firms, firm)).StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await admin.GetFromJsonAsync<JsonElement>(Firms)).EnumerateArray()
+            .ShouldNotContain(listed => listed.GetProperty("code").GetString() == $"FX{tag}");
+
+        // Put right, the same firm is added as though nothing had happened.
+        await RunAsync(customers, $"DROP SCHEMA \"{schema}\" CASCADE");
+        HttpResponseMessage added = await admin.PostAsJsonAsync(Firms, firm);
+        added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+
+        HttpClient inFirm = await _factory.CreateAuthenticatedClientAsync();
+        inFirm.DefaultRequestHeaders.Add(
+            "X-Erp-Firm",
+            (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("firmId").GetGuid().ToString());
+        (await CountLedgersAsync(inFirm)).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task A_firm_may_be_given_a_database_of_its_own_instead()
     {
         HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
@@ -265,6 +295,31 @@ public sealed class FirmDatabaseEndpointTests
 
             await write.ExecuteNonQueryAsync();
         }
+    }
+
+    /// <summary>Makes the company's database, where no test before this one has.</summary>
+    private async Task EnsureDatabaseAsync(string database)
+    {
+        await using NpgsqlConnection connection = new(_factory.DatabaseConnectionString);
+        await connection.OpenAsync();
+        await using NpgsqlCommand exists = connection.CreateCommand();
+        exists.CommandText = "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = @name)";
+        exists.Parameters.AddWithValue("name", database);
+
+        if (await exists.ExecuteScalarAsync() is not true)
+        {
+            await using NpgsqlCommand create = new($"CREATE DATABASE \"{database}\"", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+    }
+
+    private async Task RunAsync(string database, string sql)
+    {
+        await using NpgsqlConnection connection = new(
+            new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString) { Database = database }.ConnectionString);
+        await connection.OpenAsync();
+        await using NpgsqlCommand command = new(sql, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
     private async Task<string> StoredPasswordAsync(Guid firmId)

@@ -11,6 +11,7 @@ using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
 using ERP.SharedKernel.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Infrastructure.Security;
 
@@ -21,7 +22,7 @@ namespace ERP.Infrastructure.Security;
 /// year it could not post a single document. Its tax regime and time zone follow the
 /// firm it is added from - a tenant trades under one set of rules.
 /// </remarks>
-public sealed class FirmAdministration : IFirmAdministration
+public sealed partial class FirmAdministration : IFirmAdministration
 {
     private readonly ConfigurationDbContext _context;
     private readonly DatabaseSeeder _seeder;
@@ -30,6 +31,7 @@ public sealed class FirmAdministration : IFirmAdministration
     private readonly FirmStoreProvisioner _provisioner;
     private readonly IAdministrativeReach _reach;
     private readonly FirmMasterCopier _copier;
+    private readonly ILogger<FirmAdministration> _logger;
 
     /// <summary>Initialises a new instance of the <see cref="FirmAdministration"/> class.</summary>
     /// <param name="context">The database context.</param>
@@ -42,6 +44,7 @@ public sealed class FirmAdministration : IFirmAdministration
     /// only their own, and adding a firm is for the administrators of the whole company.
     /// </param>
     /// <param name="copier">Copies masters from one firm's books into another's.</param>
+    /// <param name="logger">The logger.</param>
     public FirmAdministration(
         ConfigurationDbContext context,
         DatabaseSeeder seeder,
@@ -49,7 +52,8 @@ public sealed class FirmAdministration : IFirmAdministration
         ICurrentUser currentUser,
         FirmStoreProvisioner provisioner,
         IAdministrativeReach reach,
-        FirmMasterCopier copier)
+        FirmMasterCopier copier,
+        ILogger<FirmAdministration> logger)
     {
         _context = context;
         _seeder = seeder;
@@ -58,6 +62,7 @@ public sealed class FirmAdministration : IFirmAdministration
         _provisioner = provisioner;
         _reach = reach;
         _copier = copier;
+        _logger = logger;
     }
 
     /// <inheritdoc />
@@ -135,6 +140,14 @@ public sealed class FirmAdministration : IFirmAdministration
             return Result.Failure<FirmSummary>(currency.Error);
         }
 
+        // Fixed once the firm is made, so a slip is caught here or never.
+        if (!currency.Value.IsInUse)
+        {
+            return Result.Failure<FirmSummary>(Error.Validation(
+                "Firm.UnknownCurrency",
+                $"'{currency.Value}' is not a currency. Give its three-letter code, such as QAR, AED or INR."));
+        }
+
         string code = (request.Code ?? string.Empty).Trim().ToUpperInvariant();
 
         if (await _context.Firms.AnyAsync(firm => firm.Code == code, cancellationToken))
@@ -200,24 +213,20 @@ public sealed class FirmAdministration : IFirmAdministration
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        if (storage != FirmStorage.Shared)
+        // From here the firm is finished whether or not whoever asked still waits for it: a
+        // tab closed half way would leave a firm with no books, that nothing can be entered in.
+        try
         {
-            string tenantCode = await _context.Tenants
-                .Where(tenant => tenant.Id == tenantId)
-                .Select(tenant => tenant.Code)
-                .FirstAsync(cancellationToken);
+            await OpenBooksAsync(firm, head, storage);
+        }
+        catch
+        {
+            await TakeBackAsync(firm);
 
-            await _provisioner.ProvisionAsync(tenantId, tenantCode, firm.Id, firm.Code, storage, cancellationToken);
+            throw;
         }
 
-        // Seeded in the new firm's scope, not the one it was added from: the books follow
-        // the firm in scope, and the firm in session may keep its books elsewhere.
-        using (_tenantContext.BeginScope(tenantId, firm.Id, head.Id))
-        {
-            await _seeder.SetUpFirmAsync(firm, cancellationToken);
-        }
-
-        return Result.Success((await DescribeAsync([firm], null, cancellationToken))[0]);
+        return Result.Success((await DescribeAsync([firm], null, CancellationToken.None))[0]);
     }
 
     /// <inheritdoc />
@@ -373,6 +382,61 @@ public sealed class FirmAdministration : IFirmAdministration
 
         return Result.Success(new CopyMastersResult(request.FromFirmId, firmId, masters.Value, records));
     }
+
+    /// <summary>Makes a new firm's store, where it has one of its own, and its first records.</summary>
+    /// <param name="firm">The firm, already saved.</param>
+    /// <param name="head">Its head office.</param>
+    /// <param name="storage">Where its books are kept.</param>
+    private async Task OpenBooksAsync(Firm firm, Branch head, FirmStorage storage)
+    {
+        if (storage != FirmStorage.Shared)
+        {
+            string tenantCode = await _context.Tenants
+                .Where(tenant => tenant.Id == firm.TenantId)
+                .Select(tenant => tenant.Code)
+                .FirstAsync(CancellationToken.None);
+
+            await _provisioner.ProvisionAsync(
+                firm.TenantId, tenantCode, firm.Id, firm.Code, storage, CancellationToken.None);
+        }
+
+        // Seeded in the new firm's scope, not the one it was added from: the books follow
+        // the firm in scope, and the firm in session may keep its books elsewhere.
+        using (_tenantContext.BeginScope(firm.TenantId, firm.Id, head.Id))
+        {
+            await _seeder.SetUpFirmAsync(firm, CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Takes back a firm whose books could not be opened, so that it can be added again
+    /// under the same code instead of standing in the list with nothing behind it.
+    /// </summary>
+    /// <param name="firm">The firm.</param>
+    private async Task TakeBackAsync(Firm firm)
+    {
+        FirmId firmId = firm.Id;
+        _context.ChangeTracker.Clear();
+
+        try
+        {
+            await _context.Set<UserFirmAccess>().Where(access => access.FirmId == firmId)
+                .ExecuteDeleteAsync(CancellationToken.None);
+            await _context.Set<Branch>().Where(branch => branch.FirmId == firmId)
+                .ExecuteDeleteAsync(CancellationToken.None);
+            await _context.Firms.Where(candidate => candidate.Id == firmId)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+        catch (Npgsql.PostgresException refused)
+        {
+            // Its first records already refer to it. What went wrong with them is what the
+            // caller is told; this is for whoever puts the firm right.
+            LogNotTakenBack(_logger, refused, firm.Code);
+        }
+    }
+
+    [LoggerMessage(EventId = 4210, Level = LogLevel.Error, Message = "Firm {Firm} could not be set up, nor taken back; it is in the list without its books.")]
+    private static partial void LogNotTakenBack(ILogger logger, Exception exception, string firm);
 
     private async Task<Firm?> CurrentFirmAsync(CancellationToken cancellationToken) =>
         _tenantContext.FirmId is { } id

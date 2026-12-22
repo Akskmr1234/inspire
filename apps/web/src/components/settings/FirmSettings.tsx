@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { IconPlus } from '@/components/icons';
@@ -22,6 +22,7 @@ import {
   type CopyMastersResult,
   type FirmSummary,
 } from '@/lib/firms';
+import { currencyOptions } from '@/lib/currencies';
 import { useSession } from '@/stores/session';
 
 /**
@@ -285,7 +286,7 @@ function FirmDialog({
   readonly onClose: () => void;
   readonly onSaved: (outcome: FirmSaved, created: boolean) => void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [code, setCode] = useState(firm?.code ?? '');
   const [name, setName] = useState(firm?.name ?? '');
   const [nameArabic, setNameArabic] = useState(firm?.nameArabic ?? '');
@@ -298,6 +299,10 @@ function FirmDialog({
     chosen: [],
   });
   const copying = copyChoice.fromFirmId !== '';
+  const currencies = useMemo(
+    () => currencyOptions(i18n.language, currency),
+    [i18n.language, currency],
+  );
 
   const save = useMutation<FirmSaved, ApiError>({
     mutationFn: async () => {
@@ -359,13 +364,13 @@ function FirmDialog({
           dir="rtl"
           maxLength={200}
         />
-        <TextField
+        <SelectField
           label={t('firms.currency')}
           value={currency}
           onChange={setCurrency}
+          options={currencies}
           disabled={firm !== null}
           required
-          maxLength={3}
           hint={t('firms.fixedHint')}
         />
         <TextField
@@ -391,7 +396,11 @@ function FirmDialog({
         )}
       </div>
 
-      {!firm && <p className="text-xs text-ink-muted">{t('firms.setUpHint')}</p>}
+      {!firm && (
+        <p className="text-xs text-ink-muted" role="status">
+          {save.isPending ? t('firms.settingUp') : t('firms.setUpHint')}
+        </p>
+      )}
 
       {!firm && firms.length > 0 && (
         <div className="rounded-xl border border-line p-3">

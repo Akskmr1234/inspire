@@ -1,7 +1,13 @@
 import { create } from 'zustand';
-import { ApiError, request } from '@/lib/api';
+import { ApiError, currentFirmId, request } from '@/lib/api';
 import { TaxRegime } from '@/lib/states';
 import { NO_DEFAULT_CHARGES, type DefaultCharge } from '@/lib/charges';
+import {
+  COUNTRY_CURRENCIES,
+  currencyPlaces,
+  type CountryCurrency,
+} from '@/lib/currencies';
+import { listMyFirms } from '@/lib/firms';
 
 /**
  * The preferences that decide how the screens behave, rather than what the server
@@ -526,6 +532,108 @@ function withFirmTheme(settings: AppSettings): AppSettings {
 
 const STORAGE_KEY = 'erp.settings';
 
+/** Whose settings this browser's copy is: the firm they were last read for. */
+const OWNER_KEY = 'erp.settings.firm';
+
+/** What names a record of the one firm the settings are of, or the money it trades in. */
+const FIRM_ONLY: readonly (keyof AppSettings)[] = [
+  'primaryDefaultsApplied',
+  'firmStateCode',
+  'firmTheme',
+  'preferredWarehouseId',
+  'defaultCategoryId',
+  'defaultStockUnitId',
+  'defaultBrandId',
+  'defaultCustomerId',
+  'defaultSupplierId',
+  'walkInCustomerId',
+  'defaultSalesman',
+  'defaultBillingman',
+  'defaultDebitAccountId',
+  'defaultCreditAccountId',
+  'defaultCashLedgerId',
+  'defaultBankLedgerId',
+  'defaultCharges',
+  'defaultAdditionalLedgers',
+  'decimals',
+  'decimalsByBranch',
+  'country',
+  'currencyCode',
+  'currencySymbol',
+  'currencyUnit',
+  'currencySubunit',
+  'currencyUnitArabic',
+  'currencySubunitArabic',
+  'indianNumbering',
+];
+
+/**
+ * One firm's setup as the start of another's: how its screens behave, without the
+ * accounts, parties and warehouses only the first firm has, nor the money it trades in.
+ */
+function forAnotherFirm(settings: AppSettings): AppSettings {
+  const copy: Record<string, unknown> = { ...settings };
+
+  for (const key of FIRM_ONLY) {
+    copy[key] = DEFAULTS[key];
+  }
+
+  return {
+    ...(copy as unknown as AppSettings),
+    onlinePaymentTypes: settings.onlinePaymentTypes.map((type) => ({
+      ...type,
+      ledgerId: '',
+    })),
+  };
+}
+
+/** The settings a country's currency fills in, each of which can then be corrected. */
+export function settingsForCurrency(chosen: CountryCurrency): Partial<AppSettings> {
+  return {
+    country: chosen.country,
+    currencyCode: chosen.code,
+    currencySymbol: chosen.symbol,
+    currencyUnit: chosen.unit,
+    currencySubunit: chosen.subunit,
+    currencyUnitArabic: chosen.unitArabic ?? '',
+    currencySubunitArabic: chosen.subunitArabic ?? '',
+    indianNumbering: chosen.indian === true,
+    decimals: chosen.decimals,
+  };
+}
+
+/** What the firm's own books say of its currency, for a firm that has not chosen yet. */
+async function currencyOf(firmId: string | null): Promise<Partial<AppSettings>> {
+  try {
+    const code = (await listMyFirms()).find(
+      (firm) => firm.firmId === firmId,
+    )?.baseCurrency;
+    if (!code) return {};
+
+    const known = COUNTRY_CURRENCIES.find((entry) => entry.code === code);
+    return known ? settingsForCurrency(known) : { decimals: currencyPlaces(code) };
+  } catch {
+    return {};
+  }
+}
+
+/** Whose settings this browser holds, or null where that was never noted. */
+function owner(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setOwner(firmId: string | null): void {
+  try {
+    if (firmId) localStorage.setItem(OWNER_KEY, firmId);
+  } catch {
+    // As `store` has it: the settings still apply for this session.
+  }
+}
+
 function read(): AppSettings {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -680,14 +788,25 @@ export const useSettings = create<SettingsState>((set, get) => ({
     }
 
     const local = settingsOf(get());
+    const here = currentFirmId();
 
     if (held === null) {
       // Nobody has saved the firm's settings yet. If this browser was set up, its
-      // setup becomes the firm's; if the user may not do that, it stays local.
-      set({ sync: 'firm' });
+      // setup becomes the firm's; if the user may not do that, it stays local. Set up
+      // for another firm, it leaves behind what only that one has.
+      const from = owner();
+      const start = from !== null && from !== here ? forAnotherFirm(local) : local;
+      const next: AppSettings =
+        start.currencyCode === '' && start.country === ''
+          ? { ...start, ...(await currencyOf(here)) }
+          : start;
 
-      if (JSON.stringify(shared(local)) !== JSON.stringify(shared(DEFAULTS))) {
-        saveToFirm(local, () => set({ sync: 'read-only' }));
+      set({ ...next, sync: 'firm' });
+      store(next);
+      setOwner(here);
+
+      if (JSON.stringify(shared(next)) !== JSON.stringify(shared(DEFAULTS))) {
+        saveToFirm(next, () => set({ sync: 'read-only' }));
       }
 
       return;
@@ -713,6 +832,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
     set({ ...next, sync: 'firm' });
     store(next);
+    setOwner(here);
   },
 }));
 

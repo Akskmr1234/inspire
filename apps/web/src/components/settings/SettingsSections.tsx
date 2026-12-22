@@ -58,6 +58,7 @@ import {
   ratesFor,
   ROUND_TO_CHOICES,
   salesPaymentModeOf,
+  settingsForCurrency,
   useGodownsOn,
   useSettings,
   useTaxOn,
@@ -149,17 +150,7 @@ function CurrencyFields(): React.JSX.Element {
               settings.update({ country: '' });
               return;
             }
-            settings.update({
-              country,
-              currencyCode: chosen.code,
-              currencySymbol: chosen.symbol,
-              currencyUnit: chosen.unit,
-              currencySubunit: chosen.subunit,
-              currencyUnitArabic: chosen.unitArabic ?? '',
-              currencySubunitArabic: chosen.subunitArabic ?? '',
-              indianNumbering: chosen.indian === true,
-              decimals: chosen.decimals,
-            });
+            settings.update(settingsForCurrency(chosen));
           }}
           options={COUNTRY_CURRENCIES.map((entry) => ({
             value: entry.country,
@@ -1261,6 +1252,7 @@ const CHARGE_TABS: readonly ChargeDocument[] = [
  */
 export function AdditionalLedgerSettings(): React.JSX.Element {
   const { t } = useTranslation();
+  const { moneyAlways } = useMoney();
   const settings = useSettings();
   const can = useSession((state) => state.can);
   const queryClient = useQueryClient();
@@ -1486,7 +1478,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
                           min="0"
                           step="any"
                           aria-label={t('settings.chargeDefault')}
-                          placeholder="0.00"
+                          placeholder={moneyAlways(0)}
                           value={defaultOf(charge.ledgerId)}
                           onChange={(event) => setDefault(charge, event.target.value)}
                           className="field-input-sm w-28 text-end font-mono tabular-nums"
