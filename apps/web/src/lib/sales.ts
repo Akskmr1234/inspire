@@ -106,6 +106,9 @@ export interface SalesInvoiceLineDetail {
   /** The batch it came out of, as the bill names it, and when that batch expires. */
   readonly batchNumber: string | null;
   readonly expiresOn: string | null;
+  /** How many have come back, charged for and free, and the units named among them. */
+  readonly returnedQuantity?: number;
+  readonly returnedSerialNumbers?: readonly string[] | null;
 }
 
 /** One charge on a document being entered. */
@@ -163,6 +166,8 @@ export interface SalesInvoiceDetail {
   readonly paymentReference: string | null;
   /** The receipt posting raised for the payment. */
   readonly receiptVoucherId: string | null;
+  /** The delivery note it bills, whose goods had already gone out. */
+  readonly deliveryNoteId?: string | null;
   /** The name it is made out to, where it says one. */
   readonly billingName?: string | null;
   /** How an online payment was made. */
@@ -255,6 +260,22 @@ export async function listSalesInvoices(
   return request<PagedResult<SalesInvoiceSummary>>(`/sales/invoices?${query}`);
 }
 
+/** The most documents the server gives in one page. */
+const FULL_PAGE = 200;
+
+/** Every sales document a filter finds, for a list that is added up rather than paged. */
+export async function listEverySalesInvoice(
+  filter: SalesFilter,
+): Promise<readonly SalesInvoiceSummary[]> {
+  const found: SalesInvoiceSummary[] = [];
+
+  for (let page = 1; ; page += 1) {
+    const { items, hasMore } = await listSalesInvoices(filter, page, FULL_PAGE);
+    found.push(...items);
+    if (!hasMore) return found;
+  }
+}
+
 /** Reads one document, with its lines and what posting it produced. */
 export async function getSalesInvoice(id: string): Promise<SalesInvoiceDetail> {
   return request<SalesInvoiceDetail>(`/sales/invoices/${id}`);
@@ -268,6 +289,10 @@ export interface SalesInvoiceInput {
   readonly lines: readonly SalesLineInput[];
   readonly kind: number;
   readonly returnsInvoiceId?: string | null;
+  /** The open order or accepted quotation a new sale takes its goods off. */
+  readonly salesOrderId?: string | null;
+  /** The delivery note a new sale bills, whose goods have already gone out. */
+  readonly deliveryNoteId?: string | null;
   readonly referenceNumber?: string | null;
   readonly narration?: string | null;
   /** Freight, delivery, a discount off the whole document. */

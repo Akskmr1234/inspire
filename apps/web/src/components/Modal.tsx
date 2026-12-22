@@ -372,6 +372,32 @@ function ownsEvent(content: HTMLElement | null, element: Element): boolean {
   return content !== null && content.contains(element);
 }
 
+/**
+ * What came of a button in a window, refused and why or done, above the buttons it stands
+ * with. The page has its own line for this, which the window covers.
+ */
+export function ActionOutcome({
+  error,
+  notice,
+}: {
+  readonly error: string | null;
+  readonly notice: string | null;
+}): React.JSX.Element | null {
+  if (error) {
+    return (
+      <p role="alert" className="alert-error basis-full">
+        {error}
+      </p>
+    );
+  }
+
+  return notice ? (
+    <p role="status" className="alert-success basis-full">
+      {notice}
+    </p>
+  ) : null;
+}
+
 /** A button in a dialog's own row of actions. */
 export function ModalButton({
   onClick,

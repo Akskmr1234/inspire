@@ -190,6 +190,9 @@ public sealed record SalesOrderSummary(
 /// <param name="Taxable">What the line comes to before tax.</param>
 /// <param name="Tax">The tax quoted on it.</param>
 /// <param name="Components">That tax, head by head.</param>
+/// <param name="NotedQuantity">
+/// How much of what is still owed has gone out on delivery notes waiting to be billed.
+/// </param>
 public sealed record SalesOrderLineDetail(
     Guid SalesOrderLineId,
     int LineNumber,
@@ -202,7 +205,8 @@ public sealed record SalesOrderLineDetail(
     decimal Discount,
     decimal Taxable,
     decimal Tax,
-    IReadOnlyList<SalesInvoiceLineTaxDetail> Components);
+    IReadOnlyList<SalesInvoiceLineTaxDetail> Components,
+    decimal NotedQuantity = 0m);
 
 /// <summary>An order in full.</summary>
 /// <param name="Header">Its number, status and figures.</param>

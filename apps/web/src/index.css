@@ -1055,6 +1055,12 @@
     @apply fixed inset-x-0 bottom-0 m-0;
   }
 
+  /* A bar that also says why something was refused is taller, and the content under it
+     can still be scrolled clear. */
+  .modal-fullscreen .modal-body:has(.form-actions [role='alert']) {
+    @apply pb-44;
+  }
+
   .divider {
     @apply border-line;
   }

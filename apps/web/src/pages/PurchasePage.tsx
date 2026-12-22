@@ -6,9 +6,10 @@ import { usePartyOption } from '@/lib/partyLabel';
 import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
-import { Modal, ModalButton } from '@/components/Modal';
+import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { DateField, Field, SelectField, TextField } from '@/components/Form';
+import { DocumentSelect } from '@/components/DocumentSelect';
 import { SearchSelect } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
@@ -46,6 +47,7 @@ import {
   ValueField,
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
+import { MovedUnits } from '@/components/invoice/MovedUnits';
 import { ShortcutHints } from '@/components/ShortcutHints';
 import {
   ChargesPanel,
@@ -69,7 +71,12 @@ import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { fetchStockValuation, type StockValuationReport } from '@/lib/stock';
+import {
+  fetchStockValuation,
+  getStockDocument,
+  StockDocumentType,
+  type StockValuationReport,
+} from '@/lib/stock';
 import type { PagedResult } from '@/lib/sales';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
@@ -108,13 +115,31 @@ import {
   type PurchaseInvoiceSummary,
   type PurchaseLineInput,
 } from '@/lib/purchase';
-import { getPurchaseOrder, listPurchaseOrders } from '@/lib/orders';
+import { getPurchaseOrder, OrderStatus, type PurchaseOrderDetail } from '@/lib/orders';
+import {
+  agreedFor,
+  isPartlyBilled,
+  discountOf,
+  invoiceChoice,
+  keepingItsShare,
+  leftToBill,
+  leftToReturn,
+  openPurchaseOrders,
+  postedPurchases,
+  purchaseOrderNamed,
+  taxRateOf,
+  unbilledNotes,
+  unitsToReturn,
+  type DiscountBasis,
+  type InvoiceUnits,
+} from '@/lib/loadFrom';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
+import { useEver } from '@/lib/useEver';
 
 /** A line as the screen holds it, before it is worth sending. */
 interface DraftLine {
@@ -124,6 +149,8 @@ interface DraftLine {
   rate: string;
   taxPercentage: string;
   discount: string;
+  /** What that discount was for, on a line loaded from another document. */
+  discountFor?: DiscountBasis | undefined;
   /**
    * The batch the goods arrived in, typed rather than chosen.
    *
@@ -156,20 +183,12 @@ function emptyLine(taxRate: number): DraftLine {
 
 /** A saved line as the entry screen holds it, for a correction to start from. */
 function lineFrom(line: PurchaseInvoiceDetail['lines'][number]): DraftLine {
-  const headRate = line.components.reduce((sum, head) => sum + head.percentage, 0);
-  const taxRate =
-    headRate > 0
-      ? headRate
-      : line.taxable > 0
-        ? Math.round((line.tax / line.taxable) * 10000) / 100
-        : 0;
-
   return {
     key: crypto.randomUUID(),
     productId: line.productId,
     quantity: String(line.quantity),
     rate: String(line.rate),
-    taxPercentage: String(taxRate),
+    taxPercentage: String(taxRateOf(line)),
     discount: String(line.discount),
     batchNumber: line.batchNumber ?? '',
     expiresOn: line.expiresOn ?? '',
@@ -267,8 +286,11 @@ export function PurchasePage({
 
   const mutation = useMutation<string | null, ApiError, () => Promise<string | null>>({
     mutationFn: (action) => action(),
-    onSuccess: async (message) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async (message) => {
       setNotice(message);
       window.setTimeout(() => setNotice(null), 5000);
 
@@ -423,9 +445,9 @@ export function PurchasePage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && <p className="alert-error">{error}</p>}
+            {error && !viewing && <p className="alert-error">{error}</p>}
 
-            {notice && <p className="alert-success">{notice}</p>}
+            {notice && !viewing && <p className="alert-success">{notice}</p>}
 
             <DataGrid
               gridKey={isReturn ? 'purchase-returns' : 'purchase-invoices'}
@@ -476,7 +498,11 @@ export function PurchasePage({
         <DocumentDialog
           id={viewing}
           busy={mutation.isPending}
-          onClose={() => setViewing(null)}
+          outcome={<ActionOutcome error={error} notice={notice} />}
+          onClose={() => {
+            setViewing(null);
+            setError(null);
+          }}
           onPost={(id) =>
             run(async () => {
               const posted = await postPurchaseInvoice(id);
@@ -500,6 +526,7 @@ export function PurchasePage({
           }
           onEdit={(document) => {
             setViewing(null);
+            setError(null);
             setEditing(document);
           }}
         />
@@ -522,6 +549,18 @@ interface HeaderDraft {
   supplierInvoiceDate: string;
   returnsInvoiceId: string;
   narration: string;
+}
+
+/**
+ * What a new purchase was loaded from, which saving it settles: an order it fills, or a
+ * receipt note whose goods are already on the shelf.
+ */
+interface PurchaseSource {
+  readonly kind: 'purchaseOrder' | 'receiptNote';
+  readonly id: string;
+  readonly number: string;
+  /** Whose it is. An order can only be filled by the supplier it was placed with. */
+  readonly supplierId: string;
 }
 
 /** Enters a draft: the header, the lines, then whatever is charged beside them. */
@@ -588,6 +627,18 @@ function EntryDialog({
       amount: String(charge.amount),
     })),
   );
+  // The order or receipt note this purchase was loaded from, which saving it settles.
+  const [source, setSource] = useState<PurchaseSource | null>(null);
+  // An order is filled by whoever it was placed with, so another supplier's purchase
+  // leaves it alone.
+  const filledOrder =
+    source?.kind === 'purchaseOrder' && source.supplierId === draft.supplierId
+      ? source
+      : null;
+  const billedNote = source?.kind === 'receiptNote' ? source : null;
+  // The goods of a receipt note are in: their batches and units are not to enter again.
+  const received = billedNote !== null || Boolean(editing?.receiptNoteId);
+
   const [busy, setBusy] = useState(false);
   // Why the last save was refused, shown in the window the user is still in.
   const [failure, setFailure] = useState<string | null>(null);
@@ -653,8 +704,11 @@ function EntryDialog({
     />
   );
   // Additional ledgers only where the firm uses them on purchases - or where a purchase
-  // being corrected already carries some, which it keeps.
-  const chargesShown = useChargesShown('Purchase') || (editing?.charges.length ?? 0) > 0;
+  // being corrected, or the order one was loaded from, carries some, which it keeps.
+  const chargesOn = useChargesShown('Purchase');
+  const chargesShown = useEver(
+    chargesOn || charges.some((charge) => Number(charge.amount) > 0),
+  );
   const activeCharges = chargesShown ? charges : [];
   useDefaultCharges(
     isReturn ? 'purchaseReturn' : 'purchase',
@@ -705,21 +759,11 @@ function EntryDialog({
     }
   }, [warehouses.data, preferredWarehouseId, draft.warehouseId, godownsOn]);
 
-  // Only posted purchases can be returned against, and only this supplier's: offering
-  // somebody else's would be offering a mistake.
-  const returnable = useQuery<PagedResult<PurchaseInvoiceSummary>, ApiError>({
-    queryKey: ['purchase-invoices', 'returnable', draft.supplierId],
-    queryFn: () =>
-      listPurchaseInvoices(
-        {
-          kind: PurchaseDocumentKind.invoice,
-          status: PurchaseInvoiceStatus.posted,
-          supplierLedgerId: draft.supplierId,
-        },
-        1,
-        50,
-      ),
-    enabled: isReturn && draft.supplierId !== '',
+  // The purchase a return is against, for the units it brought in.
+  const returned = useQuery<PurchaseInvoiceDetail, ApiError>({
+    queryKey: ['purchase-invoice', draft.returnsInvoiceId],
+    queryFn: () => getPurchaseInvoice(draft.returnsInvoiceId),
+    enabled: isReturn && draft.returnsInvoiceId !== '',
   });
 
   const lineColumns: readonly LineColumn[] = [
@@ -855,7 +899,8 @@ function EntryDialog({
     productOptions,
     triggers: ['productId', 'expiresOn'],
   });
-  const change = guards.change;
+  const change = (index: number, patch: Partial<DraftLine>): void =>
+    guards.change(index, keepingItsShare(lines[index], patch, bookPlaces));
 
   /** A new, empty line at the foot, with the cursor in its product. */
   const addLine = (): void => {
@@ -924,6 +969,7 @@ function EntryDialog({
       (line) =>
         Number(line.quantity) > 0 &&
         line.batchNumber.trim() === '' &&
+        !received &&
         (isReturn || !batchRules.autoNumbers) &&
         products.data?.some((p) => p.id === line.productId && p.tracksBatches),
     );
@@ -982,6 +1028,8 @@ function EntryDialog({
           })),
         returnsInvoiceId:
           isReturn && draft.returnsInvoiceId ? draft.returnsInvoiceId : null,
+        purchaseOrderId: filledOrder?.id ?? null,
+        receiptNoteId: billedNote?.id ?? null,
         supplierInvoiceNumber: draft.supplierInvoiceNumber.trim() || null,
         // Only sent with the number it belongs to: a date on its own is a fact about a
         // document nobody can identify, and the server refuses it.
@@ -1048,74 +1096,147 @@ function EntryDialog({
         {
           key: 'purchaseInvoice',
           label: t('references.purchaseInvoice'),
-          list: async () =>
-            (
-              await listPurchaseInvoices(
-                {
-                  kind: PurchaseDocumentKind.invoice,
-                  status: PurchaseInvoiceStatus.posted,
-                },
-                1,
-                100,
-              )
-            ).items.map((row) => ({
-              id: row.purchaseInvoiceId,
-              number: row.number,
-              date: row.date,
-              party: row.supplierName,
-              total: row.total,
-            })),
+          list: (search) => postedPurchases(search),
         },
       ]
     : [
         {
           key: 'purchaseOrder',
           label: t('references.purchaseOrder'),
-          list: async () =>
-            (await listPurchaseOrders({}, 1, 100)).items.map((row) => ({
-              id: row.purchaseOrderId,
-              number: row.number,
-              date: row.date,
-              party: row.supplierName,
-              total: row.total,
-            })),
+          list: (search) => openPurchaseOrders(t('purchase.draft'), search),
+        },
+        {
+          key: 'receiptNote',
+          label: t('references.receiptNote'),
+          list: () => unbilledNotes(StockDocumentType.receiptNote),
         },
       ];
+
+  /** The tax mode another document was made in, where the firm charges tax at all. */
+  const modeLike = (other: number): number => (taxOn ? other : PurchaseTaxMode.nonTax);
+
+  /** The charges an order agreed, as far as the firm bills them; its first bill has them. */
+  const chargesOf = (order: PurchaseOrderDetail): readonly DraftCharge[] =>
+    isPartlyBilled(order.lines)
+      ? []
+      : order.charges
+          .filter(
+            (charge) =>
+              chargeSetup === undefined ||
+              chargeSetup.some((row) => row.ledgerId === charge.ledgerId),
+          )
+          .map((charge) => ({
+            key: crypto.randomUUID(),
+            ledgerId: charge.ledgerId,
+            amount: String(charge.amount),
+          }));
 
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'purchaseInvoice') {
       const invoice = await getPurchaseInvoice(id);
+      const left = leftToReturn(invoice.lines, bookPlaces);
+
+      if (left.length === 0) {
+        throw new Error(t('references.allWentBack', { number: invoice.header.number }));
+      }
+
       setDraft((current) => ({
         ...current,
         supplierId: invoice.supplierLedgerId,
         warehouseId: invoice.warehouseId,
         returnsInvoiceId: id,
       }));
-      setLines(invoice.lines.map(lineFrom));
+      setMode(modeLike(invoice.mode));
+      setLines(left.map((line) => ({ ...lineFrom(line), ...discountOf(line) })));
+      return;
+    }
+
+    if (sourceKey === 'receiptNote') {
+      const note = await getStockDocument(id);
+      const noteSupplier = note.partyLedgerId ?? '';
+      const order = await purchaseOrderNamed(note.referenceNumber, noteSupplier);
+      // What the note says the goods cost is what they came in at; the order is what says
+      // how they are taxed.
+      const loaded = note.lines.map((line): DraftLine => {
+        const agreed =
+          order && agreedFor(order.lines, line.productId, line.quantity, bookPlaces);
+        const product = products.data?.find((row) => row.id === line.productId);
+
+        return {
+          ...emptyLine(0),
+          productId: line.productId,
+          quantity: String(line.quantity),
+          rate: String(line.rate),
+          taxPercentage: String(
+            taxOn
+              ? (agreed?.taxPercentage ?? product?.taxPercentage ?? defaultTaxRate)
+              : 0,
+          ),
+          batchNumber: line.batchNumber ?? '',
+          expiresOn: line.expiresOn ?? '',
+          serialNumbers: (line.serialNumbers ?? []).join('\n'),
+        };
+      });
+
+      setSource({
+        kind: 'receiptNote',
+        id,
+        number: note.number,
+        supplierId: noteSupplier,
+      });
+      setDraft((current) => ({
+        ...current,
+        supplierId: noteSupplier,
+        warehouseId: note.warehouseId,
+        narration: current.narration || note.number,
+      }));
+      if (order) {
+        setMode(modeLike(order.mode));
+        setCharges(chargesOf(order));
+      }
+      setLines(loaded);
       return;
     }
 
     const order = await getPurchaseOrder(id);
+    const { number, status } = order.header;
+
+    if (status === OrderStatus.draft) {
+      throw new Error(t('references.confirmFirst', { number }));
+    }
+
+    const left = leftToBill(order.lines, bookPlaces);
+
+    if (left.length === 0) {
+      throw new Error(
+        order.lines.some((line) => line.outstandingQuantity > 0)
+          ? t('references.arrivedOnNote', { number })
+          : t('references.nothingLeft', { number }),
+      );
+    }
+
+    setSource({
+      kind: 'purchaseOrder',
+      id,
+      number,
+      supplierId: order.supplierLedgerId,
+    });
     setDraft((current) => ({
       ...current,
       supplierId: order.supplierLedgerId,
       warehouseId: order.warehouseId,
-      narration: current.narration || order.header.number,
+      narration: current.narration || number,
     }));
+    setMode(modeLike(order.mode));
+    setCharges(chargesOf(order));
     setLines(
-      order.lines.map((line) => ({
+      left.map((line) => ({
         ...emptyLine(0),
         productId: line.productId,
-        quantity: String(
-          line.outstandingQuantity > 0 ? line.outstandingQuantity : line.quantity,
-        ),
+        quantity: String(line.quantity),
         rate: String(line.rate),
-        discount: String(line.discount),
-        taxPercentage: String(
-          taxOn && line.taxable > 0
-            ? Math.round((line.tax / line.taxable) * 10000) / 100
-            : 0,
-        ),
+        ...discountOf(line),
+        taxPercentage: String(taxOn ? line.taxPercentage : 0),
       })),
     );
   };
@@ -1124,6 +1245,37 @@ function EntryDialog({
     field: TField,
     value: HeaderDraft[TField],
   ): void => setDraft((current) => ({ ...current, [field]: value }));
+
+  /** Another supplier. What goes back to them is from their own purchases. */
+  const buyFrom = (id: string): void => {
+    if (id === draft.supplierId) return;
+
+    setDraft((current) => ({ ...current, supplierId: id, returnsInvoiceId: '' }));
+    setFailure(null);
+  };
+
+  /** The purchase a return is against. Until a line is entered, what is left of it goes back. */
+  const returnAgainst = (id: string): void => {
+    set('returnsInvoiceId', id);
+    setFailure(null);
+
+    if (!id || lines.some((line) => line.productId)) return;
+
+    loadReference('purchaseInvoice', id).catch((problem: unknown) =>
+      setFailure(problem instanceof Error ? problem.message : t('references.loadFailed')),
+    );
+  };
+
+  /** Another warehouse. What goes back from it is of the batches and units on its shelf. */
+  const moveTo = (id: string): void => {
+    set('warehouseId', id);
+
+    if (!isReturn || id === draft.warehouseId) return;
+
+    setLines((current) =>
+      current.map((line) => ({ ...line, batchNumber: '', serialNumbers: '' })),
+    );
+  };
 
   const documentTitle = editing
     ? t('purchase.editDocument', { number: editing.header.number })
@@ -1163,6 +1315,21 @@ function EntryDialog({
               ? t('invoice.newPurchaseReturn')
               : t('invoice.newPurchase')
         }
+        source={
+          billedNote
+            ? {
+                label: `${t('references.receiptNote')} ${billedNote.number}`,
+                meaning: t('references.billsNote', { number: billedNote.number }),
+              }
+            : filledOrder
+              ? {
+                  label: `${t('references.purchaseOrder')} ${filledOrder.number}`,
+                  meaning: t('references.takesOrder', { number: filledOrder.number }),
+                  onRemove: () => setSource(null),
+                  removeLabel: t('references.unlink', { number: filledOrder.number }),
+                }
+              : undefined
+        }
       />
 
       <InvoiceBody>
@@ -1197,10 +1364,10 @@ function EntryDialog({
               {...shortcutProps('customer')}
             >
               <Field label={t('purchase.supplier')} required error={errors['supplierId']}>
-                <QuickAdd kind="supplier" onCreated={(id) => set('supplierId', id)}>
+                <QuickAdd kind="supplier" onCreated={buyFrom}>
                   <SearchSelect
                     value={draft.supplierId}
-                    onChange={(value) => set('supplierId', value)}
+                    onChange={buyFrom}
                     options={(suppliers.data ?? []).map((supplier) => ({
                       value: supplier.supplierId,
                       ...partyOption(supplier),
@@ -1293,10 +1460,10 @@ function EntryDialog({
                 error={errors['warehouseId']}
                 className="invoice-pick"
               >
-                <QuickAdd kind="warehouse" onCreated={(id) => set('warehouseId', id)}>
+                <QuickAdd kind="warehouse" onCreated={moveTo}>
                   <SearchSelect
                     value={draft.warehouseId}
-                    onChange={(value) => set('warehouseId', value)}
+                    onChange={moveTo}
                     options={(warehouses.data ?? []).map((warehouse) => ({
                       value: warehouse.id,
                       label: warehouse.name,
@@ -1315,18 +1482,25 @@ function EntryDialog({
 
             {isReturn && (
               <Field label={t('purchase.againstInvoice')} className="invoice-pick">
-                <SearchSelect
+                {/* Only this supplier's: offering somebody else's would be offering a mistake. */}
+                <DocumentSelect
+                  name={['purchase-invoices', 'returnable', draft.supplierId]}
                   value={draft.returnsInvoiceId}
-                  onChange={(value) => set('returnsInvoiceId', value)}
+                  onChange={returnAgainst}
                   clearable
+                  disabled={draft.supplierId === ''}
                   label={t('purchase.againstInvoice')}
                   placeholder={t('purchase.noInvoice')}
-                  options={(returnable.data?.items ?? []).map((invoice) => ({
-                    value: invoice.purchaseInvoiceId,
-                    label: invoice.number,
-                    detail: invoice.date,
-                    meta: moneyAlways(invoice.total),
-                  }))}
+                  list={async (search) =>
+                    (await postedPurchases(search, draft.supplierId)).map(invoiceChoice)
+                  }
+                  chosen={
+                    returned.data && {
+                      value: draft.returnsInvoiceId,
+                      label: returned.data.header.number,
+                      detail: returned.data.date,
+                    }
+                  }
                 />
               </Field>
             )}
@@ -1422,6 +1596,8 @@ function EntryDialog({
                     number={index + 1}
                     line={line}
                     isReturn={isReturn}
+                    returnable={unitsToReturn(returned.data, line.productId)}
+                    received={received}
                     warehouseId={draft.warehouseId}
                     products={products.data ?? []}
                     productOptions={productOptions}
@@ -1731,6 +1907,8 @@ function LineRow({
   number,
   line,
   isReturn,
+  returnable,
+  received,
   warehouseId,
   products,
   productOptions,
@@ -1745,6 +1923,10 @@ function LineRow({
   readonly number: number;
   readonly line: DraftLine;
   readonly isReturn: boolean;
+  /** The units of the purchase being returned, where it says which they were. */
+  readonly returnable: InvoiceUnits | undefined;
+  /** Its goods came in on a receipt note, which says what batch and units they are. */
+  readonly received: boolean;
   /** Where the goods go to or come from, for the units a return can send back. */
   readonly warehouseId: string;
   readonly products: readonly ProductSummary[];
@@ -1911,7 +2093,19 @@ function LineRow({
         </tr>
       )}
 
-      {(needsBatch || needsSerials) && (
+      {received && (line.batchNumber !== '' || line.serialNumbers !== '') && (
+        <tr className="border-t border-dashed border-line">
+          <td colSpan={span} className="px-3 py-2">
+            <MovedUnits
+              batchNumber={line.batchNumber}
+              expiresOn={line.expiresOn}
+              serialNumbers={splitSerials(line.serialNumbers)}
+            />
+          </td>
+        </tr>
+      )}
+
+      {!received && (needsBatch || needsSerials) && (
         <tr className="border-t border-dashed border-line">
           <td colSpan={span} className="px-2 pb-2">
             <div className="flex flex-wrap items-start gap-4">
@@ -1998,9 +2192,16 @@ function LineRow({
           chosen={splitSerials(line.serialNumbers)}
           quantity={wanted}
           batchNumber={isReturn ? line.batchNumber : ''}
+          oneBatch={isReturn && needsBatch}
+          among={returnable}
           onClose={() => setPickerOpen(false)}
-          onDone={(serials, quantity) => {
-            onChange({ serialNumbers: serials.join('\n'), quantity: String(quantity) });
+          onDone={(serials, quantity, batchNumber) => {
+            onChange({
+              serialNumbers: serials.join('\n'),
+              quantity: String(quantity),
+              // The units say which batch they are of, where it was not chosen first.
+              ...(isReturn && needsBatch && !line.batchNumber && { batchNumber }),
+            });
             setPickerOpen(false);
           }}
         />
@@ -2013,6 +2214,7 @@ function LineRow({
 function DocumentDialog({
   id,
   busy,
+  outcome,
   onClose,
   onPost,
   onCancel,
@@ -2020,6 +2222,8 @@ function DocumentDialog({
 }: {
   readonly id: string;
   readonly busy: boolean;
+  /** What came of the last button pressed here. */
+  readonly outcome: React.ReactNode;
   readonly onClose: () => void;
   readonly onPost: (id: string) => void;
   readonly onCancel: (id: string, reason: string) => void;
@@ -2180,6 +2384,13 @@ function DocumentDialog({
                         className="px-2 py-1 text-end tabular-nums"
                       >
                         {line.quantity}
+                        {(line.returnedQuantity ?? 0) > 0 && (
+                          <span className="block text-xs text-ink-muted">
+                            {t('sales.returnedQuantity', {
+                              quantity: line.returnedQuantity,
+                            })}
+                          </span>
+                        )}
                       </td>
                       <td
                         data-label={t('purchase.rate')}
@@ -2253,6 +2464,7 @@ function DocumentDialog({
 
       {/* Everything that can be done with the document, along the foot. */}
       <div className="form-actions items-end">
+        {outcome}
         {document && (
           <ModalButton onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />

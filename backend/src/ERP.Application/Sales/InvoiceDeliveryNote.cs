@@ -11,6 +11,7 @@ using ERP.Domain.Taxation;
 using ERP.Domain.Tenancy;
 using ERP.SharedKernel.Abstractions;
 using ERP.SharedKernel.Results;
+using ERP.SharedKernel.Tenancy;
 using ERP.SharedKernel.ValueObjects;
 
 namespace ERP.Application.Sales;
@@ -23,9 +24,16 @@ public sealed record InvoiceDeliveryNoteCommand(Guid DeliveryNoteId, DateOnly? D
 
 /// <summary>Handles <see cref="InvoiceDeliveryNoteCommand"/>.</summary>
 /// <remarks>
+/// <para>
 /// What comes out is a <b>draft</b>, priced at each product's retail rate and taxed at its
 /// tax rate, for somebody to check and post. Posting it moves nothing: the goods left with
 /// the note, and the invoice only bills them.
+/// </para>
+/// <para>
+/// A note filled from an order still open is priced as the order agreed instead, and takes
+/// its goods off it: delivering in between does not change what was agreed, and an order
+/// delivered and billed is an order done with.
+/// </para>
 /// </remarks>
 public sealed class InvoiceDeliveryNoteCommandHandler
     : ICommandHandler<InvoiceDeliveryNoteCommand, SalesInvoiceResponse>
@@ -37,6 +45,8 @@ public sealed class InvoiceDeliveryNoteCommandHandler
     private readonly IBatchRepository _batches;
     private readonly ISerialNumberRepository _serials;
     private readonly ITaxSlabRepository _taxSlabs;
+    private readonly ISalesOrderRepository _orders;
+    private readonly IAdditionalLedgerRepository _charges;
     private readonly ILedgerRepository _ledgers;
     private readonly INumberingSeriesRepository _numbering;
     private readonly IFinancialYearRepository _financialYears;
@@ -53,6 +63,8 @@ public sealed class InvoiceDeliveryNoteCommandHandler
     /// <param name="batches">The batch repository.</param>
     /// <param name="serials">The serial-number repository.</param>
     /// <param name="taxSlabs">The tax rate repository.</param>
+    /// <param name="orders">The sales order repository.</param>
+    /// <param name="charges">The additional-charge repository.</param>
     /// <param name="ledgers">The ledger repository.</param>
     /// <param name="numbering">The numbering-series repository.</param>
     /// <param name="financialYears">The financial-year repository.</param>
@@ -68,6 +80,8 @@ public sealed class InvoiceDeliveryNoteCommandHandler
         IBatchRepository batches,
         ISerialNumberRepository serials,
         ITaxSlabRepository taxSlabs,
+        ISalesOrderRepository orders,
+        IAdditionalLedgerRepository charges,
         ILedgerRepository ledgers,
         INumberingSeriesRepository numbering,
         IFinancialYearRepository financialYears,
@@ -83,6 +97,8 @@ public sealed class InvoiceDeliveryNoteCommandHandler
         _batches = batches;
         _serials = serials;
         _taxSlabs = taxSlabs;
+        _orders = orders;
+        _charges = charges;
         _ledgers = ledgers;
         _numbering = numbering;
         _financialYears = financialYears;
@@ -168,11 +184,19 @@ public sealed class InvoiceDeliveryNoteCommandHandler
             return Result.Failure<SalesInvoiceResponse>(number.Error);
         }
 
-        TaxMode mode = firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+        SalesOrder? order = await SalesOrderBilling.FindForNoteAsync(_orders, note, cancellationToken);
+
+        Dictionary<SalesOrderLineId, decimal> taken = order is null
+            ? []
+            : SalesOrderBilling.TakenBy(
+                order, [.. note.Lines.Select(line => (line.ProductId, line.Quantity))]);
+
+        TaxMode mode = order?.Mode
+            ?? (firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax);
 
         Result<SalesInvoice> draft = SalesInvoice.CreateDraft(
             _tenantContext.TenantId, firmId, branchId, year, number.Value, date, customer, warehouse,
-            mode, firm.BaseCurrency);
+            mode, firm.BaseCurrency, salesOrderId: taken.Count == 0 ? null : order?.Id);
 
         if (draft.IsFailure)
         {
@@ -185,14 +209,25 @@ public sealed class InvoiceDeliveryNoteCommandHandler
         {
             Product product = products[line.ProductId];
 
+            SalesOrderLine? agreed = order?.Lines.FirstOrDefault(
+                ordered => ordered.ProductId == line.ProductId && ordered.UnitId == line.UnitId);
+
             // The retail rate is per stock unit; the line is priced in the unit it was
             // delivered in.
-            decimal rate = line.Quantity == 0m
-                ? product.RetailRate.Amount
-                : decimal.Round(product.RetailRate.Amount * line.StockQuantity / line.Quantity, 4);
+            decimal rate = agreed?.Rate
+                ?? (line.Quantity == 0m
+                    ? product.RetailRate.Amount
+                    : decimal.Round(product.RetailRate.Amount * line.StockQuantity / line.Quantity, 4));
+
+            // Apportioned, so part of an order delivered gives part of what was taken off it.
+            decimal discount = agreed is null || agreed.Quantity == 0m
+                ? 0m
+                : decimal.Round(
+                    agreed.Discount * line.Quantity / agreed.Quantity, 4, MidpointRounding.AwayFromZero);
 
             Result<TaxRate> taxRate = TaxRate.Create(
-                product.TaxSlabId is { } slab ? rates.GetValueOrDefault(slab) : 0m);
+                agreed?.Components.Sum(component => component.Percentage)
+                ?? (product.TaxSlabId is { } slab ? rates.GetValueOrDefault(slab) : 0m));
 
             if (taxRate.IsFailure)
             {
@@ -200,7 +235,7 @@ public sealed class InvoiceDeliveryNoteCommandHandler
             }
 
             TaxAssessment assessment = TaxCalculator.Calculate(
-                Money.Of(line.Quantity * rate, invoice.Currency),
+                Money.Of((line.Quantity * rate) - discount, invoice.Currency),
                 taxRate.Value,
                 SalesTaxContext.For(firm, customer, mode));
 
@@ -215,7 +250,8 @@ public sealed class InvoiceDeliveryNoteCommandHandler
                 [
                     .. line.Serials.Select(named => serials.GetValueOrDefault(named.SerialNumberId))
                         .OfType<SerialNumber>(),
-                ]);
+                ],
+                discount);
 
             if (added.IsFailure)
             {
@@ -230,6 +266,16 @@ public sealed class InvoiceDeliveryNoteCommandHandler
             return Result.Failure<SalesInvoiceResponse>(linked.Error);
         }
 
+        if (order is not null && taken.Count > 0)
+        {
+            Result fulfilled = await FulfilAsync(invoice, order, taken, firmId, cancellationToken);
+
+            if (fulfilled.IsFailure)
+            {
+                return Result.Failure<SalesInvoiceResponse>(fulfilled.Error);
+            }
+        }
+
         Result details = invoice.SetDetails(note.Number, note.Narration);
 
         if (details.IsFailure)
@@ -241,5 +287,34 @@ public sealed class InvoiceDeliveryNoteCommandHandler
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(CreateSalesInvoiceCommandHandler.Describe(invoice));
+    }
+
+    /// <summary>Takes the note's goods off the order it was filled from.</summary>
+    /// <remarks>
+    /// Whatever the order quoted beside the goods rides on the first invoice out of it, as it
+    /// does when the order is converted.
+    /// </remarks>
+    private async Task<Result> FulfilAsync(
+        SalesInvoice invoice,
+        SalesOrder order,
+        Dictionary<SalesOrderLineId, decimal> taken,
+        FirmId firmId,
+        CancellationToken cancellationToken)
+    {
+        if (!order.IsPartlyInvoiced && order.Charges.Count > 0)
+        {
+            IReadOnlyList<AdditionalLedger> billable = await _charges.ListForDocumentAsync(
+                firmId, ChargeableDocument.Sales, cancellationToken);
+
+            Result carried = SalesOrderBilling.CarryCharges(
+                invoice, order, billable.ToDictionary(charge => charge.LedgerId));
+
+            if (carried.IsFailure)
+            {
+                return carried;
+            }
+        }
+
+        return order.RecordInvoiced(taken);
     }
 }

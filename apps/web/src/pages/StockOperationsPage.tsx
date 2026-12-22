@@ -55,7 +55,8 @@ import {
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
-import { useDirectSave, useGodownsOn } from '@/stores/settings';
+import { isSellable } from '@/lib/batches';
+import { useDirectSave, useGodownsOn, useSettings } from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import {
@@ -82,16 +83,24 @@ import {
   type StockLineInput,
   type StockValuationReport,
 } from '@/lib/stock';
-import { moneyAlways, unitCost } from '@/lib/money';
+import { moneyAlways, roundMoney, unitCost } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import {
   getPurchaseOrder,
   getSalesOrder,
-  listPurchaseOrders,
-  listSalesOrders,
+  OrderStatus,
   SalesOrderKind,
+  type PurchaseOrderDetail,
+  type SalesOrderDetail,
 } from '@/lib/orders';
+import {
+  leftToBill,
+  openPurchaseOrders,
+  openSalesOrders,
+  type AgreedLine,
+} from '@/lib/loadFrom';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '@/stores/session';
 import { shortcutProps } from '@/lib/shortcuts';
@@ -652,6 +661,7 @@ export function StockEntry({
     return undefined;
   }, [type, partyId, customers.data, suppliers.data]);
 
+  const { places: bookPlaces } = useBookCurrency();
   const [date, setDate] = useState(currentDay());
   const [warehouseId, setWarehouseId] = useState(
     fixedWarehouseId ??
@@ -680,16 +690,8 @@ export function StockEntry({
         {
           key: 'salesOrder',
           label: t('references.salesOrder'),
-          list: async () =>
-            (await listSalesOrders({}, 1, 100, SalesOrderKind.order)).items.map(
-              (row) => ({
-                id: row.salesOrderId,
-                number: row.number,
-                date: row.date,
-                party: row.customerName,
-                total: row.total,
-              }),
-            ),
+          list: (search) =>
+            openSalesOrders(SalesOrderKind.order, t('sales.draft'), search),
         },
       ];
     }
@@ -698,58 +700,62 @@ export function StockEntry({
         {
           key: 'purchaseOrder',
           label: t('references.purchaseOrder'),
-          list: async () =>
-            (await listPurchaseOrders({}, 1, 100)).items.map((row) => ({
-              id: row.purchaseOrderId,
-              number: row.number,
-              date: row.date,
-              party: row.supplierName,
-              total: row.total,
-            })),
+          list: (search) => openPurchaseOrders(t('purchase.draft'), search),
         },
       ];
     }
     return [];
   }, [type, t]);
 
+  /** What an order still has to move: owed, and not on a note already. */
+  const leftToMove = (
+    order: SalesOrderDetail | PurchaseOrderDetail,
+    allMoved: string,
+  ): readonly AgreedLine[] => {
+    const { number, status } = order.header;
+
+    // The note is billed at what the order agreed, and only a confirmed one has agreed it.
+    if (status === OrderStatus.draft) {
+      throw new Error(t('references.confirmFirst', { number }));
+    }
+
+    const left = leftToBill(order.lines, bookPlaces);
+
+    if (left.length === 0) throw new Error(t(allMoved, { number }));
+
+    return left;
+  };
+
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'salesOrder') {
       const order = await getSalesOrder(id);
+      const left = leftToMove(order, 'references.allGone');
+
       setPartyId(order.customerLedgerId);
-      if (order.warehouseId) setWarehouseId(order.warehouseId);
+      setWarehouseId(order.warehouseId);
       setReference(order.header.number);
       setLines(
-        order.lines.map((l) => ({
-          key: crypto.randomUUID(),
-          productId: l.productId,
-          quantity: String(l.quantity),
-          rate: String(l.rate),
-          batchId: '',
-          batchNumber: '',
-          expiresOn: '',
-          serialNumbers: '',
-          warrantyUntil: '',
-          remarks: '',
+        left.map((line) => ({
+          ...emptyLine(),
+          productId: line.productId,
+          quantity: String(line.quantity),
         })),
       );
     }
     if (sourceKey === 'purchaseOrder') {
       const order = await getPurchaseOrder(id);
+      const left = leftToMove(order, 'references.allArrived');
+
       setPartyId(order.supplierLedgerId);
-      if (order.warehouseId) setWarehouseId(order.warehouseId);
+      setWarehouseId(order.warehouseId);
       setReference(order.header.number);
       setLines(
-        order.lines.map((l) => ({
-          key: crypto.randomUUID(),
-          productId: l.productId,
-          quantity: String(l.quantity),
-          rate: String(l.rate),
-          batchId: '',
-          batchNumber: '',
-          expiresOn: '',
-          serialNumbers: '',
-          warrantyUntil: '',
-          remarks: '',
+        left.map((line) => ({
+          ...emptyLine(),
+          productId: line.productId,
+          quantity: String(line.quantity),
+          // What one of them costs, once its share of the line's discount is off.
+          rate: String(roundMoney(line.rate - line.discount / line.quantity, 4)),
         })),
       );
     }
@@ -833,11 +839,19 @@ export function StockEntry({
   );
   const validLines = lines.filter((l) => l.productId !== '');
 
+  /**
+   * What goods coming in are taken to cost: the last purchase, as on a purchase itself.
+   * Left blank they would come in at nothing, and drag the average down with them.
+   */
+  const costOf = (product: ProductSummary | undefined): string =>
+    showRate && product?.cost ? String(product.cost) : '';
+
   // One more of the scanned product, on its line or a new one.
   const scanned = (product: ProductSummary): number => {
     const next = addScanned(lines, product, () => ({
       ...emptyLine(),
       productId: product.id,
+      rate: costOf(product),
     }));
     setLines(next.lines);
     return next.quantity;
@@ -846,6 +860,7 @@ export function StockEntry({
   /** What choosing a product does to a line: the batch and units of another go. */
   const productPatch = (productId: string): Partial<DraftLine> => ({
     productId,
+    rate: costOf((products.data ?? []).find((product) => product.id === productId)),
     batchId: '',
     batchNumber: '',
     expiresOn: '',
@@ -873,6 +888,22 @@ export function StockEntry({
       lines.findIndex((line) => line.key === key),
       patch,
     );
+  };
+
+  /** Lets go of the batches and units some lines took, which were of another shelf. */
+  const forgetShelf = (which: (line: DraftLine) => boolean): void =>
+    setLines((current) =>
+      current.map((line) =>
+        which(line) ? { ...line, batchId: '', batchNumber: '', serialNumbers: '' } : line,
+      ),
+    );
+
+  const moveTo = (id: string): void => {
+    setWarehouseId(id);
+
+    if (id !== warehouseId) {
+      forgetShelf((line) => isCount(type) || !bringsIn(type, line.quantity));
+    }
   };
 
   const form = useRef<HTMLFormElement>(null);
@@ -966,6 +997,11 @@ export function StockEntry({
           return;
         }
 
+        if (reasonRequired && narration.trim() === '') {
+          setProblem(t('stock.reasonNeeded'));
+          return;
+        }
+
         setProblem(null);
 
         onSubmit({
@@ -997,6 +1033,9 @@ export function StockEntry({
                       if (!isTransfer(next)) {
                         setDestinationId('');
                       }
+                      // A number written on goods coming in is not one picked off a shelf.
+                      if (opensBatches(next) !== opensBatches(type))
+                        forgetShelf(() => true);
                     }}
                     label={t('stock.type')}
                     options={STOCK_TYPES.filter(
@@ -1034,10 +1073,10 @@ export function StockEntry({
                     className="field-input"
                   />
                 ) : (
-                  <QuickAdd kind="warehouse" onCreated={setWarehouseId}>
+                  <QuickAdd kind="warehouse" onCreated={moveTo}>
                     <SearchSelect
                       value={warehouseId}
-                      onChange={setWarehouseId}
+                      onChange={moveTo}
                       label={t('stock.warehouse')}
                       placeholder={t('stock.choose')}
                       options={warehouses.map((warehouse) => ({
@@ -1198,6 +1237,9 @@ export function StockEntry({
                             line={line}
                             type={type}
                             warehouseId={warehouseId}
+                            taken={lines
+                              .filter((other) => other.key !== line.key && other.batchId)
+                              .map((other) => other.batchId)}
                             onChange={(patch) => update(line.key, patch)}
                           />
                         ) : (
@@ -1310,6 +1352,7 @@ export function StockEntry({
                 value={narration}
                 onChange={setNarration}
                 label={reasonRequired ? t('stock.reason') : t('stock.narration')}
+                required={reasonRequired}
               />
             </PartyCard>
           ) : (
@@ -1322,6 +1365,7 @@ export function StockEntry({
                 value={narration}
                 onChange={setNarration}
                 label={reasonRequired ? t('stock.reason') : t('stock.narration')}
+                required={reasonRequired}
               />
             </FooterSection>
           )}
@@ -1431,28 +1475,39 @@ function bringsIn(type: number, quantity: string): boolean {
   return opensBatches(type) && !(Number(quantity) < 0);
 }
 
+/** What takes goods to be used: a customer's delivery, or a department's supplies. */
+const USED_UP: readonly number[] = [
+  StockDocumentType.deliveryNote,
+  StockDocumentType.materialIssue,
+];
+
 /**
  * The batch a line moves: chosen from stock, or named on the way in.
  *
  * Two different questions, so two different controls. Taking goods out means picking
  * one of the lots that are actually there, with what is left of each and what it cost
  * shown against it — the choice section 10 asks for, made for the user when only one
- * lot comes back. Bringing goods in means writing down the number on the carton, or
- * leaving it blank for the server to generate the next one.
+ * lot comes back, or when the goods are going to be used. Bringing goods in means
+ * writing down the number on the carton, or leaving it blank for the server to generate
+ * the next one.
  */
 function BatchCell({
   line,
   type,
   warehouseId,
+  taken,
   onChange,
 }: {
   readonly line: DraftLine;
   readonly type: number;
   readonly warehouseId: string;
+  /** The batches the other lines move. */
+  readonly taken: readonly string[];
   readonly onChange: (patch: Partial<DraftLine>) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const rules = useBatchRules();
+  const picksBatches = useSettings((state) => state.enableAutoBatch);
   const naming = bringsIn(type, line.quantity);
 
   // Only where a choice has to be made. A receipt names its own lot.
@@ -1466,14 +1521,25 @@ function BatchCell({
 
   // Section 10: one batch in stock is chosen for the user, several are offered. A
   // picker with one lot on the shelf should not have to tell the system which lot.
+  // Goods a customer or a department takes are the soonest to expire, as on a sale;
+  // what is damaged or moved elsewhere is a lot somebody has in their hand, so is asked.
   // Guarded rather than given a dependency list, because the guard is the same
   // condition either way and a list would have to name a closure that changes on
   // every render.
   useEffect(() => {
-    const only = available.length === 1 ? available[0] : undefined;
+    if (naming || line.batchId) return;
 
-    if (!naming && !line.batchId && only) {
-      onChange({ batchId: only.batchId, batchNumber: only.batchNumber });
+    // Units picked before their batch name it; what it is held under is read off the shelf.
+    const chosen = line.batchNumber
+      ? available.find((batch) => batch.batchNumber === line.batchNumber)
+      : available.length === 1
+        ? available[0]
+        : picksBatches && USED_UP.includes(type)
+          ? available.find((batch) => isSellable(batch) && !taken.includes(batch.batchId))
+          : undefined;
+
+    if (chosen) {
+      onChange({ batchId: chosen.batchId, batchNumber: chosen.batchNumber });
     }
   });
 
@@ -1616,11 +1682,14 @@ function SerialCell({
           chosen={parseSerials(line.serialNumbers)}
           quantity={quantity}
           batchNumber={naming && !counting ? '' : line.batchNumber}
+          oneBatch={!naming || counting}
           onClose={() => setOpen(false)}
-          onDone={(serials, total) => {
+          onDone={(serials, total, batchNumber) => {
             const sign = Number(line.quantity) < 0 ? -1 : 1;
             onChange({
               serialNumbers: serials.join('\n'),
+              // The units say which batch they are of, where it was not chosen first.
+              ...((!naming || counting) && !line.batchNumber && { batchNumber }),
               // What was counted is not how many units the count names.
               ...(counting ? {} : { quantity: String(sign * total) }),
             });

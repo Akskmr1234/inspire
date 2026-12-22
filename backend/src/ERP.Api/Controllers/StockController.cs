@@ -43,6 +43,7 @@ public sealed class StockController : ApiControllerBase
     /// <param name="type">One kind of operation. Omit for all.</param>
     /// <param name="warehouseId">One warehouse. Matches either end of a transfer.</param>
     /// <param name="status">One lifecycle state. Omit for all.</param>
+    /// <param name="awaitingBill">Whether to list only posted delivery and receipt notes still to be billed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The documents, newest first.</returns>
     /// <response code="200">The documents.</response>
@@ -55,10 +56,11 @@ public sealed class StockController : ApiControllerBase
         [FromQuery] StockDocumentType? type,
         [FromQuery] Guid? warehouseId,
         [FromQuery] StockDocumentStatus? status,
+        [FromQuery] bool awaitingBill,
         CancellationToken cancellationToken)
     {
         Result<IReadOnlyList<StockDocumentSummary>> result = await _sender.Send(
-            new ListStockDocumentsQuery(from, to, type, warehouseId, status),
+            new ListStockDocumentsQuery(from, to, type, warehouseId, status, awaitingBill),
             cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);

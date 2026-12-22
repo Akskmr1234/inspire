@@ -462,19 +462,23 @@ public sealed class CloseSalesOrderCommandHandler : ICommandHandler<CloseSalesOr
 public sealed class GetSalesOrderQueryHandler : IQueryHandler<GetSalesOrderQuery, SalesOrderDetail>
 {
     private readonly ISalesOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ITenantContext _tenantContext;
     private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="GetSalesOrderQueryHandler"/> class.</summary>
     /// <param name="orders">The sales order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="visibility">Whose documents the user may see.</param>
     public GetSalesOrderQueryHandler(
         ISalesOrderRepository orders,
+        IStockDocumentRepository documents,
         ITenantContext tenantContext,
         IDocumentVisibility visibility)
     {
         _orders = orders;
+        _documents = documents;
         _tenantContext = tenantContext;
         _visibility = visibility;
     }
@@ -503,6 +507,9 @@ public sealed class GetSalesOrderQueryHandler : IQueryHandler<GetSalesOrderQuery
             return Result.Failure<SalesOrderDetail>(Error.NotFound(
                 "SalesOrder.NotFound", "That order does not exist in the selected firm."));
         }
+
+        Dictionary<SalesOrderLineId, decimal> noted = await SalesOrderBilling.OnNotesAsync(
+            _documents, order, cancellationToken);
 
         return Result.Success(new SalesOrderDetail(
             CreateSalesOrderCommandHandler.Describe(order),
@@ -533,7 +540,8 @@ public sealed class GetSalesOrderQueryHandler : IQueryHandler<GetSalesOrderQuery
                             .. line.Components.Select(component =>
                                 new SalesInvoiceLineTaxDetail(
                                     component.Type, component.Percentage, component.Amount)),
-                        ])),
+                        ],
+                        noted.GetValueOrDefault(line.Id))),
             ],
             [
                 .. order.Charges.Select(charge =>

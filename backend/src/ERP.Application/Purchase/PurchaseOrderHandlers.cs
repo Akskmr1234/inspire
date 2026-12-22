@@ -447,16 +447,20 @@ public sealed class GetPurchaseOrderQueryHandler
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     private readonly IPurchaseOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ITenantContext _tenantContext;
 
     /// <summary>Initialises a new instance of the <see cref="GetPurchaseOrderQueryHandler"/> class.</summary>
     /// <param name="orders">The purchase order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     public GetPurchaseOrderQueryHandler(
         IPurchaseOrderRepository orders,
+        IStockDocumentRepository documents,
         ITenantContext tenantContext)
     {
         _orders = orders;
+        _documents = documents;
         _tenantContext = tenantContext;
     }
 
@@ -476,6 +480,9 @@ public sealed class GetPurchaseOrderQueryHandler
         }
 
         PurchaseOrder order = found.Value;
+
+        Dictionary<PurchaseOrderLineId, decimal> noted = await PurchaseOrderBilling.OnNotesAsync(
+            _documents, order, cancellationToken);
 
         return Result.Success(new PurchaseOrderDetail(
             CreatePurchaseOrderCommandHandler.Describe(order),
@@ -506,7 +513,8 @@ public sealed class GetPurchaseOrderQueryHandler
                             .. line.Components.Select(component =>
                                 new PurchaseInvoiceLineTaxDetail(
                                     component.Type, component.Percentage, component.Amount)),
-                        ])),
+                        ],
+                        noted.GetValueOrDefault(line.Id))),
             ],
             [
                 .. order.Charges.Select(charge =>

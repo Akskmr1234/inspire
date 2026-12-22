@@ -93,6 +93,14 @@ public sealed record SalesInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// <param name="RouteId">The route the sale was made on, for reports by route.</param>
 /// <param name="DriverLedgerId">The employee who drove the goods out, where the firm records it.</param>
 /// <param name="AgentLedgerId">The agent who brought the sale in, where the firm records it.</param>
+/// <param name="SalesOrderId">
+/// The order the sale was loaded from. What the sale carries comes off what the order still
+/// has outstanding. Ignored on a correction, which keeps the order the sale already names.
+/// </param>
+/// <param name="DeliveryNoteId">
+/// The delivery note the sale was loaded from. The goods went with the note, so posting bills
+/// them and moves nothing. Ignored on a correction, as the order is.
+/// </param>
 /// <remarks>
 /// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
 /// own - so an invoice can be corrected while it is being typed, and a mistake found at
@@ -125,7 +133,9 @@ public sealed record CreateSalesInvoiceCommand(
     Guid? AreaId = null,
     Guid? RouteId = null,
     Guid? DriverLedgerId = null,
-    Guid? AgentLedgerId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
+    Guid? AgentLedgerId = null,
+    Guid? SalesOrderId = null,
+    Guid? DeliveryNoteId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
 
 /// <summary>An invoice as it now stands.</summary>
 /// <param name="SalesInvoiceId">The invoice.</param>
@@ -200,6 +210,16 @@ public sealed class CreateSalesInvoiceCommandValidator
         RuleFor(c => c.RoundTo)
             .InclusiveBetween(0m, SalesInvoice.MaximumRoundTo)
             .WithMessage($"A total is rounded to a unit from 0 to {SalesInvoice.MaximumRoundTo:0}.");
+
+        RuleFor(c => c.SalesOrderId)
+            .Null()
+            .When(c => c.Kind == SalesDocumentKind.Return)
+            .WithMessage("A return is not raised from an order.");
+
+        RuleFor(c => c.DeliveryNoteId)
+            .Null()
+            .When(c => c.Kind == SalesDocumentKind.Return)
+            .WithMessage("A return brings goods back; it cannot bill a delivery note.");
 
         RuleFor(c => c.Lines)
             .NotEmpty()

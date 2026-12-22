@@ -76,7 +76,7 @@ describe('choosing serial numbers', () => {
     expect(quantity().value).toBe('2');
 
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onDone).toHaveBeenCalledWith(['SN-1', 'SN-2'], 2);
+    expect(onDone).toHaveBeenCalledWith(['SN-1', 'SN-2'], 2, 'A001');
   });
 
   it('lets the quantity be raised for units without a number', async () => {
@@ -89,7 +89,7 @@ describe('choosing serial numbers', () => {
     expect(screen.getByText(/2 without a number/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onDone).toHaveBeenCalledWith(['SN-1'], 3);
+    expect(onDone).toHaveBeenCalledWith(['SN-1'], 3, 'A001');
   });
 
   it('says when more are asked for without a number than there are', async () => {
@@ -120,6 +120,37 @@ describe('choosing serial numbers', () => {
     expect(screen.queryByRole('checkbox', { name: /SN-1/ })).toBeNull();
   });
 
+  it('names the batch by the first unit ticked, on a line that takes only one', async () => {
+    const user = userEvent.setup();
+    open({ oneBatch: true });
+
+    await user.click(await screen.findByRole('checkbox', { name: /SN-3/ }));
+    expect(screen.queryByRole('checkbox', { name: /SN-1/ })).toBeNull();
+
+    // Its own number again, and the whole shelf is on offer as before.
+    await user.click(screen.getByRole('checkbox', { name: /SN-3/ }));
+    expect(screen.getByRole('checkbox', { name: /SN-1/ })).toBeTruthy();
+
+    const box = screen.getByPlaceholderText('Scan serial / IMEI');
+    await user.type(box, 'SN-3, SN-1{Enter}');
+    expect(
+      screen.getByText('SN-1 is in batch A001. Add it on another line.'),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledWith(['SN-3'], 1, 'A002');
+  });
+
+  it('names no batch where the units are of several', async () => {
+    const user = userEvent.setup();
+    open();
+
+    await user.click(await screen.findByRole('checkbox', { name: /SN-1/ }));
+    await user.click(screen.getByRole('checkbox', { name: /SN-3/ }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledWith(['SN-1', 'SN-3'], 2, '');
+  });
+
   it('refuses a number that is not on the shelf', async () => {
     const user = userEvent.setup();
     open();
@@ -129,12 +160,24 @@ describe('choosing serial numbers', () => {
     expect(screen.getByText('NOPE not in stock here.')).toBeTruthy();
   });
 
+  it('offers a return only the units of its own invoice', async () => {
+    const user = userEvent.setup();
+    open({ among: { invoice: 'PI/7', numbers: ['SN-1'] } });
+
+    expect(await screen.findByRole('checkbox', { name: /SN-1/ })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /SN-2/ })).toBeNull();
+    expect(screen.getByText(/^Units on PI\/7/).textContent).toBe('Units on PI/7 (1)');
+
+    await user.type(screen.getByPlaceholderText('Scan serial / IMEI'), 'SN-2{Enter}');
+    expect(screen.getByText('SN-2 is not on PI/7, or is back already.')).toBeTruthy();
+  });
+
   it('takes several new numbers at once on goods coming in, or none at all', async () => {
     const user = userEvent.setup();
     open({ direction: 'in', quantity: 4 });
 
     await user.type(screen.getByPlaceholderText('Scan serial / IMEI'), 'N1, N2');
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(['N1', 'N2'], 4));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(['N1', 'N2'], 4, ''));
   });
 });

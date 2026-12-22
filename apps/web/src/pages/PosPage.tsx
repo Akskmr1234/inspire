@@ -40,8 +40,9 @@ import { listProducts, type ProductSummary } from '@/lib/products';
 import {
   createSalesInvoice,
   getSalesInvoice,
-  listSalesInvoices,
+  listEverySalesInvoice,
   SalesDocumentKind,
+  SalesInvoiceStatus,
   SalesPaymentMode,
   type SalesInvoiceDetail,
   type SalesInvoiceSummary,
@@ -1445,16 +1446,22 @@ function HistoryDialog({
   const { t } = useTranslation();
   const bills = useQuery({
     queryKey: ['pos-history', date],
-    queryFn: () => listSalesInvoices({ from: date, to: date }, 1, 200),
+    queryFn: () => listEverySalesInvoice({ from: date, to: date }),
   });
-  const mine: readonly SalesInvoiceSummary[] = (bills.data?.items ?? []).filter(
-    (bill) => !who || !bill.enteredByName || bill.enteredByName === who,
+  // A draft is not a bill yet. One cancelled is still shown, since somebody may come back
+  // with it, but took no money.
+  const mine: readonly SalesInvoiceSummary[] = (bills.data ?? []).filter(
+    (bill) =>
+      bill.status !== SalesInvoiceStatus.draft &&
+      (!who || !bill.enteredByName || bill.enteredByName === who),
   );
-  const total = mine.reduce(
-    (sum, bill) =>
-      sum + (bill.kind === SalesDocumentKind.return ? -bill.total : bill.total),
-    0,
-  );
+  const total = mine
+    .filter((bill) => bill.status === SalesInvoiceStatus.posted)
+    .reduce(
+      (sum, bill) =>
+        sum + (bill.kind === SalesDocumentKind.return ? -bill.total : bill.total),
+      0,
+    );
 
   return (
     <Modal title={t('pos.historyTitle')} subtitle={date} onClose={onClose}>
@@ -1484,10 +1491,23 @@ function HistoryDialog({
                         {t('pos.modeReturn')}
                       </span>
                     )}
+                    {bill.status === SalesInvoiceStatus.cancelled && (
+                      <span className="ms-1 text-xs text-ink-muted">
+                        {t('sales.cancelled')}
+                      </span>
+                    )}
                   </td>
                   <td>{new Date(bill.createdAtUtc).toLocaleTimeString()}</td>
                   <td>{bill.billingName || bill.customerName}</td>
-                  <td className="text-end font-mono">{moneyAlways(bill.total)}</td>
+                  <td
+                    className={clsx(
+                      'text-end font-mono',
+                      bill.status === SalesInvoiceStatus.cancelled &&
+                        'text-ink-muted line-through',
+                    )}
+                  >
+                    {moneyAlways(bill.total)}
+                  </td>
                   <td className="text-end">
                     <button
                       type="button"

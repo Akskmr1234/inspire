@@ -501,6 +501,7 @@ public sealed class StockDocumentQueryHandler
             request.Type,
             request.WarehouseId is { } warehouse ? WarehouseId.From(warehouse) : null,
             request.Status,
+            request.AwaitingBill,
             cancellationToken));
     }
 

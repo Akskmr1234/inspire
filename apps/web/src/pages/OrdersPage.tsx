@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
-import { Modal, ModalButton } from '@/components/Modal';
+import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
 import {
   IconBox,
   IconDocument,
@@ -106,6 +106,14 @@ import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
 import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
 import { useBookCurrency } from '@/lib/bookCurrency';
+import {
+  discountOf,
+  keepingItsShare,
+  leftToBill,
+  openSalesOrders,
+  type DiscountBasis,
+} from '@/lib/loadFrom';
+import { useEver } from '@/lib/useEver';
 import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
@@ -173,6 +181,8 @@ interface DraftLine {
   rate: string;
   taxPercentage: string;
   discount: string;
+  /** What that discount was for, on a line loaded from a quotation. */
+  discountFor?: DiscountBasis | undefined;
 }
 
 function emptyLine(taxRate: number): DraftLine {
@@ -328,8 +338,11 @@ function OrdersPage({
 
   const mutation = useMutation<string | null, ApiError, () => Promise<string | null>>({
     mutationFn: (action) => action(),
-    onSuccess: async (message) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async (message) => {
       setNotice(message);
       window.setTimeout(() => setNotice(null), 6000);
 
@@ -360,7 +373,15 @@ function OrdersPage({
       header: words('number'),
       value: (row) => row.number,
       render: (row) => (
-        <button type="button" onClick={() => setViewing(row.id)} className="cell-link">
+        <button
+          type="button"
+          onClick={() => {
+            // What the last one was refused for says nothing about this one.
+            setError(null);
+            setViewing(row.id);
+          }}
+          className="cell-link"
+        >
           {row.number}
         </button>
       ),
@@ -487,8 +508,8 @@ function OrdersPage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && <p className="alert-error">{error}</p>}
-            {notice && <p className="alert-success">{notice}</p>}
+            {error && !viewing && <p className="alert-error">{error}</p>}
+            {notice && !viewing && <p className="alert-success">{notice}</p>}
 
             <DataGrid
               gridKey={listKey}
@@ -531,7 +552,11 @@ function OrdersPage({
           quotation={quotation}
           id={viewing}
           busy={mutation.isPending}
-          onClose={() => setViewing(null)}
+          outcome={<ActionOutcome error={error} notice={notice} />}
+          onClose={() => {
+            setViewing(null);
+            setError(null);
+          }}
           onConfirm={(id) =>
             run(async () => {
               const confirmed =
@@ -682,9 +707,11 @@ function OrderEntryDialog({
       allowAdd={chargesAddable}
     />
   );
-  // Additional ledgers only where the firm uses them on this kind of order.
-  const chargesShown = useChargesShown(
-    kind === 'purchase' ? 'PurchaseOrder' : 'SalesOrder',
+  // Additional ledgers only where the firm uses them on this kind of order - or where the
+  // quotation it was loaded from offered some.
+  const chargesOn = useChargesShown(kind === 'purchase' ? 'PurchaseOrder' : 'SalesOrder');
+  const chargesShown = useEver(
+    chargesOn || charges.some((charge) => Number(charge.amount) > 0),
   );
   const activeCharges = chargesShown ? charges : [];
   useDefaultCharges(
@@ -946,7 +973,8 @@ function OrderEntryDialog({
     choose: (index, productId) => guards.change(index, productPatch(productId)),
     productOptions,
   });
-  const change = guards.change;
+  const change = (index: number, patch: Partial<DraftLine>): void =>
+    guards.change(index, keepingItsShare(lines[index], patch, bookPlaces));
 
   /** A new, empty line at the foot, with the cursor in its product. */
   const addLine = (): void => {
@@ -978,16 +1006,8 @@ function OrderEntryDialog({
         {
           key: 'quotation',
           label: t('references.quotation'),
-          list: async () =>
-            (await listSalesOrders({}, 1, 100, SalesOrderKind.quotation)).items.map(
-              (row) => ({
-                id: row.salesOrderId,
-                number: row.number,
-                date: row.date,
-                party: row.customerName,
-                total: row.total,
-              }),
-            ),
+          list: (search) =>
+            openSalesOrders(SalesOrderKind.quotation, t('orders.draft'), search),
         },
       ];
     }
@@ -996,26 +1016,35 @@ function OrderEntryDialog({
 
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'quotation') {
-      const q = await getSalesOrder(id);
+      const offered = await getSalesOrder(id);
+      const { number } = offered.header;
+      const left = leftToBill(offered.lines, bookPlaces);
+
+      if (left.length === 0) throw new Error(t('references.nothingLeft', { number }));
+
       setDraft((current) => ({
         ...current,
-        partyId: q.customerLedgerId,
-        warehouseId: q.warehouseId,
-        referenceNumber: q.header.number,
+        partyId: offered.customerLedgerId,
+        warehouseId: offered.warehouseId,
+        referenceNumber: number,
       }));
+      setMode(taxOn ? offered.mode : PurchaseTaxMode.nonTax);
+      setCharges(
+        offered.charges.map((charge) => ({
+          key: crypto.randomUUID(),
+          ledgerId: charge.ledgerId,
+          amount: String(charge.amount),
+        })),
+      );
       setLines(
-        q.lines.map((l) => {
-          const taxPct =
-            l.taxable > 0 ? Math.round((l.tax / l.taxable) * 10000) / 100 : 0;
-          return {
-            key: crypto.randomUUID(),
-            productId: l.productId,
-            quantity: String(l.quantity),
-            rate: String(l.rate),
-            discount: String(l.discount || 0),
-            taxPercentage: String(taxPct),
-          };
-        }),
+        left.map((line) => ({
+          key: crypto.randomUUID(),
+          productId: line.productId,
+          quantity: String(line.quantity),
+          rate: String(line.rate),
+          ...discountOf(line),
+          taxPercentage: String(taxOn ? line.taxPercentage : 0),
+        })),
       );
     }
   };
@@ -1516,6 +1545,7 @@ function OrderDialog({
   quotation,
   id,
   busy,
+  outcome,
   onClose,
   onConfirm,
   onConvert,
@@ -1525,6 +1555,8 @@ function OrderDialog({
   readonly quotation: boolean;
   readonly id: string;
   readonly busy: boolean;
+  /** What came of the last button pressed here. */
+  readonly outcome: React.ReactNode;
   readonly onClose: () => void;
   readonly onConfirm: (id: string) => void;
   readonly onConvert: (id: string) => void;
@@ -1734,6 +1766,11 @@ function OrderDialog({
                         )}
                       >
                         {line.outstandingQuantity}
+                        {(line.notedQuantity ?? 0) > 0 && (
+                          <span className="block text-xs font-normal text-ink-muted">
+                            {t('orders.onNotes', { quantity: line.notedQuantity })}
+                          </span>
+                        )}
                       </td>
                       <td
                         data-label={t('orders.rate')}
@@ -1784,6 +1821,7 @@ function OrderDialog({
 
       {/* Everything that can be done with the order, along the foot. */}
       <div className="form-actions items-end">
+        {outcome}
         {order?.sales && (
           <ModalButton onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />

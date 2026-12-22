@@ -1,28 +1,18 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { DocumentSelect } from '@/components/DocumentSelect';
 import { Field } from '@/components/Form';
 import { IconDownload } from '@/components/icons';
-import { SearchSelect } from '@/components/SearchSelect';
-import type { ApiError } from '@/lib/api';
+import type { ReferenceOption } from '@/lib/loadFrom';
 import { moneyAlways } from '@/lib/money';
-
-/** One document a new one can be loaded from. */
-export interface ReferenceOption {
-  readonly id: string;
-  readonly number: string;
-  readonly date: string;
-  readonly party: string;
-  readonly total: number;
-}
 
 /** A kind of document a new one can be loaded from: a quotation, an order, an invoice. */
 export interface ReferenceSource {
   readonly key: string;
   readonly label: string;
-  /** The recent documents of this kind, newest first. */
-  readonly list: () => Promise<readonly ReferenceOption[]>;
+  /** The recent documents of this kind that answer what was typed, newest first. */
+  readonly list: (search: string) => Promise<readonly ReferenceOption[]>;
 }
 
 /**
@@ -51,13 +41,6 @@ export function ReferenceLoader({
 
   const source = sources.find((candidate) => candidate.key === sourceKey) ?? sources[0];
 
-  const options = useQuery<readonly ReferenceOption[], ApiError>({
-    queryKey: ['reference-options', source?.key],
-    queryFn: () => source?.list() ?? Promise.resolve([]),
-    enabled: source !== undefined && !disabled,
-    staleTime: 30_000,
-  });
-
   if (!source) return null;
 
   const kinds = sources.length > 1 && (
@@ -77,7 +60,9 @@ export function ReferenceLoader({
   );
 
   const picker = (
-    <SearchSelect
+    <DocumentSelect
+      key={source.key}
+      name={['reference-options', source.key]}
       value=""
       disabled={disabled || loading}
       onChange={(id) => {
@@ -92,13 +77,22 @@ export function ReferenceLoader({
           )
           .finally(() => setLoading(false));
       }}
-      options={(options.data ?? []).map((option) => ({
-        value: option.id,
-        label: option.number,
-        detail: [option.date, option.party, moneyAlways(option.total)]
-          .filter(Boolean)
-          .join(' · '),
-      }))}
+      list={async (search) =>
+        (await source.list(search)).map((option) => ({
+          value: option.id,
+          label: option.number,
+          // The remark first: on a phone the end of the line is what is cut off.
+          detail: [
+            option.remark ?? '',
+            option.date,
+            option.party,
+            option.total === null ? '' : moneyAlways(option.total),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          ...(option.keywords ? { keywords: option.keywords } : {}),
+        }))
+      }
       size={asField ? 'default' : 'sm'}
       label={`${t('references.loadFrom')}: ${source.label}`}
       placeholder={

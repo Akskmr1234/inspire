@@ -23,6 +23,7 @@ public sealed class StockDocumentReader : IStockDocumentReader
         StockDocumentType? type,
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
+        bool awaitingBill = false,
         CancellationToken cancellationToken = default)
     {
         IQueryable<StockDocument> documents = _context.StockDocuments
@@ -47,6 +48,18 @@ public sealed class StockDocumentReader : IStockDocumentReader
         if (status is { } state)
         {
             documents = documents.Where(document => document.Status == state);
+        }
+
+        if (awaitingBill)
+        {
+            documents = documents.Where(document =>
+                (document.Type == StockDocumentType.DeliveryNote
+                    || document.Type == StockDocumentType.ReceiptNote)
+                && document.Status == StockDocumentStatus.Posted
+                && !_context.SalesInvoices.Any(invoice => invoice.DeliveryNoteId == document.Id
+                    && invoice.Status != Domain.Sales.SalesInvoiceStatus.Cancelled)
+                && !_context.PurchaseInvoices.Any(invoice => invoice.ReceiptNoteId == document.Id
+                    && invoice.Status != Domain.Purchase.PurchaseInvoiceStatus.Cancelled));
         }
 
         var rows = await documents

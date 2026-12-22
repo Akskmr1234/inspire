@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BatchPick } from '@/components/BatchPick';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { DocumentSelect } from '@/components/DocumentSelect';
 import { DateField, SelectField, TextAreaField, TextField } from '@/components/Form';
 import { Modal } from '@/components/Modal';
 import { Panel } from '@/components/Panel';
@@ -21,12 +22,7 @@ import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/invento
 import { useGodownsOn } from '@/stores/settings';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  listPurchaseInvoices,
-  PurchaseDocumentKind,
-  PurchaseInvoiceStatus,
-  type PurchaseInvoiceSummary,
-} from '@/lib/purchase';
+import { invoiceChoice, postedPurchases, postedSales } from '@/lib/loadFrom';
 import {
   addRmaPhoto,
   createRma,
@@ -48,19 +44,11 @@ import {
   type RmaStep,
   type RmaSummary,
 } from '@/lib/rmas';
-import {
-  listSalesInvoices,
-  SalesDocumentKind,
-  SalesInvoiceStatus,
-  type PagedResult,
-  type SalesInvoiceSummary,
-} from '@/lib/sales';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
-import { moneyAlways } from '@/lib/money';
 import { today as todayIso } from '@/lib/dates';
 
 const STATUS_KEYS: Record<number, string> = {
@@ -427,47 +415,6 @@ function RmaForm({
   const godown = warehouseId || startingGodown(godowns, '', godownsOn)?.id || '';
   const fromCustomer = direction === RmaDirection.fromCustomer;
 
-  // The party's posted invoices, for the return to name the one the goods came on.
-  const invoices = useQuery<
-    readonly { value: string; label: string; detail: string }[],
-    ApiError
-  >({
-    queryKey: ['rma-invoices', direction, partyId],
-    queryFn: async () => {
-      if (fromCustomer) {
-        const page: PagedResult<SalesInvoiceSummary> = await listSalesInvoices(
-          {
-            customerLedgerId: partyId,
-            kind: SalesDocumentKind.invoice,
-            status: SalesInvoiceStatus.posted,
-          },
-          1,
-          100,
-        );
-        return page.items.map((invoice) => ({
-          value: invoice.salesInvoiceId,
-          label: invoice.number,
-          detail: `${invoice.date} · ${moneyAlways(invoice.total)}`,
-        }));
-      }
-      const page: PagedResult<PurchaseInvoiceSummary> = await listPurchaseInvoices(
-        {
-          supplierLedgerId: partyId,
-          kind: PurchaseDocumentKind.invoice,
-          status: PurchaseInvoiceStatus.posted,
-        },
-        1,
-        100,
-      );
-      return page.items.map((invoice) => ({
-        value: invoice.purchaseInvoiceId,
-        label: invoice.number,
-        detail: `${invoice.date}${invoice.supplierInvoiceNumber ? ` · ${invoice.supplierInvoiceNumber}` : ''}`,
-      }));
-    },
-    enabled: partyId !== '',
-  });
-
   const partyOption = usePartyOption();
   const parties = fromCustomer
     ? (customers.data ?? []).map((customer) => ({
@@ -652,13 +599,28 @@ function RmaForm({
             <span className="field-label">
               {fromCustomer ? t('rma.sale') : t('rma.purchase')}
             </span>
-            <SearchSelect
+            <DocumentSelect
+              name={['rma-invoices', String(direction), partyId]}
               value={invoiceId}
               onChange={setInvoiceId}
               clearable
+              disabled={partyId === ''}
               label={fromCustomer ? t('rma.sale') : t('rma.purchase')}
               placeholder={partyId ? t('rma.pickInvoice') : t('rma.pickPartyFirst')}
-              options={invoices.data ?? []}
+              list={async (search) =>
+                (fromCustomer
+                  ? await postedSales(search, partyId)
+                  : await postedPurchases(search, partyId)
+                ).map(invoiceChoice)
+              }
+              chosen={
+                rma?.linkedInvoiceNumber
+                  ? {
+                      value: rma.salesInvoiceId ?? rma.purchaseInvoiceId ?? '',
+                      label: rma.linkedInvoiceNumber,
+                    }
+                  : undefined
+              }
             />
           </label>
           <TextField

@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Purchase;
 using ERP.Domain.Taxation;
@@ -38,6 +39,8 @@ public sealed record PurchaseInvoiceLineTaxDetail(
 /// <param name="Components">That tax, head by head, as the engine assessed it.</param>
 /// <param name="SerialNumbers">The units arriving, where the product is serialised.</param>
 /// <param name="SellingRate">What one entered unit of the batch is to sell at, where stated.</param>
+/// <param name="ReturnedQuantity">How many of them have gone back, in the entered unit.</param>
+/// <param name="ReturnedSerialNumbers">The units among them that have.</param>
 public sealed record PurchaseInvoiceLineDetail(
     int LineNumber,
     Guid ProductId,
@@ -52,7 +55,9 @@ public sealed record PurchaseInvoiceLineDetail(
     decimal Tax,
     IReadOnlyList<PurchaseInvoiceLineTaxDetail> Components,
     IReadOnlyList<string> SerialNumbers,
-    decimal? SellingRate = null);
+    decimal? SellingRate = null,
+    decimal ReturnedQuantity = 0m,
+    IReadOnlyList<string>? ReturnedSerialNumbers = null);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to.</param>
@@ -159,6 +164,9 @@ public sealed class GetPurchaseInvoiceQueryHandler
                 "That purchase does not exist in the selected firm."));
         }
 
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned = await PurchaseReturns.ByLineAsync(
+            _invoices, invoice, cancellationToken);
+
         return Result.Success(new PurchaseInvoiceDetail(
             CreatePurchaseInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -191,7 +199,9 @@ public sealed class GetPurchaseInvoiceQueryHandler
                                     component.Type, component.Percentage, component.Amount)),
                         ],
                         [.. line.Serials.Select(serial => serial.SerialNumber)],
-                        line.SellingRate)),
+                        line.SellingRate,
+                        ReturnedOf(line, returned),
+                        returned.GetValueOrDefault(line.LineNumber)?.Units ?? [])),
             ],
             [
                 .. invoice.Charges.Select(charge =>
@@ -209,4 +219,12 @@ public sealed class GetPurchaseInvoiceQueryHandler
             invoice.PaymentVoucherId?.Value,
             invoice.OnlinePaymentType));
     }
+
+    /// <summary>How many of a line have gone back, counted as the line counts them.</summary>
+    private static decimal ReturnedOf(
+        PurchaseInvoiceLine line,
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned) =>
+        returned.GetValueOrDefault(line.LineNumber) is { Quantity: > 0m } taken
+            ? decimal.Round(taken.Quantity * line.Quantity / line.StockQuantity, 6)
+            : 0m;
 }

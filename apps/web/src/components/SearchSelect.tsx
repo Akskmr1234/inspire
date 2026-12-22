@@ -120,6 +120,8 @@ export function SearchSelect({
   label,
   className,
   joined = false,
+  onSearch,
+  searching = false,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -138,6 +140,10 @@ export function SearchSelect({
   readonly className?: string;
   /** Squares the end edge, for a button joined on after it - a picker's Add. */
   readonly joined?: boolean;
+  /** Told what is typed as it is typed, where more than the options can be looked for. */
+  readonly onSearch?: (typed: string) => void;
+  /** More options may be on their way, so an empty list is not yet an answer. */
+  readonly searching?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const generatedId = useId();
@@ -186,6 +192,7 @@ export function SearchSelect({
 
   const closeList = (): void => {
     setQuery('');
+    onSearch?.('');
     setOpen(false);
   };
 
@@ -292,6 +299,7 @@ export function SearchSelect({
             }}
             onChange={(event) => {
               setQuery(event.target.value);
+              onSearch?.(event.target.value);
               setOpen(true);
               setActive(0);
               following.current = true;
@@ -352,7 +360,7 @@ export function SearchSelect({
         >
           {rows.length === 0 && (
             <p className="px-3 py-4 text-center text-xs text-ink-muted">
-              {t('common.noMatches')}
+              {searching ? t('common.loading') : t('common.noMatches')}
             </p>
           )}
 

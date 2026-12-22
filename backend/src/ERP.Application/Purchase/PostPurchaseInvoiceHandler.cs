@@ -166,6 +166,14 @@ public sealed class PostPurchaseInvoiceCommandHandler
             return Result.Failure<PostPurchaseInvoiceResponse>(loaded.Error);
         }
 
+        Result returnable = await PurchaseReturns.CheckAsync(
+            _invoices, _products, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<PostPurchaseInvoiceResponse>(returnable.Error);
+        }
+
         // The document's own gate first. It is the cheapest of the checks and the one
         // whose failure means nothing should have been attempted at all.
         Result posted = invoice.Post(_currentUser.UserId, _clock.UtcNow);

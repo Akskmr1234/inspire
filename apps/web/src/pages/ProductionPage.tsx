@@ -568,7 +568,6 @@ interface RunLine {
   readonly key: string;
   productId: string;
   quantity: string;
-  batchId: string;
   batchNumber: string;
   expiresOn: string;
   serialNumbers: readonly string[];
@@ -579,7 +578,6 @@ function blankRunLine(): RunLine {
     key: crypto.randomUUID(),
     productId: '',
     quantity: '',
-    batchId: '',
     batchNumber: '',
     expiresOn: '',
     serialNumbers: [],
@@ -672,8 +670,7 @@ function ProductionEntry({
       .map((line) => ({
         productId: line.productId,
         quantity: sign * Number(line.quantity),
-        batchId: line.batchId || null,
-        batchNumber: line.batchId ? null : line.batchNumber.trim() || null,
+        batchNumber: line.batchNumber.trim() || null,
         expiresOn: (sign > 0 && line.expiresOn) || null,
         serialNumbers: line.serialNumbers.length > 0 ? line.serialNumbers : null,
       }));
@@ -711,11 +708,10 @@ function ProductionEntry({
         // where the firm numbers its own batches.
         const entered = (line: RunLine): boolean =>
           line.productId !== '' && Number(line.quantity) > 0 && batched(line.productId);
+        const noBatch = (line: RunLine): boolean =>
+          entered(line) && line.batchNumber.trim() === '';
         const unnumbered =
-          used.find((line) => entered(line) && line.batchId === '') ??
-          (batchRules.autoNumbers
-            ? undefined
-            : made.find((line) => entered(line) && line.batchNumber.trim() === ''));
+          used.find(noBatch) ?? (batchRules.autoNumbers ? undefined : made.find(noBatch));
 
         if (unnumbered) {
           setProblem(
@@ -757,7 +753,19 @@ function ProductionEntry({
                 <span className="field-label">{t('stock.warehouse')}</span>
                 <SearchSelect
                   value={warehouseId}
-                  onChange={setWarehouseId}
+                  onChange={(id) => {
+                    setWarehouseId(id);
+                    // The batches and units chosen for the materials were on the other shelf.
+                    if (id !== warehouseId) {
+                      setUsed((current) =>
+                        current.map((line) => ({
+                          ...line,
+                          batchNumber: '',
+                          serialNumbers: [],
+                        })),
+                      );
+                    }
+                  }}
                   label={t('stock.warehouse')}
                   placeholder={t('stock.choose')}
                   options={warehouses.map((warehouse) => ({
@@ -929,7 +937,6 @@ function RunLines({
                       onChange={(productId) =>
                         update(line.key, {
                           productId,
-                          batchId: '',
                           batchNumber: '',
                           expiresOn: '',
                           serialNumbers: [],
@@ -968,14 +975,11 @@ function RunLines({
                           <BatchPick
                             productId={line.productId}
                             warehouseId={warehouseId}
-                            value={line.batchId}
+                            value={line.batchNumber}
+                            byNumber
                             pickOnly
-                            onChange={(batchId, batch) =>
-                              update(line.key, {
-                                batchId,
-                                batchNumber: batch?.batchNumber ?? '',
-                                serialNumbers: [],
-                              })
+                            onChange={(batchNumber) =>
+                              update(line.key, { batchNumber, serialNumbers: [] })
                             }
                           />
                         ) : (
@@ -1047,9 +1051,15 @@ function RunLines({
           chosen={namedLine.serialNumbers}
           quantity={Number(namedLine.quantity) || 0}
           batchNumber={outgoing ? namedLine.batchNumber : ''}
+          oneBatch={outgoing}
           onClose={() => setNaming(null)}
-          onDone={(serialNumbers, quantity) => {
-            update(namedLine.key, { serialNumbers, quantity: String(quantity) });
+          onDone={(serialNumbers, quantity, batchNumber) => {
+            update(namedLine.key, {
+              serialNumbers,
+              quantity: String(quantity),
+              // The units say which batch they are of, where it was not chosen first.
+              ...(outgoing && !namedLine.batchNumber && { batchNumber }),
+            });
             setNaming(null);
           }}
         />

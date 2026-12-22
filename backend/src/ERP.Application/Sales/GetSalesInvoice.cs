@@ -2,6 +2,7 @@ using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Sales;
@@ -41,6 +42,8 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="BatchNumber">The number of the batch it came out of, as the bill names it.</param>
 /// <param name="ExpiresOn">When that batch expires, where it does.</param>
 /// <param name="FreeQuantity">How many went with them for nothing, in the entered unit.</param>
+/// <param name="ReturnedQuantity">How many of all of those have come back, in the entered unit.</param>
+/// <param name="ReturnedSerialNumbers">The units among them that have.</param>
 public sealed record SalesInvoiceLineDetail(
     int LineNumber,
     Guid ProductId,
@@ -57,7 +60,9 @@ public sealed record SalesInvoiceLineDetail(
     IReadOnlyList<string> SerialNumbers,
     string? BatchNumber = null,
     DateOnly? ExpiresOn = null,
-    decimal FreeQuantity = 0m);
+    decimal FreeQuantity = 0m,
+    decimal ReturnedQuantity = 0m,
+    IReadOnlyList<string>? ReturnedSerialNumbers = null);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to.</param>
@@ -214,6 +219,9 @@ public sealed class GetSalesInvoiceQueryHandler
         Batch? BatchOf(SalesInvoiceLine line) =>
             line.BatchId is { } batchId ? batches.GetValueOrDefault(batchId) : null;
 
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned = await SaleReturns.ByLineAsync(
+            _invoices, invoice, cancellationToken);
+
         return Result.Success(new SalesInvoiceDetail(
             CreateSalesInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -249,7 +257,15 @@ public sealed class GetSalesInvoiceQueryHandler
                         ],
                         BatchOf(line)?.Number,
                         BatchOf(line)?.ExpiresOn,
-                        line.FreeQuantity)),
+                        line.FreeQuantity,
+                        ReturnedOf(line, returned),
+                        [
+                            .. line.Serials
+                                .Where(serial => returned.GetValueOrDefault(line.LineNumber)?.Units
+                                    .Contains(serial.SerialNumberId.ToString()) == true)
+                                .Select(serial => units.GetValueOrDefault(serial.SerialNumberId)?.Number)
+                                .OfType<string>(),
+                        ])),
             ],
             [
                 .. invoice.Charges.Select(charge =>
@@ -280,4 +296,13 @@ public sealed class GetSalesInvoiceQueryHandler
             invoice.DriverLedgerId?.Value,
             invoice.AgentLedgerId?.Value));
     }
+
+    /// <summary>How many of a line have come back, counted as the line counts them.</summary>
+    private static decimal ReturnedOf(
+        SalesInvoiceLine line,
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned) =>
+        returned.GetValueOrDefault(line.LineNumber) is { Quantity: > 0m } taken
+            ? decimal.Round(
+                taken.Quantity * (line.Quantity + line.FreeQuantity) / line.StockQuantity, 6)
+            : 0m;
 }

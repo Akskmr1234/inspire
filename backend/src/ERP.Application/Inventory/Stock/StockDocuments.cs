@@ -187,12 +187,14 @@ public sealed class CancelStockDocumentCommandValidator
 /// <param name="Type">One kind of operation, or null for all.</param>
 /// <param name="WarehouseId">One warehouse, or null for all.</param>
 /// <param name="Status">One lifecycle state, or null for all.</param>
+/// <param name="AwaitingBill">Whether to list only posted notes that no standing invoice bills.</param>
 public sealed record ListStockDocumentsQuery(
     DateOnly From,
     DateOnly To,
     StockDocumentType? Type = null,
     Guid? WarehouseId = null,
-    StockDocumentStatus? Status = null) : IQuery<IReadOnlyList<StockDocumentSummary>>;
+    StockDocumentStatus? Status = null,
+    bool AwaitingBill = false) : IQuery<IReadOnlyList<StockDocumentSummary>>;
 
 /// <summary>A stock document as the list shows it.</summary>
 /// <param name="Id">The document.</param>
@@ -340,6 +342,7 @@ public interface IStockDocumentReader
     /// <param name="type">One kind, or null for all.</param>
     /// <param name="warehouseId">One warehouse, or null for all.</param>
     /// <param name="status">One state, or null for all.</param>
+    /// <param name="awaitingBill">Whether to list only posted notes that no standing invoice bills.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The documents, newest first.</returns>
     Task<IReadOnlyList<StockDocumentSummary>> ListAsync(
@@ -349,6 +352,7 @@ public interface IStockDocumentReader
         StockDocumentType? type,
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
+        bool awaitingBill = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>Reads one document with its lines and its movements.</summary>

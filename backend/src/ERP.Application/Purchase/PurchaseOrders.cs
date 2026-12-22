@@ -201,6 +201,9 @@ public sealed record PurchaseOrderSummary(
 /// <param name="Taxable">What the line comes to before tax.</param>
 /// <param name="Tax">The tax expected on it.</param>
 /// <param name="Components">That tax, head by head.</param>
+/// <param name="NotedQuantity">
+/// How much of what is still owed has come in on receipt notes waiting to be billed.
+/// </param>
 public sealed record PurchaseOrderLineDetail(
     Guid PurchaseOrderLineId,
     int LineNumber,
@@ -213,7 +216,8 @@ public sealed record PurchaseOrderLineDetail(
     decimal Discount,
     decimal Taxable,
     decimal Tax,
-    IReadOnlyList<PurchaseInvoiceLineTaxDetail> Components);
+    IReadOnlyList<PurchaseInvoiceLineTaxDetail> Components,
+    decimal NotedQuantity = 0m);
 
 /// <summary>An order in full.</summary>
 /// <param name="Header">Its number, status and figures.</param>

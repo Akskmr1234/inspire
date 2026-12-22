@@ -108,7 +108,7 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
         return new PagedResult<SalesInvoiceSummary>(rows, page, pageSize, total);
     }
 
-    private static IQueryable<SalesInvoice> Narrow(
+    private IQueryable<SalesInvoice> Narrow(
         IQueryable<SalesInvoice> invoices,
         SalesInvoiceFilter filter)
     {
@@ -142,16 +142,19 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
             invoices = invoices.Where(invoice => invoice.CreatedBy == enteredBy);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        // Every word has to be somewhere on the document, as the pickers on the screens ask it.
+        foreach (string word in (filter.Search ?? string.Empty).Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            string term = filter.Search.Trim();
+            string term = $"%{word}%";
 
             invoices = invoices.Where(invoice =>
-                EF.Functions.ILike(invoice.Number, $"%{term}%")
-                || (invoice.ReferenceNumber != null
-                    && EF.Functions.ILike(invoice.ReferenceNumber, $"%{term}%"))
-                || (invoice.BillingName != null
-                    && EF.Functions.ILike(invoice.BillingName, $"%{term}%")));
+                EF.Functions.ILike(invoice.Number, term)
+                || (invoice.ReferenceNumber != null && EF.Functions.ILike(invoice.ReferenceNumber, term))
+                || (invoice.BillingName != null && EF.Functions.ILike(invoice.BillingName, term))
+                || _context.Ledgers.Any(ledger =>
+                    ledger.Id == invoice.CustomerLedgerId
+                    && (EF.Functions.ILike(ledger.Name, term) || EF.Functions.ILike(ledger.Code, term))));
         }
 
         return invoices;

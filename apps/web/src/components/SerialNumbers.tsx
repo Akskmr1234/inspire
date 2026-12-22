@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Modal, ModalButton } from '@/components/Modal';
 import type { ApiError } from '@/lib/api';
+import type { InvoiceUnits } from '@/lib/loadFrom';
 import {
   fetchProductBatches,
   fetchProductSerials,
@@ -114,7 +115,9 @@ export function SerialPickerDialog({
   chosen,
   quantity,
   batchNumber = '',
+  oneBatch = false,
   fixedQuantity = false,
+  among,
   onDone,
   onClose,
 }: {
@@ -126,9 +129,18 @@ export function SerialPickerDialog({
   readonly quantity: number;
   /** The batch the line takes, whose units are the only ones it can name. */
   readonly batchNumber?: string;
+  /** The line takes one batch, so where none is named yet the first unit picked names it. */
+  readonly oneBatch?: boolean;
   /** The quantity is settled elsewhere - a count's difference - and is not asked here. */
   readonly fixedQuantity?: boolean;
-  readonly onDone: (serials: readonly string[], quantity: number) => void;
+  /** The invoice goods are returned against, whose units are the only ones it can take. */
+  readonly among?: InvoiceUnits | undefined;
+  readonly onDone: (
+    serials: readonly string[],
+    quantity: number,
+    /** The batch the units are all of, or nothing where they are of none or of several. */
+    batchNumber: string,
+  ) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -144,7 +156,6 @@ export function SerialPickerDialog({
   const counting = direction === 'count';
   // Numbers may be new to the system on goods arriving, and on goods a count turned up.
   const takesNew = direction === 'in' || counting;
-  const batch = batchNumber.trim().toLowerCase();
 
   /**
    * Takes a new set of numbers, and the quantity with them.
@@ -176,22 +187,41 @@ export function SerialPickerDialog({
   });
 
   // What may be picked: on the shelf for goods going out, sold for a customer return.
-  const offered = useMemo(
+  const movable = useMemo(
     () =>
-      (units.data ?? []).filter(
-        (unit) =>
-          (batch === '' || (unit.batchNumber ?? '').toLowerCase() === batch) &&
-          (direction === 'back'
-            ? unit.status === SerialStatus.issued
-            : unit.status === SerialStatus.inStock ||
-              unit.status === SerialStatus.returnedFromCustomer),
+      (units.data ?? []).filter((unit) =>
+        direction === 'back'
+          ? unit.status === SerialStatus.issued
+          : unit.status === SerialStatus.inStock ||
+            unit.status === SerialStatus.returnedFromCustomer,
       ),
-    [units.data, direction, batch],
+    [units.data, direction],
   );
+
+  /** The batches a set of units is of, each once. */
+  const lotsOf = (numbers: readonly string[]): readonly string[] => [
+    ...new Set(
+      numbers
+        .map((number) => movable.find((unit) => unit.number === number)?.batchNumber)
+        .filter((lot): lot is string => Boolean(lot)),
+    ),
+  ];
+
+  const batch = (
+    batchNumber.trim() ||
+    (oneBatch && lotsOf(picked)[0]) ||
+    ''
+  ).toLowerCase();
+  const inBatch = (unit: SerialNumberView, lot: string): boolean =>
+    lot === '' || (unit.batchNumber ?? '').toLowerCase() === lot;
+  const onInvoice = (unit: SerialNumberView): boolean =>
+    !among || among.numbers.includes(unit.number);
+  const offered = movable.filter((unit) => inBatch(unit, batch) && onInvoice(unit));
 
   // What the shelf holds altogether, so the units nobody has a number for can be told
   // from the ones that have: by batch where the line takes one, and by product otherwise.
-  const leaving = direction === 'out' && productId !== '' && warehouseId !== '';
+  // An invoice that names its units names them all, so there it says nothing.
+  const leaving = direction === 'out' && !among && productId !== '' && warehouseId !== '';
   const batches = useQuery<readonly BatchStockRow[], ApiError>({
     queryKey: ['product-batches', productId, warehouseId],
     queryFn: () => fetchProductBatches(productId, warehouseId),
@@ -213,16 +243,16 @@ export function SerialPickerDialog({
           .reduce((sum, row) => sum + row.quantity, 0);
 
   const unnumbered =
-    held === undefined || !units.isSuccess ? null : Math.max(held - offered.length, 0);
+    leaving && held !== undefined && units.isSuccess
+      ? Math.max(held - offered.length, 0)
+      : null;
   const wanted = Number(total);
   const without = Number.isFinite(wanted) ? Math.max(wanted - picked.length, 0) : 0;
 
-  const shown = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return needle
-      ? offered.filter((unit) => unit.number.toLowerCase().includes(needle))
-      : offered;
-  }, [offered, filter]);
+  const needle = filter.trim().toLowerCase();
+  const shown = needle
+    ? offered.filter((unit) => unit.number.toLowerCase().includes(needle))
+    : offered;
 
   const toggle = (number: string): void =>
     take(
@@ -235,6 +265,7 @@ export function SerialPickerDialog({
   // Several at once where they were pasted out of a spreadsheet.
   const read = (): { next: readonly string[]; refused: string | null } => {
     const next = [...picked];
+    let lot = batch;
     let refused: string | null = null;
 
     for (const number of typed.split(/[\s,;]+/).filter((part) => part !== '')) {
@@ -243,12 +274,20 @@ export function SerialPickerDialog({
         continue;
       }
 
-      const unit = offered.find(
+      const unit = movable.find(
         (candidate) => candidate.number.toLowerCase() === number.toLowerCase(),
       );
 
-      if (unit) {
+      if (among && !takesNew && !(unit && onInvoice(unit))) {
+        refused = t('serials.notOnInvoice', { number, invoice: among.invoice });
+      } else if (unit && inBatch(unit, lot)) {
         next.push(unit.number);
+        lot ||= (oneBatch && unit.batchNumber?.toLowerCase()) || '';
+      } else if (unit?.batchNumber) {
+        refused = t('serials.otherBatch', {
+          number: unit.number,
+          batch: unit.batchNumber,
+        });
       } else if (takesNew) {
         next.push(number);
       } else {
@@ -281,7 +320,13 @@ export function SerialPickerDialog({
       return;
     }
 
-    onDone(next, Math.max(Number.isFinite(wanted) ? wanted : 0, next.length));
+    const lots = lotsOf(next);
+
+    onDone(
+      next,
+      Math.max(Number.isFinite(wanted) ? wanted : 0, next.length),
+      lots.length === 1 ? lots[0]! : '',
+    );
   };
 
   return (
@@ -338,7 +383,11 @@ export function SerialPickerDialog({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-ink">
-              {direction === 'back' ? t('serials.soldUnits') : t('serials.onShelf')}{' '}
+              {among
+                ? t('serials.onInvoice', { invoice: among.invoice })
+                : direction === 'back'
+                  ? t('serials.soldUnits')
+                  : t('serials.onShelf')}{' '}
               <span className="font-normal text-ink-muted">
                 ({offered.length})
                 {unnumbered !== null &&

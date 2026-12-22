@@ -203,6 +203,19 @@ public sealed class CancelSalesInvoiceCommandHandler
         // roll back a half-done cancellation anyway, but an aggregate left cancelled in
         // memory after a refusal is a trap for whatever reads it next - and the check
         // that matters most here, whether the customer has already paid, is a read.
+        //
+        // Goods a return brought back are on the shelf already, and undoing the sale would
+        // put them there again. The bill does not show it where they were paid for in cash
+        // and refunded in cash.
+        if (!invoice.IsReturn
+            && await _invoices.ReturnsOfAsync(invoice.Id, cancellationToken) is [{ } goodsBack, ..])
+        {
+            return Result.Failure(Error.BusinessRule(
+                "SalesInvoice.HasReturns",
+                $"Goods from '{invoice.Number}' came back on '{goodsBack.Number}'. Cancel that "
+                + (reopen ? "return first, then edit the invoice." : "return first.")));
+        }
+
         Result<Bill?> bill = await FindBillAsync(invoice, cancellationToken);
 
         if (bill.IsFailure)
@@ -410,29 +423,9 @@ public sealed class CancelSalesInvoiceCommandHandler
             return Result.Success();
         }
 
-        Dictionary<SalesOrderLineId, decimal> released = [];
-
-        foreach (SalesInvoiceLine line in invoice.Lines)
-        {
-            decimal remaining = line.Quantity;
-
-            foreach (SalesOrderLine candidate in order.Lines
-                .Where(candidate => candidate.ProductId == line.ProductId
-                    && candidate.InvoicedQuantity > 0m))
-            {
-                if (remaining <= 0m)
-                {
-                    break;
-                }
-
-                decimal taken = Math.Min(remaining, candidate.InvoicedQuantity);
-
-                released[candidate.Id] = released.GetValueOrDefault(candidate.Id) + taken;
-                remaining -= taken;
-            }
-        }
-
-        order.ReleaseInvoiced(released);
+        order.ReleaseInvoiced(SalesOrderBilling.GivenBack(
+            order,
+            await _invoices.BilledFromOrderAsync(orderId, invoice.Id, cancellationToken)));
 
         return Result.Success();
     }

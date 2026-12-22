@@ -70,6 +70,9 @@ export interface PurchaseInvoiceLineDetail {
   readonly serialNumbers: readonly string[];
   /** What the batch is to sell at, where it was stated. */
   readonly sellingRate?: number | null;
+  /** How many have gone back to the supplier, and the units named among them. */
+  readonly returnedQuantity?: number;
+  readonly returnedSerialNumbers?: readonly string[] | null;
 }
 
 /** A charge carried beside the goods. */
@@ -121,6 +124,8 @@ export interface PurchaseInvoiceDetail {
   readonly paymentVoucherId?: string | null;
   /** How an online payment was made. */
   readonly onlinePaymentType?: string | null;
+  /** The receipt note it bills, whose goods had already come in. */
+  readonly receiptNoteId?: string | null;
 }
 
 /** What posting produced. */
@@ -227,6 +232,10 @@ export interface PurchaseInvoiceInput {
   /** The tax mode. Omitted, the server defaults it from the firm's regime. */
   readonly mode?: number | null;
   readonly returnsInvoiceId?: string | null;
+  /** The open order a new purchase fills. */
+  readonly purchaseOrderId?: string | null;
+  /** The receipt note a new purchase bills, whose goods have already come in. */
+  readonly receiptNoteId?: string | null;
   readonly supplierInvoiceNumber?: string | null;
   readonly supplierInvoiceDate?: string | null;
   readonly narration?: string | null;

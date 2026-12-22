@@ -150,6 +150,12 @@ internal sealed class SalesPostingFixture
                 _created = call.Arg<SalesInvoice>()!;
                 _invoicesById[_created.Id] = _created;
             });
+        Invoices
+            .ReturnsOfAsync(Arg.Any<SalesInvoiceId>(), Arg.Any<CancellationToken>())
+            .Returns(call => _invoicesById.Values
+                .Where(invoice => invoice.ReturnsInvoiceId == call.ArgAt<SalesInvoiceId>(0)
+                    && invoice.Status == SalesInvoiceStatus.Posted)
+                .ToList());
 
         // The repositories serve back what the handlers put in them, so a cancellation
         // finds the issue, the movements, the bill and the journals that posting made -
@@ -290,7 +296,7 @@ internal sealed class SalesPostingFixture
 
         _creator = new CreateSalesInvoiceCommandHandler(
             Invoices, Masters, Products, Batches, Serials, Charges, Ledgers, Numbering,
-            FinancialYears, Firms, Orders, tenant, UnitOfWork, Substitute.For<ISender>());
+            FinancialYears, Firms, Orders, Documents, tenant, UnitOfWork, Substitute.For<ISender>());
 
         _canceller = new CancelSalesInvoiceCommandHandler(
             Invoices, Orders, Documents, StockLedger, Products, Batches, Serials, Balances,

@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -7,6 +15,7 @@ import { Field } from '@/components/Form';
 import {
   IconBarcode,
   IconClose,
+  IconLink,
   IconMenu,
   IconPause,
   IconPlus,
@@ -210,6 +219,17 @@ export interface InvoiceAction {
   readonly icon?: React.ReactNode;
 }
 
+/** The document an entry was loaded from, whose goods it bills. */
+export interface EntrySource {
+  /** Its kind and number. */
+  readonly label: string;
+  /** What saving does to it, said on hover. */
+  readonly meaning: string;
+  /** Leaves it alone after all, where the entry can stand without it. */
+  readonly onRemove?: () => void;
+  readonly removeLabel?: string;
+}
+
 /**
  * The top of an invoice: what it is, and the way out of it. The buttons that finish
  * it are along the foot, under the total they save.
@@ -218,10 +238,13 @@ export function InvoiceHeader({
   icon,
   title,
   subtitle,
+  source,
 }: {
   readonly icon: React.ReactNode;
   readonly title: string;
   readonly subtitle?: string;
+  /** The order or note it bills, where it was loaded from one. */
+  readonly source?: EntrySource | undefined;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const onCancel = useContext(RequestClose);
@@ -250,6 +273,26 @@ export function InvoiceHeader({
           <h2 className="truncate text-lg font-bold tracking-tight text-ink">{title}</h2>
           {subtitle && (
             <p className="hidden truncate text-sm text-ink-muted sm:block">{subtitle}</p>
+          )}
+          {source && (
+            <span
+              title={source.meaning}
+              className="mt-0.5 inline-flex w-fit max-w-full shrink-0 items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-xs font-medium text-brand-700 sm:mt-0 dark:text-brand-300"
+            >
+              <IconLink className="size-3.5 shrink-0" />
+              <span className="truncate">{source.label}</span>
+              {source.onRemove && (
+                <button
+                  type="button"
+                  onClick={source.onRemove}
+                  aria-label={source.removeLabel}
+                  title={source.removeLabel}
+                  className="-me-1 grid size-5 place-items-center rounded-full hover:bg-brand-500/20"
+                >
+                  <IconClose className="size-3" />
+                </button>
+              )}
+            </span>
           )}
         </div>
         <button
@@ -1259,7 +1302,10 @@ export function PartyCard({
     <FooterSection icon={icon} title={title} className={className}>
       {party ? (
         <>
-          <p className="truncate text-sm font-semibold text-ink" title={party.name}>
+          <p
+            className="bidi-text line-clamp-2 text-sm font-semibold text-ink"
+            title={party.name}
+          >
             {party.name}
           </p>
           {/* The code under the name, unless it is the name over again. */}
@@ -1268,16 +1314,23 @@ export function PartyCard({
           }) !== 0 && <p className="text-xs text-ink-muted">{party.code}</p>}
           {/* Only what the account has: a caption with nothing after it - no tax
               number, no credit limit, no address - is left out rather than dashed. */}
-          <dl className={clsx('mt-2 space-y-1 text-sm', hideDetails && 'hidden')}>
+          <dl
+            className={clsx(
+              // The captions take the room they need and no more: a number cut short is
+              // no number, and the card is a narrow one.
+              'mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm',
+              hideDetails && 'hidden',
+            )}
+          >
             {rows
               .filter(([, value]) => value.trim() !== '')
               .map(([label, value]) => (
-                <div key={label} className="flex gap-3">
-                  <dt className="w-32 shrink-0 truncate text-ink-muted">{label}</dt>
-                  <dd className="min-w-0 truncate text-ink" title={value}>
+                <Fragment key={label}>
+                  <dt className="text-ink-muted">{label}</dt>
+                  <dd className="line-clamp-3 text-ink wrap-anywhere" title={value}>
                     {value}
                   </dd>
-                </div>
+                </Fragment>
               ))}
           </dl>
         </>
@@ -1334,12 +1387,15 @@ export function NarrationInput({
   value,
   onChange,
   label,
+  required = false,
   className,
   compact = false,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly label: string;
+  /** Whether the document says why, rather than only having the room to. */
+  readonly required?: boolean;
   readonly className?: string;
   /** The small box of a card in the foot, rather than the full height of the fields. */
   readonly compact?: boolean;
@@ -1349,6 +1405,7 @@ export function NarrationInput({
   return (
     <Field
       label={label}
+      required={required}
       htmlFor={id}
       className={className}
       aside={value.length > 0 ? `${value.length}/${NARRATION_LIMIT}` : undefined}

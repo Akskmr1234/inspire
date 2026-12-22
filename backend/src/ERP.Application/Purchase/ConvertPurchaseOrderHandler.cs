@@ -45,6 +45,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
     : ICommandHandler<ConvertPurchaseOrderCommand, PurchaseInvoiceResponse>
 {
     private readonly IPurchaseOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly IPurchaseInvoiceRepository _invoices;
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
@@ -59,6 +60,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
 
     /// <summary>Initialises a new instance of the <see cref="ConvertPurchaseOrderCommandHandler"/> class.</summary>
     /// <param name="orders">The purchase order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="invoices">The purchase invoice repository.</param>
     /// <param name="masters">The inventory master repository.</param>
     /// <param name="products">The product repository.</param>
@@ -72,6 +74,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
     /// <param name="unitOfWork">The unit of work.</param>
     public ConvertPurchaseOrderCommandHandler(
         IPurchaseOrderRepository orders,
+        IStockDocumentRepository documents,
         IPurchaseInvoiceRepository invoices,
         IInventoryMasterRepository masters,
         IProductRepository products,
@@ -85,6 +88,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
         IUnitOfWork unitOfWork)
     {
         _orders = orders;
+        _documents = documents;
         _invoices = invoices;
         _masters = masters;
         _products = products;
@@ -131,7 +135,10 @@ public sealed class ConvertPurchaseOrderCommandHandler
                 + "from it."));
         }
 
-        Result<IReadOnlyList<Conversion>> wanted = Resolve(order, request.Lines);
+        Result<IReadOnlyList<Conversion>> wanted = Resolve(
+            order,
+            await PurchaseOrderBilling.OnNotesAsync(_documents, order, cancellationToken),
+            request.Lines);
 
         if (wanted.IsFailure)
         {
@@ -205,7 +212,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
         // nobody agreed, and charging it on every one would pay it twice.
         Result charged = order.IsPartlyInvoiced
             ? Result.Success()
-            : CarryCharges(invoice, order, loaded.Value.Charges);
+            : PurchaseOrderBilling.CarryCharges(invoice, order, loaded.Value.Charges);
 
         if (charged.IsFailure)
         {
@@ -244,6 +251,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
     /// </remarks>
     private static Result<IReadOnlyList<Conversion>> Resolve(
         PurchaseOrder order,
+        Dictionary<PurchaseOrderLineId, decimal> noted,
         IReadOnlyList<PurchaseOrderConversionLine>? requested)
     {
         if (requested is null || requested.Count == 0)
@@ -251,16 +259,26 @@ public sealed class ConvertPurchaseOrderCommandHandler
             List<Conversion> everything =
             [
                 .. order.Lines
-                    .Where(line => !line.IsFulfilled)
-                    .Select(line => new Conversion(
-                        line, line.OutstandingQuantity, null, null, [])),
+                    .Select(line => (
+                        Line: line,
+                        Left: line.OutstandingQuantity - noted.GetValueOrDefault(line.Id)))
+                    .Where(line => line.Left > 0m)
+                    .Select(line => new Conversion(line.Line, line.Left, null, null, [])),
             ];
 
-            return everything.Count == 0
-                ? Result.Failure<IReadOnlyList<Conversion>>(Error.BusinessRule(
+            if (everything.Count > 0)
+            {
+                return Result.Success<IReadOnlyList<Conversion>>(everything);
+            }
+
+            return Result.Failure<IReadOnlyList<Conversion>>(noted.Count > 0
+                ? Error.BusinessRule(
+                    "PurchaseOrder.OnReceiptNotes",
+                    $"Everything left on order '{order.Number}' has come in on receipt notes. "
+                    + "Bill those notes instead.")
+                : Error.BusinessRule(
                     "PurchaseOrder.NothingOutstanding",
-                    $"Order '{order.Number}' has nothing left to invoice."))
-                : Result.Success<IReadOnlyList<Conversion>>(everything);
+                    $"Order '{order.Number}' has nothing left to invoice."));
         }
 
         List<Conversion> chosen = [];
@@ -276,7 +294,8 @@ public sealed class ConvertPurchaseOrderCommandHandler
                     "PurchaseOrder.LineNotFound", $"Order '{order.Number}' has no such line."));
             }
 
-            decimal quantity = input.Quantity ?? line.OutstandingQuantity;
+            decimal quantity = input.Quantity
+                ?? line.OutstandingQuantity - noted.GetValueOrDefault(line.Id);
 
             if (quantity <= 0m)
             {
@@ -350,38 +369,6 @@ public sealed class ConvertPurchaseOrderCommandHandler
                 conversion.ExpiresOn,
                 conversion.SerialNumbers,
                 discount);
-
-            if (added.IsFailure)
-            {
-                return Result.Failure(added.Error);
-            }
-        }
-
-        return Result.Success();
-    }
-
-    /// <summary>Carries the order's charges onto the purchase, where the matrix allows it.</summary>
-    /// <remarks>
-    /// An order's charges are mapped to <c>PurchaseOrder</c> and a purchase's to
-    /// <c>Purchase</c>, so the same ledger has to be mapped for both before an agreed charge
-    /// can be booked. A charge the firm records on orders but has never mapped to purchases
-    /// is skipped rather than refused: the goods should still be received, and the charge is
-    /// somebody's to add.
-    /// </remarks>
-    private static Result CarryCharges(
-        PurchaseInvoice invoice,
-        PurchaseOrder order,
-        IReadOnlyDictionary<LedgerId, AdditionalLedger> billable)
-    {
-        foreach (PurchaseOrderCharge agreed in order.Charges)
-        {
-            if (!billable.TryGetValue(agreed.LedgerId, out AdditionalLedger? mapping))
-            {
-                continue;
-            }
-
-            Result<PurchaseInvoiceCharge> added = invoice.AddCharge(
-                mapping, agreed.Amount.Amount);
 
             if (added.IsFailure)
             {

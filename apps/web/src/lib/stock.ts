@@ -331,6 +331,24 @@ export function listStockDocuments(
   );
 }
 
+/** Lists the posted delivery or receipt notes that no invoice bills yet. */
+export function listUnbilledNotes(
+  from: string,
+  to: string,
+  type: number,
+): Promise<readonly StockDocumentSummary[]> {
+  const query = new URLSearchParams({
+    from,
+    to,
+    type: String(type),
+    awaitingBill: 'true',
+  });
+
+  return request<readonly StockDocumentSummary[]>(
+    `${STOCK}/documents?${query.toString()}`,
+  );
+}
+
 /** Reads one document, with what it said and what it did. */
 export function getStockDocument(id: string): Promise<StockDocumentDetail> {
   return request<StockDocumentDetail>(`${STOCK}/documents/${id}`);

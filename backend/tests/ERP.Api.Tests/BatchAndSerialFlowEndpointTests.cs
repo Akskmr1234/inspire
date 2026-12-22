@@ -378,6 +378,72 @@ public sealed class BatchAndSerialFlowEndpointTests
         (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(2m);
     }
 
+    [Fact]
+    public async Task A_note_loaded_into_a_new_bill_keeps_its_batch_and_units_without_moving_them_again()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true, serials: true);
+        string[] units = Units(3);
+
+        CreateStockDocumentResponse received = await MovedAsync(
+            client, StockDocumentType.ReceiptNote, masters,
+            new { masters.ProductId, Quantity = 3m, Rate = 10m, SerialNumbers = units }, masters.SupplierId);
+
+        // As the entry screen sends it: the lines typed out again, and the note they came from.
+        Guid purchase = await BilledAsync<PurchaseInvoiceResponse>(client, Purchases, new
+        {
+            Date = Today,
+            SupplierLedgerId = masters.SupplierId,
+            masters.WarehouseId,
+            Lines = new[]
+            {
+                new { masters.ProductId, Quantity = 3m, Rate = 10m, BatchNumber = "A001", SerialNumbers = units },
+            },
+            ReceiptNoteId = received.StockDocumentId,
+            Post = true,
+        }, bill => bill.PurchaseInvoiceId);
+
+        PurchaseInvoiceLineDetail bought = (await PurchaseAsync(client, purchase)).Lines.Single();
+        bought.BatchNumber.ShouldBe("A001");
+        bought.SerialNumbers.ShouldBe(units, ignoreOrder: true);
+        (await ShelfAsync(client, masters)).ShouldBe(units, ignoreOrder: true);
+        (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(3m);
+
+        CreateStockDocumentResponse delivered = await MovedAsync(
+            client, StockDocumentType.DeliveryNote, masters,
+            new { masters.ProductId, Quantity = 2m, BatchNumber = "A001", SerialNumbers = units[..2] },
+            masters.CustomerId);
+
+        // The units have left the shelf by now, and the bill for them still names them.
+        Guid sale = await BilledAsync<SalesInvoiceResponse>(client, Sales, new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Lines = new[]
+            {
+                new { masters.ProductId, Quantity = 2m, Rate = 25m, BatchNumber = "A001", SerialNumbers = units[..2] },
+            },
+            DeliveryNoteId = delivered.StockDocumentId,
+            Post = true,
+        }, bill => bill.SalesInvoiceId);
+
+        SalesInvoiceDetail sold = (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Sales}/{sale}"))!;
+        sold.Lines.Single().BatchNumber.ShouldBe("A001");
+        sold.Lines.Single().SerialNumbers.ShouldBe(units[..2], ignoreOrder: true);
+        (await ShelfAsync(client, masters)).ShouldBe([units[2]]);
+        (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(1m);
+    }
+
+    private static async Task<Guid> BilledAsync<TBill>(
+        HttpClient client, string bills, object body, Func<TBill, Guid> idOf)
+    {
+        HttpResponseMessage billed = await client.PostAsJsonAsync(bills, body);
+        billed.StatusCode.ShouldBe(HttpStatusCode.Created, await billed.Content.ReadAsStringAsync());
+
+        return idOf((await billed.Content.ReadFromJsonAsync<TBill>())!);
+    }
+
     private static string[] Units(int count)
     {
         string tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();

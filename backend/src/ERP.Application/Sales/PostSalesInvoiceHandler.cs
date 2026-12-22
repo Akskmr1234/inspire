@@ -168,6 +168,14 @@ public sealed class PostSalesInvoiceCommandHandler
             return Result.Failure<PostSalesInvoiceResponse>(loaded.Error);
         }
 
+        Result returnable = await SaleReturns.CheckAsync(
+            _invoices, _products, _serials, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<PostSalesInvoiceResponse>(returnable.Error);
+        }
+
         FirmPolicies policies = _policies is null
             ? FirmPolicies.Default
             : await _policies.GetAsync(firmId, cancellationToken);

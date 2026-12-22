@@ -108,6 +108,10 @@ export interface OrderLineDetail {
   readonly discount: number;
   readonly taxable: number;
   readonly tax: number;
+  /** Its tax head by head, which is what says the rate it was agreed at. */
+  readonly components?: readonly { readonly percentage: number }[];
+  /** How much of what is outstanding has moved on a note that nobody has billed yet. */
+  readonly notedQuantity?: number;
 }
 
 /** A purchase order line, which a conversion names by its own identifier. */
