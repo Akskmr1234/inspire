@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Platform.Settings;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Numbering;
@@ -45,6 +46,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender _sender;
+    private readonly IFirmPolicyReader? _policies;
 
     /// <summary>Initialises a new instance of the <see cref="CreatePurchaseInvoiceCommandHandler"/> class.</summary>
     /// <param name="invoices">The purchase invoice repository.</param>
@@ -59,6 +61,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
     /// <param name="sender">
+    /// <param name="policies">Whether goods arriving unnumbered are given a batch number.</param>
     /// Sends the reopening and the posting an edit wraps, which join this transaction.
     /// </param>
     public CreatePurchaseInvoiceCommandHandler(
@@ -73,8 +76,10 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         IPurchaseOrderRepository orders,
         ITenantContext tenantContext,
         IUnitOfWork unitOfWork,
-        ISender sender)
+        ISender sender,
+        IFirmPolicyReader? policies = null)
     {
+        _policies = policies;
         _invoices = invoices;
         _masters = masters;
         _products = products;
@@ -124,6 +129,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(Error.Conflict(
                 "PurchaseInvoice.SupplierInvoiceAlreadyEntered",
                 $"'{context.Supplier.Name}' invoice '{reference}' is already on file."));
+        }
+
+        Result numbered = await EnsureBatchesNumberedAsync(request, context, firmId, cancellationToken);
+
+        if (numbered.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(numbered.Error);
         }
 
         Result<string> number = await ReserveAsync(
@@ -264,6 +276,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
                 $"'{context.Supplier.Name}' invoice '{reference}' is already on file."));
         }
 
+        Result numbered = await EnsureBatchesNumberedAsync(changes, context, firmId, cancellationToken);
+
+        if (numbered.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(numbered.Error);
+        }
+
         TaxMode mode = changes.Mode ?? invoice.Mode;
 
         List<(ProductId Product, decimal Quantity)> before =
@@ -351,6 +370,40 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// <summary>The mode a firm's purchases open in, from its own regime.</summary>
     private static TaxMode DefaultModeFor(Firm firm) =>
         firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+
+    /// <summary>Refuses a line with no batch number where the firm numbers its own.</summary>
+    /// <remarks>
+    /// Posting is where a number would be given, so posting is where the firm's rule decides
+    /// anything. Asked here as well because this is when somebody still has the carton in
+    /// front of them; finding out when the purchase is posted sends them back to look for it.
+    /// </remarks>
+    private async Task<Result> EnsureBatchesNumberedAsync(
+        CreatePurchaseInvoiceCommand request,
+        Context context,
+        FirmId firmId,
+        CancellationToken cancellationToken)
+    {
+        if (_policies is null || request.Kind == PurchaseDocumentKind.Return)
+        {
+            return Result.Success();
+        }
+
+        Product? unnumbered = request.Lines
+            .Where(line => string.IsNullOrWhiteSpace(line.BatchNumber))
+            .Select(line => context.Products[ProductId.From(line.ProductId)])
+            .FirstOrDefault(product => product.TracksBatches);
+
+        if (unnumbered is null
+            || (await _policies.GetAsync(firmId, cancellationToken)).NumbersBatches)
+        {
+            return Result.Success();
+        }
+
+        return Result.Failure(Error.Validation(
+            "PurchaseInvoice.BatchNumberRequired",
+            $"Enter a batch number for '{unnumbered.Code}', or switch on Auto Batch in "
+            + "Settings to have one given."));
+    }
 
     /// <summary>Builds each line, converting its quantity and assessing its tax.</summary>
     private static Result AddLines(

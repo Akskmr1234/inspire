@@ -247,6 +247,7 @@ public sealed record GetStockDocumentQuery(Guid StockDocumentId) : IQuery<StockD
 /// <param name="BatchId">The batch that moved, on a product tracked in batches.</param>
 /// <param name="BatchNumber">That batch's number.</param>
 /// <param name="ExpiresOn">When the batch expires.</param>
+/// <param name="SerialNumbers">The units it names, on a product tracked by serial number.</param>
 public sealed record StockDocumentLineView(
     Guid Id,
     int LineNumber,
@@ -262,7 +263,8 @@ public sealed record StockDocumentLineView(
     string? Remarks,
     Guid? BatchId = null,
     string? BatchNumber = null,
-    DateOnly? ExpiresOn = null);
+    DateOnly? ExpiresOn = null,
+    IReadOnlyList<string>? SerialNumbers = null);
 
 /// <summary>One movement a document produced.</summary>
 /// <param name="ProductCode">The product.</param>

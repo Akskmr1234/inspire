@@ -22,6 +22,8 @@ namespace ERP.Application.Inventory.Stock;
 /// <param name="IssuedOn">When it last left.</param>
 /// <param name="WarrantyUntil">The date its warranty runs to.</param>
 /// <param name="IsUnderWarranty">Whether that date is still ahead.</param>
+/// <param name="LastDocumentType">The kind of document that last moved it, which says whether it was sold.</param>
+/// <param name="LastDocumentNumber">That document's number.</param>
 public sealed record SerialNumberView(
     Guid SerialNumberId,
     string Number,
@@ -36,7 +38,9 @@ public sealed record SerialNumberView(
     DateOnly? ReceivedOn,
     DateOnly? IssuedOn,
     DateOnly? WarrantyUntil,
-    bool IsUnderWarranty);
+    bool IsUnderWarranty,
+    StockDocumentType? LastDocumentType = null,
+    string? LastDocumentNumber = null);
 
 /// <summary>The units of one product that can be picked from.</summary>
 /// <param name="ProductId">The product.</param>

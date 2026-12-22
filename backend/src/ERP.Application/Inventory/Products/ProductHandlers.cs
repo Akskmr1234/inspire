@@ -2,6 +2,7 @@ using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Inventory.Masters;
+using ERP.Application.Platform.Settings;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Results;
@@ -513,6 +514,7 @@ public sealed class SetProductStockingCommandHandler
     private readonly IStockBalanceRepository _balances;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IFirmPolicyReader? _policies;
 
     /// <summary>Initialises a new instance of the <see cref="SetProductStockingCommandHandler"/> class.</summary>
     /// <param name="products">The product repository.</param>
@@ -520,13 +522,16 @@ public sealed class SetProductStockingCommandHandler
     /// <param name="balances">The stock balance repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="policies">Whether the firm manages batches at all.</param>
     public SetProductStockingCommandHandler(
         IProductRepository products,
         IInventoryMasterRepository masters,
         IStockBalanceRepository balances,
         ITenantContext tenantContext,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IFirmPolicyReader? policies = null)
     {
+        _policies = policies;
         _products = products;
         _masters = masters;
         _balances = balances;
@@ -598,6 +603,31 @@ public sealed class SetProductStockingCommandHandler
         // two different figures for the same shelf, permanently, and no later document
         // could reconcile them. Selling the stock down first, or writing it off and
         // receiving it in batches, both leave books that add up.
+        //
+        // Turning it off is refused over stock for the same reason read backwards: the goods
+        // would go on being sold with no batch saying so, and what each batch holds would
+        // stand at whatever it was on the day of the switch for ever.
+        if (request.TracksBatches
+            && !product.TracksBatches
+            && _policies is not null
+            && !(await _policies.GetAsync(product.FirmId, cancellationToken)).BatchManagement)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "Product.BatchManagementOff",
+                $"Batch management is switched off, so '{product.Code}' cannot be tracked in "
+                + "batches. Switch it on in Settings first."));
+        }
+
+        if (product.TracksBatches
+            && !request.TracksBatches
+            && await _balances.HasStockAsync(product.FirmId, product.Id, cancellationToken))
+        {
+            return Result.Failure(Error.BusinessRule(
+                "Product.BatchTrackingHoldsStock",
+                $"'{product.Code}' still holds stock in batches. Sell or write that stock down "
+                + "before taking the product off batch tracking."));
+        }
+
         if (request.TracksBatches
             && !product.TracksBatches
             && await _balances.HasStockAsync(product.FirmId, product.Id, cancellationToken))

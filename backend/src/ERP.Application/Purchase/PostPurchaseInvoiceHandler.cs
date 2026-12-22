@@ -339,6 +339,26 @@ public sealed class PostPurchaseInvoiceCommandHandler
         PurchaseReceipt.ApplyLastPurchaseRates(
             invoice, products, policies.PurchasesUpdateProductRates);
 
+        // The note put the goods into their batches, so a line of the bill that names none
+        // is for the batch the note received that product into.
+        IReadOnlyDictionary<BatchId, Batch> batches = await BatchResolver.ForDocumentAsync(
+            note!, _batches, cancellationToken);
+
+        Dictionary<int, string> numbers = [];
+
+        foreach (PurchaseInvoiceLine line in invoice.Lines.Where(line => line.BatchNumber is null))
+        {
+            StockDocumentLine? received = note!.Lines.FirstOrDefault(
+                candidate => candidate.ProductId == line.ProductId && candidate.BatchId is not null);
+
+            if (received is not null)
+            {
+                numbers[line.LineNumber] = batches[received.BatchId!.Value].Number;
+            }
+        }
+
+        invoice.NameBatches(numbers);
+
         return Result.Success(note!);
     }
 
@@ -374,9 +394,13 @@ public sealed class PostPurchaseInvoiceCommandHandler
             return Result.Failure<StockDocument>(number.Error);
         }
 
+        FirmPolicies policies = _policies is null
+            ? FirmPolicies.Default
+            : await _policies.GetAsync(firmId, cancellationToken);
+
         Result<StockAssembly> built = await StockLoader.BuildAsync(
             movement, invoice.TenantId, firmId, number.Value, stock.Value, _batches, _serials,
-            cancellationToken);
+            cancellationToken, policies.NumbersBatches);
 
         if (built.IsFailure)
         {
@@ -385,16 +409,22 @@ public sealed class PostPurchaseInvoiceCommandHandler
 
         StockDocument document = built.Value.Document;
 
+        // The receipt was built from the bill's lines in their own order, so the two match
+        // line for line, and a batch the receipt numbered is the one the bill now names.
+        invoice.NameBatches(invoice.Lines
+            .OrderBy(line => line.LineNumber)
+            .Zip(document.Lines.OrderBy(line => line.LineNumber))
+            .Where(pair => pair.Second.BatchId is not null)
+            .ToDictionary(
+                pair => pair.First.LineNumber,
+                pair => built.Value.Batches[pair.Second.BatchId!.Value].Number));
+
         Result opened = document.Post(_currentUser.UserId, _clock.UtcNow);
 
         if (opened.IsFailure)
         {
             return Result.Failure<StockDocument>(opened.Error);
         }
-
-        FirmPolicies policies = _policies is null
-            ? FirmPolicies.Default
-            : await _policies.GetAsync(firmId, cancellationToken);
 
         // A purchase return takes goods back out, and goes below zero only where the firm
         // allows it; a purchase only ever brings goods in.

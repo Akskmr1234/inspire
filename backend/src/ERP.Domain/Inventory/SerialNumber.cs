@@ -20,7 +20,7 @@ public enum SerialStatus
     /// <summary>Gone out - sold, consumed, or written off.</summary>
     Issued = 2,
 
-    /// <summary>Sent back to the supplier it came from. Out of stock, and final.</summary>
+    /// <summary>Sent back to the supplier it came from. Out of stock until it arrives again.</summary>
     ReturnedToSupplier = 3,
 
     /// <summary>Back from a customer, and on a shelf again.</summary>
@@ -271,7 +271,10 @@ public sealed class SerialNumber : AggregateRoot<SerialNumberId>, IFirmScoped, I
         DateOnly receivedOn,
         StockDocumentId documentId)
     {
-        if (Status != SerialStatus.Recorded)
+        // A unit the supplier took back and has sent again is an arrival like any other. The
+        // number is the one on the case, so refusing it would leave the goods on the shelf
+        // with a number the system will not take.
+        if (Status is not (SerialStatus.Recorded or SerialStatus.ReturnedToSupplier))
         {
             return Result.Failure(Error.BusinessRule(
                 "Serial.AlreadyInStock",
@@ -282,6 +285,13 @@ public sealed class SerialNumber : AggregateRoot<SerialNumberId>, IFirmScoped, I
         Status = SerialStatus.InStock;
         WarehouseId = warehouseId;
         ReceivedOn = receivedOn;
+        IssuedOn = null;
+
+        // This is the document that brought it in, whichever one first wrote its number
+        // down. A receipt that is corrected is cancelled and entered again, and the unit
+        // has to belong to the second one: left with the first, cancelling the second
+        // would read as a unit going back out - sold - rather than never having arrived.
+        OriginDocumentId = documentId;
         LastDocumentId = documentId;
 
         return Result.Success();
@@ -345,10 +355,9 @@ public sealed class SerialNumber : AggregateRoot<SerialNumberId>, IFirmScoped, I
     /// <param name="documentId">The document that sent it.</param>
     /// <returns>Success, or the reason it was refused.</returns>
     /// <remarks>
-    /// Final. A unit sent back to its supplier is out of the firm's stock and does not
-    /// come round again: if the supplier replaces it, what arrives is a different unit
-    /// with a different number, and recording it as this one returning would put a
-    /// warranty and a service history on the wrong machine.
+    /// A unit sent back to its supplier is out of the firm's stock without having been sold.
+    /// Where the supplier replaces it, what arrives is a different unit with a different
+    /// number; where the same one comes back repaired, it is received again.
     /// </remarks>
     public Result ReturnToSupplier(DateOnly returnedOn, StockDocumentId documentId)
     {

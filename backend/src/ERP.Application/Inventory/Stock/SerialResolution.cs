@@ -123,7 +123,7 @@ internal static class SerialResolver
 
             if (known.TryGetValue((product.Id, number), out SerialNumber? existing))
             {
-                Result usable = EnsureUsable(document, existing, product);
+                Result usable = EnsureUsable(document, line, existing, product);
 
                 if (usable.IsFailure)
                 {
@@ -134,10 +134,10 @@ internal static class SerialResolver
                 continue;
             }
 
-            // Not on file. Only a document bringing goods in may write a unit down;
-            // anything else is moving goods that are already here, so an unknown number
-            // is a number somebody has mistyped.
-            if (!document.OpensBatches)
+            // Not on file. Only a line bringing goods in may write a unit down; anything
+            // else is moving goods that are already here, so an unknown number is a number
+            // somebody has mistyped.
+            if (!BringsIn(document, line))
             {
                 return Result.Failure<IReadOnlyList<SerialNumber>>(Error.NotFound(
                     "Serial.NotFound",
@@ -184,6 +184,7 @@ internal static class SerialResolver
     /// </remarks>
     private static Result EnsureUsable(
         StockDocument document,
+        StockDocumentLineInput line,
         SerialNumber serial,
         Product product)
     {
@@ -194,9 +195,18 @@ internal static class SerialResolver
                 $"'{product.Code}' has no unit numbered '{serial.Number}'."));
         }
 
-        if (document.OpensBatches)
+        // A count names the units found and the units missing alike, and which of the two a
+        // unit is depends on what the shelf was thought to hold. That is known when the
+        // count posts, so posting is what judges it.
+        if (document.Type == StockDocumentType.PhysicalVerification)
+        {
+            return Result.Success();
+        }
+
+        if (BringsIn(document, line))
         {
             return serial.Status is SerialStatus.Recorded or SerialStatus.Issued
+                    or SerialStatus.ReturnedToSupplier
                 ? Result.Success()
                 : Result.Failure(Error.BusinessRule(
                     "Serial.AlreadyInStock",
@@ -210,6 +220,15 @@ internal static class SerialResolver
                 "Serial.NotAvailable",
                 $"Unit '{serial.Number}' is not on a shelf, so it cannot go out."));
     }
+
+    /// <summary>Whether a line puts goods on the shelf rather than taking them off it.</summary>
+    /// <remarks>
+    /// Asked of the line rather than of the document. An adjustment corrects both ways and a
+    /// production run uses one thing up to make another, so the units of one line are new
+    /// while the units of the next are already in stock and going out.
+    /// </remarks>
+    private static bool BringsIn(StockDocument document, StockDocumentLineInput line) =>
+        document.OpensBatches && line.Quantity >= 0m;
 
     private static string Normalise(string number) => number.Trim().ToUpperInvariant();
 }

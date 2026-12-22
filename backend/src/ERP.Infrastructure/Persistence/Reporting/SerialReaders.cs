@@ -93,6 +93,7 @@ public sealed class SerialReader : ISerialReader
                 row.serial.ReceivedOn,
                 row.serial.IssuedOn,
                 row.serial.WarrantyUntil,
+                row.serial.LastDocumentId,
             })
             .ToListAsync(cancellationToken);
 
@@ -117,6 +118,14 @@ public sealed class SerialReader : ISerialReader
                 .Where(batch => batchIds.Contains(batch.Id))
                 .ToDictionaryAsync(batch => batch.Id, batch => batch.Number, cancellationToken);
 
+        // What last moved each unit. "Issued" alone does not say whether somebody bought it,
+        // and the document that took it off the shelf does.
+        var documents = await _context.StockDocuments
+            .Where(document => document.FirmId == firmId
+                && units.Any(unit => unit.LastDocumentId == document.Id))
+            .Select(document => new { document.Id, document.Type, document.Number })
+            .ToDictionaryAsync(document => document.Id, cancellationToken);
+
         return
         [
             .. rows
@@ -138,7 +147,13 @@ public sealed class SerialReader : ISerialReader
                     row.WarrantyUntil,
                     // An unknown term is not a term. Treating a blank as cover would
                     // have a service desk giving away repairs.
-                    row.WarrantyUntil is { } until && asOn <= until)),
+                    row.WarrantyUntil is { } until && asOn <= until,
+                    row.LastDocumentId is { } moved && documents.TryGetValue(moved, out var by)
+                        ? by.Type
+                        : null,
+                    row.LastDocumentId is { } last && documents.TryGetValue(last, out var named)
+                        ? named.Number
+                        : null)),
         ];
     }
 }

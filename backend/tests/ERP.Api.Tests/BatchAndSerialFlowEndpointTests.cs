@@ -1,0 +1,406 @@
+using System.Net;
+using System.Net.Http.Json;
+using ERP.Application.Inventory.Stock;
+using ERP.Application.Platform.Settings;
+using ERP.Application.Purchase;
+using ERP.Application.Sales;
+using ERP.Domain.Inventory;
+
+namespace ERP.Api.Tests;
+
+/// <summary>Batches and serial numbers through every document that moves stock.</summary>
+/// <remarks>
+/// What the firm asked for in one place: numbers given to batches as goods arrive, or typed
+/// where the firm would rather; units named or not as they come and go; and the two kept in
+/// step with the stock whichever screen moved it.
+/// </remarks>
+[Collection(ApiCollection.Name)]
+public sealed class BatchAndSerialFlowEndpointTests
+{
+    private const string Stock = "/api/v1/inventory/stock";
+    private const string Purchases = "/api/v1/purchase/invoices";
+    private const string Sales = "/api/v1/sales/invoices";
+    private const string Policies = "/api/v1/settings/policies";
+
+    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private readonly ApiFactory _factory;
+
+    /// <summary>Initialises a new instance of the <see cref="BatchAndSerialFlowEndpointTests"/> class.</summary>
+    /// <param name="factory">The shared host.</param>
+    public BatchAndSerialFlowEndpointTests(ApiFactory factory) => _factory = factory;
+
+    [Fact]
+    public async Task A_purchase_with_no_batch_number_is_given_the_next_one_and_keeps_it_when_corrected()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+        DateOnly expiry = Today.AddDays(90);
+
+        Guid first = await BuyAsync(client, masters, new { masters.ProductId, Quantity = 10m, Rate = 5m });
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 4m, Rate = 6m, ExpiresOn = expiry });
+
+        // The bill says which batch the goods went into, so it prints and a return can name it.
+        (await PurchaseAsync(client, first)).Lines.Single().BatchNumber.ShouldBe("A001");
+
+        IReadOnlyList<BatchStockRow> held = await BatchesAsync(client, masters);
+        held.Single(row => row.BatchNumber == "A001").Quantity.ShouldBe(10m);
+        held.Single(row => row.BatchNumber == "A002").ExpiresOn.ShouldBe(expiry);
+
+        // Corrected to eight, with the expiry nobody had to hand the first time: the same
+        // batch, not a third one.
+        HttpResponseMessage corrected = await client.PutAsJsonAsync(
+            $"{Purchases}/{first}",
+            Purchase(masters, new
+            {
+                masters.ProductId, Quantity = 8m, Rate = 5m, BatchNumber = "A001", ExpiresOn = expiry,
+            }));
+
+        corrected.StatusCode.ShouldBe(HttpStatusCode.OK, await corrected.Content.ReadAsStringAsync());
+
+        held = await BatchesAsync(client, masters);
+        held.Count.ShouldBe(2);
+        held.Single(row => row.BatchNumber == "A001").Quantity.ShouldBe(8m);
+        held.Single(row => row.BatchNumber == "A001").ExpiresOn.ShouldBe(expiry);
+    }
+
+    [Fact]
+    public async Task With_auto_batch_off_the_number_has_to_be_entered()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+
+        try
+        {
+            await SetAsync(client, new FirmPolicies(AutoBatchNumbers: false));
+
+            HttpResponseMessage purchase = await client.PostAsJsonAsync(
+                Purchases, Purchase(masters, new { masters.ProductId, Quantity = 3m, Rate = 5m }));
+            purchase.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await purchase.Content.ReadAsStringAsync()).ShouldContain("PurchaseInvoice.BatchNumberRequired");
+
+            HttpResponseMessage opening = await MoveAsync(
+                client, StockDocumentType.OpeningStock, masters,
+                new { masters.ProductId, Quantity = 3m, Rate = 5m });
+            opening.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await opening.Content.ReadAsStringAsync()).ShouldContain("StockDocument.BatchNumberRequired");
+
+            // Typed, it goes in; and a purchase typed the same way joins the same batch.
+            await MovedAsync(
+                client, StockDocumentType.OpeningStock, masters,
+                new { masters.ProductId, Quantity = 3m, Rate = 5m, BatchNumber = "LOT-9" });
+            await BuyAsync(client, masters, new { masters.ProductId, Quantity = 2m, Rate = 5m, BatchNumber = "lot-9" });
+
+            BatchStockRow only = (await BatchesAsync(client, masters)).Single();
+            only.BatchNumber.ShouldBe("LOT-9");
+            only.Quantity.ShouldBe(5m);
+        }
+        finally
+        {
+            await SetAsync(client, FirmPolicies.Default);
+        }
+    }
+
+    [Fact]
+    public async Task A_product_joins_batch_tracking_only_where_the_firm_uses_it_and_leaves_it_only_empty()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+
+        try
+        {
+            await SetAsync(client, new FirmPolicies(BatchManagement: false));
+
+            HttpResponseMessage refused = await TrackAsync(client, masters, batches: true, serials: false);
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("Product.BatchManagementOff");
+        }
+        finally
+        {
+            await SetAsync(client, FirmPolicies.Default);
+        }
+
+        (await TrackAsync(client, masters, batches: true, serials: false))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 3m, Rate = 5m });
+
+        HttpResponseMessage held = await TrackAsync(client, masters, batches: false, serials: false);
+        held.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await held.Content.ReadAsStringAsync()).ShouldContain("Product.BatchTrackingHoldsStock");
+    }
+
+    [Fact]
+    public async Task An_order_is_invoiced_out_of_the_batches_that_expire_first()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 10m, Rate = 5m, BatchNumber = "LATER", ExpiresOn = Today.AddDays(200) });
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 4m, Rate = 5m, BatchNumber = "SOONER", ExpiresOn = Today.AddDays(20) });
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 9m, Rate = 5m, BatchNumber = "GONE", ExpiresOn = Today.AddDays(-1) });
+
+        Guid order = await OrderAsync(client, masters, 6m);
+
+        HttpResponseMessage converted = await client.PostAsJsonAsync(
+            $"/api/v1/sales/orders/{order}/convert", new { });
+        converted.StatusCode.ShouldBe(HttpStatusCode.Created, await converted.Content.ReadAsStringAsync());
+        SalesInvoiceResponse invoice = (await converted.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!;
+        invoice.Taxable.ShouldBe(60m);
+
+        await PostedAsync(client, $"{Sales}/{invoice.SalesInvoiceId}");
+
+        // Four from the one that expires first and the other two from the next. The batch
+        // already past its date is left alone.
+        IReadOnlyList<BatchStockRow> left = await BatchesAsync(client, masters);
+        left.ShouldNotContain(row => row.BatchNumber == "SOONER");
+        left.Single(row => row.BatchNumber == "LATER").Quantity.ShouldBe(8m);
+        left.Single(row => row.BatchNumber == "GONE").Quantity.ShouldBe(9m);
+
+        // More than the batches hold is refused as itself, before a draft is raised.
+        Guid tooMuch = await OrderAsync(client, masters, 20m);
+        HttpResponseMessage refused = await client.PostAsJsonAsync(
+            $"/api/v1/sales/orders/{tooMuch}/convert", new { });
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("Batch.NotEnoughOnShelf");
+    }
+
+    [Fact]
+    public async Task Units_written_off_or_found_missing_leave_the_shelf_and_come_back_if_that_is_undone()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, serials: true);
+        string[] units = Units(3);
+
+        await MovedAsync(
+            client, StockDocumentType.OpeningStock, masters,
+            new { masters.ProductId, Quantity = 5m, Rate = 100m, SerialNumbers = units });
+
+        // An adjustment down names the unit that went.
+        await MovedAsync(
+            client, StockDocumentType.StockAdjustment, masters,
+            new { masters.ProductId, Quantity = -1m, SerialNumbers = new[] { units[0] } });
+        (await ShelfAsync(client, masters)).ShouldBe([units[1], units[2]], ignoreOrder: true);
+
+        // A count of three where four are expected, naming the one that is missing.
+        CreateStockDocumentResponse count = await MovedAsync(
+            client, StockDocumentType.PhysicalVerification, masters,
+            new { masters.ProductId, Quantity = 3m, SerialNumbers = new[] { units[1] } });
+        (await ShelfAsync(client, masters)).ShouldBe([units[2]]);
+
+        HttpResponseMessage undone = await client.PostAsJsonAsync(
+            $"{Stock}/documents/{count.StockDocumentId}/cancel", new { Reason = "Found behind the counter" });
+        undone.StatusCode.ShouldBe(HttpStatusCode.NoContent, await undone.Content.ReadAsStringAsync());
+        (await ShelfAsync(client, masters)).ShouldBe([units[1], units[2]], ignoreOrder: true);
+
+        // Naming more units than the count differs by would lose one that is on the shelf.
+        HttpResponseMessage tooMany = await MoveAsync(
+            client, StockDocumentType.PhysicalVerification, masters,
+            new { masters.ProductId, Quantity = 4m, SerialNumbers = new[] { units[1] } });
+        tooMany.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await tooMany.Content.ReadAsStringAsync()).ShouldContain("StockDocument.SerialCountMismatch");
+    }
+
+    [Fact]
+    public async Task Each_unit_says_whether_it_is_held_sold_or_back_with_the_supplier()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, serials: true);
+        string[] units = Units(3);
+
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 4m, Rate = 100m, SerialNumbers = units });
+
+        await SellAsync(client, masters, new { masters.ProductId, Quantity = 2m, Rate = 150m, SerialNumbers = new[] { units[0] } });
+
+        HttpResponseMessage back = await client.PostAsJsonAsync(Purchases, new
+        {
+            Date = Today,
+            SupplierLedgerId = masters.SupplierId,
+            masters.WarehouseId,
+            Kind = 2,
+            Lines = new object[] { new { masters.ProductId, Quantity = 1m, Rate = 100m, SerialNumbers = new[] { units[1] } } },
+        });
+        back.StatusCode.ShouldBe(HttpStatusCode.Created, await back.Content.ReadAsStringAsync());
+        await PostedAsync(
+            client, $"{Purchases}/{(await back.Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!.PurchaseInvoiceId}");
+
+        List<SerialNumberView> all = (await client.GetFromJsonAsync<List<SerialNumberView>>(
+            $"{Stock}/serials?productId={masters.ProductId}&includeGone=true"))!;
+
+        SerialNumberView sold = all.Single(unit => unit.Number == units[0]);
+        sold.Status.ShouldBe(SerialStatus.Issued);
+        sold.LastDocumentType.ShouldBe(StockDocumentType.SalesIssue);
+        sold.LastDocumentNumber.ShouldNotBeNullOrWhiteSpace();
+
+        all.Single(unit => unit.Number == units[1]).Status.ShouldBe(SerialStatus.ReturnedToSupplier);
+        all.Single(unit => unit.Number == units[2]).Status.ShouldBe(SerialStatus.InStock);
+
+        // Repaired and sent back, it is received again under the number on its case.
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 1m, Rate = 20m, SerialNumbers = new[] { units[1] } });
+        (await ShelfAsync(client, masters)).ShouldBe([units[1], units[2]], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task The_units_and_batches_on_a_note_reach_the_bill_raised_from_it()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true, serials: true);
+        string[] units = Units(2);
+
+        CreateStockDocumentResponse received = await MovedAsync(
+            client, StockDocumentType.ReceiptNote, masters,
+            new { masters.ProductId, Quantity = 3m, Rate = 10m, SerialNumbers = units }, masters.SupplierId);
+
+        HttpResponseMessage billed = await client.PostAsJsonAsync(
+            $"{Stock}/documents/{received.StockDocumentId}/purchase-invoice", new { Date = Today });
+        billed.StatusCode.ShouldBe(HttpStatusCode.Created, await billed.Content.ReadAsStringAsync());
+        Guid purchase = (await billed.Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!.PurchaseInvoiceId;
+
+        PurchaseInvoiceLineDetail bought = (await PurchaseAsync(client, purchase)).Lines.Single();
+        bought.BatchNumber.ShouldBe("A001");
+        bought.SerialNumbers.ShouldBe(units, ignoreOrder: true);
+        await PostedAsync(client, $"{Purchases}/{purchase}");
+
+        CreateStockDocumentResponse delivered = await MovedAsync(
+            client, StockDocumentType.DeliveryNote, masters,
+            new { masters.ProductId, Quantity = 1m, BatchNumber = "A001", SerialNumbers = new[] { units[0] } },
+            masters.CustomerId);
+
+        StockDocumentDetail note = (await client.GetFromJsonAsync<StockDocumentDetail>(
+            $"{Stock}/documents/{delivered.StockDocumentId}"))!;
+        note.Lines.Single().SerialNumbers.ShouldBe([units[0]]);
+
+        HttpResponseMessage invoiced = await client.PostAsJsonAsync(
+            $"{Stock}/documents/{delivered.StockDocumentId}/sales-invoice", new { Date = Today });
+        invoiced.StatusCode.ShouldBe(HttpStatusCode.Created, await invoiced.Content.ReadAsStringAsync());
+        Guid sale = (await invoiced.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;
+
+        (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Sales}/{sale}"))!
+            .Lines.Single().SerialNumbers.ShouldBe([units[0]]);
+
+        (await ShelfAsync(client, masters)).ShouldBe([units[1]]);
+        (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(2m);
+    }
+
+    private static string[] Units(int count)
+    {
+        string tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+        return [.. Enumerable.Range(1, count).Select(index => $"SN-{tag}-{index}")];
+    }
+
+    private static async Task<TestMasters> TrackedAsync(HttpClient client, bool batches = false, bool serials = false)
+    {
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        HttpResponseMessage tracked = await TrackAsync(client, masters, batches, serials);
+        tracked.StatusCode.ShouldBe(HttpStatusCode.NoContent, await tracked.Content.ReadAsStringAsync());
+
+        return masters;
+    }
+
+    private static Task<HttpResponseMessage> TrackAsync(
+        HttpClient client, TestMasters masters, bool batches, bool serials) =>
+        client.PutAsJsonAsync($"/api/v1/inventory/products/{masters.ProductId}/stocking", new
+        {
+            PurchaseUnitId = masters.UnitId,
+            SalesUnitId = masters.UnitId,
+            TracksBatches = batches,
+            TracksSerialNumbers = serials,
+        });
+
+    private static async Task SetAsync(HttpClient client, FirmPolicies policies)
+    {
+        HttpResponseMessage saved = await client.PutAsJsonAsync(Policies, policies);
+        saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync());
+    }
+
+    private static object Purchase(TestMasters masters, object line) => new
+    {
+        Date = Today,
+        SupplierLedgerId = masters.SupplierId,
+        masters.WarehouseId,
+        Kind = 1,
+        Lines = new[] { line },
+    };
+
+    private static async Task<Guid> BuyAsync(HttpClient client, TestMasters masters, object line)
+    {
+        HttpResponseMessage entered = await client.PostAsJsonAsync(Purchases, Purchase(masters, line));
+        entered.StatusCode.ShouldBe(HttpStatusCode.Created, await entered.Content.ReadAsStringAsync());
+        Guid id = (await entered.Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!.PurchaseInvoiceId;
+        await PostedAsync(client, $"{Purchases}/{id}");
+
+        return id;
+    }
+
+    private static async Task SellAsync(HttpClient client, TestMasters masters, object line)
+    {
+        HttpResponseMessage entered = await client.PostAsJsonAsync(Sales, new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Kind = 1,
+            Lines = new[] { line },
+        });
+        entered.StatusCode.ShouldBe(HttpStatusCode.Created, await entered.Content.ReadAsStringAsync());
+        await PostedAsync(
+            client, $"{Sales}/{(await entered.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId}");
+    }
+
+    private static async Task<Guid> OrderAsync(HttpClient client, TestMasters masters, decimal quantity)
+    {
+        HttpResponseMessage entered = await client.PostAsJsonAsync("/api/v1/sales/orders", new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Lines = new[] { new { masters.ProductId, Quantity = quantity, Rate = 10m, TaxPercentage = 0m } },
+        });
+        entered.StatusCode.ShouldBe(HttpStatusCode.Created, await entered.Content.ReadAsStringAsync());
+        Guid id = (await entered.Content.ReadFromJsonAsync<SalesOrderResponse>())!.SalesOrderId;
+
+        HttpResponseMessage confirmed = await client.PostAsJsonAsync($"/api/v1/sales/orders/{id}/confirm", new { });
+        confirmed.StatusCode.ShouldBe(HttpStatusCode.OK, await confirmed.Content.ReadAsStringAsync());
+
+        return id;
+    }
+
+    private static async Task PostedAsync(HttpClient client, string document)
+    {
+        HttpResponseMessage posted = await client.PostAsJsonAsync($"{document}/post", new { });
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+    }
+
+    private static Task<HttpResponseMessage> MoveAsync(
+        HttpClient client, StockDocumentType type, TestMasters masters, object line, Guid? party = null) =>
+        client.PostAsJsonAsync($"{Stock}/documents", new
+        {
+            Type = type,
+            Date = Today,
+            masters.WarehouseId,
+            PartyLedgerId = party,
+            Lines = new[] { line },
+        });
+
+    private static async Task<CreateStockDocumentResponse> MovedAsync(
+        HttpClient client, StockDocumentType type, TestMasters masters, object line, Guid? party = null)
+    {
+        HttpResponseMessage moved = await MoveAsync(client, type, masters, line, party);
+        moved.StatusCode.ShouldBe(HttpStatusCode.Created, await moved.Content.ReadAsStringAsync());
+
+        return (await moved.Content.ReadFromJsonAsync<CreateStockDocumentResponse>())!;
+    }
+
+    private static async Task<PurchaseInvoiceDetail> PurchaseAsync(HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<PurchaseInvoiceDetail>($"{Purchases}/{id}"))!;
+
+    private static async Task<IReadOnlyList<BatchStockRow>> BatchesAsync(HttpClient client, TestMasters masters) =>
+        (await client.GetFromJsonAsync<BatchStockReport>($"{Stock}/batch-stock?productId={masters.ProductId}"))!.Rows;
+
+    private static async Task<IReadOnlyList<string>> ShelfAsync(HttpClient client, TestMasters masters) =>
+        [
+            .. (await client.GetFromJsonAsync<List<SerialNumberView>>(
+                $"{Stock}/serials?productId={masters.ProductId}&warehouseId={masters.WarehouseId}"))!
+                .Select(unit => unit.Number),
+        ];
+}

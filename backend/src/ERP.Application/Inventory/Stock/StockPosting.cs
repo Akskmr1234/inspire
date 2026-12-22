@@ -100,6 +100,13 @@ internal sealed class StockPoster
 
         foreach (StockDocumentLine line in ordered)
         {
+            // Which way the goods go. The line says so itself except on a count, where it
+            // holds what was found and the movement is the difference from what was expected
+            // - read now, because applying the count closes that difference.
+            decimal movement = document.Type == StockDocumentType.PhysicalVerification
+                ? line.StockQuantity - source.QuantityOf(line)
+                : line.StockQuantity;
+
             Result applied = document.Type switch
             {
                 StockDocumentType.Production =>
@@ -143,7 +150,7 @@ internal sealed class StockPoster
                     Contextualise(applied.Error, line, products));
             }
 
-            Result moved = MoveUnits(document, line, serials);
+            Result moved = MoveUnits(document, line, movement, serials);
 
             if (moved.IsFailure)
             {
@@ -317,6 +324,7 @@ internal sealed class StockPoster
     /// <summary>Moves the units a line names, in step with the quantity it moved.</summary>
     /// <param name="document">The document being posted.</param>
     /// <param name="line">The line.</param>
+    /// <param name="movement">What the line moved: below zero where goods went out.</param>
     /// <param name="serials">Every unit the document names.</param>
     /// <returns>Success, or the first unit that could not move.</returns>
     /// <remarks>
@@ -334,8 +342,21 @@ internal sealed class StockPoster
     private static Result MoveUnits(
         StockDocument document,
         StockDocumentLine line,
+        decimal movement,
         IReadOnlyDictionary<SerialNumberId, SerialNumber> serials)
     {
+        // A count's numbers are the units found or missing, so there cannot be more of them
+        // than the count differs by - and none at all where it agrees with the books.
+        if (document.Type == StockDocumentType.PhysicalVerification
+            && line.Serials.Count > Math.Abs(movement))
+        {
+            return Result.Failure(Error.Validation(
+                "StockDocument.SerialCountMismatch",
+                $"The count differs by {Math.Abs(movement):0.######}, so at most that many "
+                + $"serial numbers can be named as found or missing and {line.Serials.Count} "
+                + "were given."));
+        }
+
         foreach (StockDocumentLineSerial named in line.Serials)
         {
             if (!serials.TryGetValue(named.SerialNumberId, out SerialNumber? unit))
@@ -349,12 +370,16 @@ internal sealed class StockPoster
                 StockDocumentType.StockTransfer =>
                     unit.TransferTo(document.DestinationWarehouseId!.Value, document.Id),
 
+                // Kept apart from a sale: a unit back with its supplier was never sold, and
+                // counting it among the sold ones would say the firm has a customer for it.
+                StockDocumentType.PurchaseReturn =>
+                    unit.ReturnToSupplier(document.Date, document.Id),
+
                 StockDocumentType.MaterialIssue or StockDocumentType.DamagedStock
-                    or StockDocumentType.SalesIssue or StockDocumentType.PurchaseReturn
-                    or StockDocumentType.DeliveryNote =>
+                    or StockDocumentType.SalesIssue or StockDocumentType.DeliveryNote =>
                     unit.Issue(document.Date, document.Id),
 
-                _ when line.StockQuantity < 0m => unit.Issue(document.Date, document.Id),
+                _ when movement < 0m => unit.Issue(document.Date, document.Id),
 
                 _ => unit.Status == SerialStatus.Issued
                     ? unit.ReturnFromCustomer(document.WarehouseId, document.Date, document.Id)
@@ -405,6 +430,10 @@ internal sealed class StockPoster
                         unit.UndoIssue(document.WarehouseId, document.Id),
 
                     _ when line.StockQuantity < 0m =>
+                        unit.UndoIssue(document.WarehouseId, document.Id),
+
+                    // A count took this unit off the shelf as missing.
+                    StockDocumentType.PhysicalVerification when !unit.IsAvailable =>
                         unit.UndoIssue(document.WarehouseId, document.Id),
 
                     _ => unit.OriginDocumentId == document.Id

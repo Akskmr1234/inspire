@@ -306,7 +306,8 @@ public sealed class StockDocument
     /// Section 10's auto-generation, kept to the documents that bring goods in from
     /// outside. A physical verification is deliberately excluded: somebody counting a
     /// shelf is reading a number off a carton, and generating one for them would file
-    /// the count against a batch that exists nowhere but here.
+    /// the count against a batch that exists nowhere but here. A production run is
+    /// included, for what it makes: those goods have never had a lot before.
     /// </remarks>
     /// <remarks>
     /// Not simply the documents that carry a rate, though it was once the same list. A
@@ -317,7 +318,7 @@ public sealed class StockDocument
     public bool GeneratesBatchNumbers =>
         Type is StockDocumentType.OpeningStock or StockDocumentType.MaterialReceipt
             or StockDocumentType.StockAdjustment or StockDocumentType.PurchaseReceipt
-            or StockDocumentType.ReceiptNote;
+            or StockDocumentType.ReceiptNote or StockDocumentType.Production;
 
     /// <summary>
     /// Gets a value indicating whether a line quantity may be negative.
@@ -844,7 +845,13 @@ public sealed class StockDocument
             return Result.Success();
         }
 
-        decimal units = Math.Abs(stockQuantity);
+        // A count says how many are on the shelf, and the units it names are the ones found
+        // or missing - which is the difference, not the count, and is only known when the
+        // count posts. Naming the one handset missing from a shelf counted at nothing is
+        // the ordinary case, so the quantity is not what limits the numbers here.
+        decimal units = Type == StockDocumentType.PhysicalVerification
+            ? decimal.MaxValue
+            : Math.Abs(stockQuantity);
 
         if (units != decimal.Truncate(units))
         {

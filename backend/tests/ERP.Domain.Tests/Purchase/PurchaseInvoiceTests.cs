@@ -92,15 +92,47 @@ public sealed class PurchaseInvoiceTests
     // ------------------------------------------------------------------ batches and serials
 
     [Fact]
-    public void A_batched_product_needs_the_batch_the_goods_arrived_in()
+    public void A_purchase_may_leave_the_batch_for_the_receipt_to_number()
+    {
+        // The goods are new, so there is a next number to give them. The expiry printed on
+        // the carton is still worth writing down when the lot number is not.
+        PurchaseInvoice invoice = Draft().Value;
+        (Product product, UnitOfMeasure unit) = Batched();
+
+        PurchaseInvoiceLine line = invoice.AddLine(
+            product, unit, 10m, 10m, 5m, Assessed(50m, 0m),
+            expiresOn: new DateOnly(2027, 6, 30)).Value;
+
+        line.BatchNumber.ShouldBeNull();
+        line.ExpiresOn.ShouldBe(new DateOnly(2027, 6, 30));
+    }
+
+    [Fact]
+    public void The_number_given_on_receipt_is_written_back_and_a_typed_one_is_left_alone()
     {
         PurchaseInvoice invoice = Draft().Value;
         (Product product, UnitOfMeasure unit) = Batched();
 
-        Result<PurchaseInvoiceLine> line = invoice.AddLine(
-            product, unit, 10m, 10m, 5m, Assessed(50m, 0m));
+        PurchaseInvoiceLine blank = invoice.AddLine(
+            product, unit, 10m, 10m, 5m, Assessed(50m, 0m)).Value;
+        PurchaseInvoiceLine typed = invoice.AddLine(
+            product, unit, 10m, 10m, 5m, Assessed(50m, 0m), batchNumber: "LOT-4471").Value;
 
-        line.Error.Code.ShouldBe("PurchaseInvoice.BatchRequired");
+        invoice.NameBatches(new Dictionary<int, string> { [1] = "A001", [2] = "A002" });
+
+        blank.BatchNumber.ShouldBe("A001");
+        typed.BatchNumber.ShouldBe("LOT-4471");
+    }
+
+    [Fact]
+    public void A_return_has_to_say_which_batch_is_going_back()
+    {
+        // The goods already have a lot, and only somebody holding them can say which.
+        PurchaseInvoice note = Draft(kind: PurchaseDocumentKind.Return).Value;
+        (Product product, UnitOfMeasure unit) = Batched();
+
+        note.AddLine(product, unit, 10m, 10m, 5m, Assessed(50m, 0m))
+            .Error.Code.ShouldBe("PurchaseInvoice.BatchRequired");
     }
 
     [Fact]

@@ -133,7 +133,7 @@ public sealed class CreateStockDocumentCommandHandler
 
         Result<StockWritten> written = await _writer.WriteAsync(
             request, firmId, branchId, policies.AllowsNegativeStock,
-            throughTransferRequest: false, cancellationToken);
+            throughTransferRequest: false, cancellationToken, policies.NumbersBatches);
 
         if (written.IsFailure)
         {
@@ -663,7 +663,8 @@ internal static class StockLoader
         StockContext context,
         IBatchRepository batches,
         ISerialNumberRepository serials,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool autoBatchNumbers = true)
     {
         Result<StockDocument> draft = StockDocument.CreateDraft(
             tenantId, firmId, context.Year, request.Type, number, request.Date,
@@ -677,7 +678,7 @@ internal static class StockLoader
         StockDocument document = draft.Value;
 
         Result<IReadOnlyList<Batch?>> resolved = await BatchResolver.ResolveAsync(
-            document, request, tenantId, context, batches, cancellationToken);
+            document, request, tenantId, context, batches, autoBatchNumbers, cancellationToken);
 
         if (resolved.IsFailure)
         {

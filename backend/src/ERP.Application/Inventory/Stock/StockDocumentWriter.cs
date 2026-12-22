@@ -88,6 +88,7 @@ internal sealed class StockDocumentWriter
     /// move them into or out of goods in transit.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="autoBatchNumbers">Whether goods arriving unnumbered are given a batch number.</param>
     /// <returns>The document and its movements, or the first refusal.</returns>
     internal async Task<Result<StockWritten>> WriteAsync(
         CreateStockDocumentCommand request,
@@ -95,7 +96,8 @@ internal sealed class StockDocumentWriter
         BranchId branchId,
         bool allowNegative,
         bool throughTransferRequest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool autoBatchNumbers = true)
     {
         Result<StockContext> context = await StockLoader.LoadAsync(
             request, firmId, _firms, _financialYears, _masters, _products, cancellationToken,
@@ -124,7 +126,7 @@ internal sealed class StockDocumentWriter
 
         Result<StockAssembly> built = await StockLoader.BuildAsync(
             request, _tenantContext.TenantId, firmId, number.Value, context.Value, _batches,
-            _serials, cancellationToken);
+            _serials, cancellationToken, autoBatchNumbers);
 
         if (built.IsFailure)
         {

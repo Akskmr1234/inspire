@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Numbering;
@@ -52,6 +53,7 @@ public sealed class ConvertSalesOrderCommandHandler
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IBatchReader? _batchReader;
 
     /// <summary>Initialises a new instance of the <see cref="ConvertSalesOrderCommandHandler"/> class.</summary>
     /// <param name="orders">The sales order repository.</param>
@@ -68,6 +70,7 @@ public sealed class ConvertSalesOrderCommandHandler
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="batchReader">What each batch holds, for choosing one where none is named.</param>
     public ConvertSalesOrderCommandHandler(
         ISalesOrderRepository orders,
         ISalesInvoiceRepository invoices,
@@ -82,8 +85,10 @@ public sealed class ConvertSalesOrderCommandHandler
         IFirmRepository firms,
         ITenantContext tenantContext,
         IClock clock,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IBatchReader? batchReader = null)
     {
+        _batchReader = batchReader;
         _orders = orders;
         _invoices = invoices;
         _masters = masters;
@@ -149,6 +154,13 @@ public sealed class ConvertSalesOrderCommandHandler
             return Result.Failure<SalesInvoiceResponse>(loaded.Error);
         }
 
+        wanted = await NameBatchesAsync(wanted.Value, loaded.Value, date, cancellationToken);
+
+        if (wanted.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(wanted.Error);
+        }
+
         Result<string> number = await ReserveAsync(
             firmId, branchId, loaded.Value.Year, cancellationToken);
 
@@ -206,7 +218,9 @@ public sealed class ConvertSalesOrderCommandHandler
         }
 
         Result recorded = order.RecordInvoiced(
-            wanted.Value.ToDictionary(line => line.Line.Id, line => line.Quantity));
+            wanted.Value
+                .GroupBy(line => line.Line.Id)
+                .ToDictionary(lines => lines.Key, lines => lines.Sum(line => line.Quantity)));
 
         if (recorded.IsFailure)
         {
@@ -274,6 +288,72 @@ public sealed class ConvertSalesOrderCommandHandler
         }
 
         return Result.Success<IReadOnlyList<Conversion>>(chosen);
+    }
+
+    /// <summary>Chooses the batches for the lines that name none.</summary>
+    /// <remarks>
+    /// An order says how many and not which, so a line of a product held in batches is shared
+    /// out over the ones on the shelf, and becomes as many invoice lines as it takes.
+    /// </remarks>
+    private async Task<Result<IReadOnlyList<Conversion>>> NameBatchesAsync(
+        IReadOnlyList<Conversion> wanted,
+        Context context,
+        DateOnly date,
+        CancellationToken cancellationToken)
+    {
+        if (_batchReader is null)
+        {
+            return Result.Success(wanted);
+        }
+
+        List<Conversion> named = [];
+
+        foreach (Conversion conversion in wanted)
+        {
+            Product product = context.Products[conversion.Line.ProductId];
+
+            if (!product.TracksBatches || !string.IsNullOrWhiteSpace(conversion.BatchNumber))
+            {
+                named.Add(conversion);
+                continue;
+            }
+
+            Result<decimal> stockQuantity = UnitOfMeasure.Convert(
+                conversion.Quantity,
+                context.Units[conversion.Line.UnitId],
+                context.Units[product.StockUnitId]);
+
+            if (stockQuantity.IsFailure)
+            {
+                return Result.Failure<IReadOnlyList<Conversion>>(stockQuantity.Error);
+            }
+
+            // The numbers named may be of units in different batches, so a line that names
+            // any is not divided between batches it would then have to match up.
+            bool divides = conversion.Line.UnitId == product.StockUnitId
+                && conversion.SerialNumbers.Count == 0;
+
+            Result<IReadOnlyList<BatchShare>> shares = await BatchAllocator.AllocateAsync(
+                _batchReader, _batches, product, context.Warehouse.Id, stockQuantity.Value, date,
+                divides, cancellationToken);
+
+            if (shares.IsFailure)
+            {
+                return Result.Failure<IReadOnlyList<Conversion>>(shares.Error);
+            }
+
+            foreach (BatchShare share in shares.Value)
+            {
+                context.Batches[(product.Id, share.Batch.Number)] = share.Batch;
+                named.Add(conversion with
+                {
+                    Quantity = divides ? share.StockQuantity : conversion.Quantity,
+                    BatchNumber = share.Batch.Number,
+                });
+            }
+        }
+
+        return Result.Success<IReadOnlyList<Conversion>>(named);
     }
 
     /// <summary>Builds the invoice lines from the order's, at the quantities going out.</summary>
@@ -596,7 +676,7 @@ public sealed class ConvertSalesOrderCommandHandler
         Warehouse Warehouse,
         IReadOnlyDictionary<ProductId, Product> Products,
         IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units,
-        IReadOnlyDictionary<(ProductId Product, string Number), Batch> Batches,
+        Dictionary<(ProductId Product, string Number), Batch> Batches,
         IReadOnlyDictionary<(ProductId Product, string Number), SerialNumber> Serials,
         IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges);
 }

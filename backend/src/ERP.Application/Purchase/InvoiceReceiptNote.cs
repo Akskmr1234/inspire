@@ -38,6 +38,7 @@ public sealed class InvoiceReceiptNoteCommandHandler
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
     private readonly IBatchRepository _batches;
+    private readonly ISerialNumberRepository _serials;
     private readonly ITaxSlabRepository _taxSlabs;
     private readonly ILedgerRepository _ledgers;
     private readonly INumberingSeriesRepository _numbering;
@@ -53,6 +54,7 @@ public sealed class InvoiceReceiptNoteCommandHandler
     /// <param name="masters">The inventory master repository.</param>
     /// <param name="products">The product repository.</param>
     /// <param name="batches">The batch repository.</param>
+    /// <param name="serials">The serial-number repository.</param>
     /// <param name="taxSlabs">The tax rate repository.</param>
     /// <param name="ledgers">The ledger repository.</param>
     /// <param name="numbering">The numbering-series repository.</param>
@@ -67,6 +69,7 @@ public sealed class InvoiceReceiptNoteCommandHandler
         IInventoryMasterRepository masters,
         IProductRepository products,
         IBatchRepository batches,
+        ISerialNumberRepository serials,
         ITaxSlabRepository taxSlabs,
         ILedgerRepository ledgers,
         INumberingSeriesRepository numbering,
@@ -81,6 +84,7 @@ public sealed class InvoiceReceiptNoteCommandHandler
         _masters = masters;
         _products = products;
         _batches = batches;
+        _serials = serials;
         _taxSlabs = taxSlabs;
         _ledgers = ledgers;
         _numbering = numbering;
@@ -151,6 +155,10 @@ public sealed class InvoiceReceiptNoteCommandHandler
         IReadOnlyDictionary<BatchId, Batch> batches = await BatchResolver.ForDocumentAsync(
             note, _batches, cancellationToken);
 
+        // The units the note took in are the units being paid for, so the bill says which.
+        IReadOnlyDictionary<SerialNumberId, SerialNumber> serials = await _serials.ForDocumentAsync(
+            note.Id, cancellationToken);
+
         Dictionary<TaxSlabId, decimal> rates = (await _taxSlabs.ListAsync(firmId, true, cancellationToken))
             .ToDictionary(slab => slab.Id, slab => slab.Percentage);
 
@@ -208,7 +216,12 @@ public sealed class InvoiceReceiptNoteCommandHandler
                 rate,
                 assessment,
                 batch?.Number,
-                batch?.ExpiresOn);
+                batch?.ExpiresOn,
+                [
+                    .. line.Serials.Select(named => serials.GetValueOrDefault(named.SerialNumberId))
+                        .OfType<SerialNumber>()
+                        .Select(serial => serial.Number),
+                ]);
 
             if (added.IsFailure)
             {

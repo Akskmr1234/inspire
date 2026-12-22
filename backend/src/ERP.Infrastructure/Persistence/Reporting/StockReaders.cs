@@ -169,6 +169,7 @@ public sealed class StockDocumentReader : IStockDocumentReader
                         line.StockQuantity,
                         line.Rate,
                         line.Remarks,
+                        Serials = line.Serials.Select(named => named.SerialNumberId).ToList(),
                     })
                     .ToList(),
             })
@@ -215,6 +216,15 @@ public sealed class StockDocumentReader : IStockDocumentReader
                 .ToListAsync(cancellationToken);
 
         var byBatch = batches.ToDictionary(batch => batch.Id);
+
+        List<SerialNumberId> serialIds =
+            [.. document.Lines.SelectMany(line => line.Serials).Distinct()];
+
+        Dictionary<SerialNumberId, string> serials = serialIds.Count == 0
+            ? []
+            : await _context.SerialNumbers
+                .Where(serial => serialIds.Contains(serial.Id))
+                .ToDictionaryAsync(serial => serial.Id, serial => serial.Number, cancellationToken);
 
         // What the document actually did, alongside what it says. On a cancelled
         // document this holds the reversals beside the originals, which is the whole
@@ -289,7 +299,13 @@ public sealed class StockDocumentReader : IStockDocumentReader
                         : null,
                     line.BatchId is { } expiring && byBatch.TryGetValue(expiring, out var dated)
                         ? dated.ExpiresOn
-                        : null)),
+                        : null,
+                    [
+                        .. line.Serials
+                            .Select(named => serials.GetValueOrDefault(named))
+                            .OfType<string>()
+                            .Order(StringComparer.Ordinal),
+                    ])),
             ],
             [
                 .. movements.Select(entry => new StockMovementView(
