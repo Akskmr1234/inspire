@@ -192,7 +192,7 @@ export function VoucherReportPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -202,7 +202,7 @@ export function VoucherReportPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -212,7 +212,6 @@ export function VoucherReportPage(): React.JSX.Element {
           value={type}
           onChange={setType}
           clearable
-          size="sm"
           label={t('reports.voucherType')}
           placeholder={t('reports.allTypes')}
           options={Object.entries(TYPE_NAME).map(([value, name]) => ({
@@ -228,7 +227,6 @@ export function VoucherReportPage(): React.JSX.Element {
           value={status}
           onChange={setStatus}
           clearable
-          size="sm"
           label={t('reports.status')}
           placeholder={t('reports.allStatuses')}
           options={Object.entries(STATUS_NAME).map(([value, name]) => ({
@@ -238,7 +236,7 @@ export function VoucherReportPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>
@@ -348,7 +346,7 @@ export function VoucherReportPage(): React.JSX.Element {
                         <td className="py-1.5 text-ink-muted">
                           {voucher.referenceNumber ?? ''}
                         </td>
-                        <td className="py-1.5 text-ink-muted">
+                        <td className="min-w-52 py-1.5 text-ink-muted">
                           {voucher.narration ?? ''}
                         </td>
                         <td className="cell-numeric py-1.5">

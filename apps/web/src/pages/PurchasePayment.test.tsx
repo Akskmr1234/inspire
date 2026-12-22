@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import { renderPage } from '@/test/renderPage';
@@ -87,7 +87,7 @@ vi.mock('@/lib/grid', () => ({
 }));
 
 const { PurchasePage } = await import('@/pages/PurchasePage');
-const { request } = await import('@/lib/api');
+const { ApiError, request } = await import('@/lib/api');
 const { useSettings } = await import('@/stores/settings');
 
 afterEach(() => {
@@ -108,8 +108,9 @@ async function openEntry(user: ReturnType<typeof userEvent.setup>): Promise<HTML
 async function save(
   user: ReturnType<typeof userEvent.setup>,
   entry: HTMLElement,
+  how: 'Save draft' | 'Save & post' = 'Save draft',
 ): Promise<void> {
-  await user.click(within(entry).getByRole('button', { name: /^Save/ }));
+  await user.click(within(entry).getByRole('button', { name: new RegExp(`^${how}`) }));
   await user.click(await screen.findByRole('button', { name: /^Yes/ }));
 }
 
@@ -185,6 +186,33 @@ describe('paying for a purchase', () => {
       amountPaid: 40,
       paidFromLedgerId: 'l1',
     });
+  });
+
+  it('keeps a draft as one, or posts it as it is saved', async () => {
+    const user = userEvent.setup();
+
+    await save(user, await openEntry(user));
+    expect(await sent()).toMatchObject({ post: false });
+    expect(await screen.findByText('PUR-9 updated.')).toBeTruthy();
+    cleanup();
+
+    vi.mocked(request).mockClear();
+    await save(user, await openEntry(user), 'Save & post');
+    expect(await sent()).toMatchObject({ post: true });
+    expect(await screen.findByText('PUR-9 posted: 100.00.')).toBeTruthy();
+  });
+
+  it('stays open and says why when the books refuse it', async () => {
+    const user = userEvent.setup();
+    const entry = await openEntry(user);
+    vi.mocked(request).mockImplementationOnce(async () => {
+      throw new ApiError(422, 'StockDocument.SerialNumbersNeeded', 'Choose the numbers.');
+    });
+
+    await save(user, entry, 'Save & post');
+
+    expect(await within(entry).findByText('Choose the numbers.')).toBeTruthy();
+    expect(within(entry).getByLabelText('Paid now')).toBeTruthy();
   });
 
   it('starts a new purchase in the mode chosen in Settings', async () => {

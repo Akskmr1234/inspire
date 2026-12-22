@@ -99,7 +99,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -109,7 +109,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -119,7 +119,6 @@ export function ChequeCalendarPage(): React.JSX.Element {
           value={direction}
           onChange={setDirection}
           clearable
-          size="sm"
           label={t('cheques.direction.label')}
           placeholder={t('cheques.allDirections')}
           options={CHEQUE_DIRECTIONS.map((option) => ({
@@ -129,7 +128,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>

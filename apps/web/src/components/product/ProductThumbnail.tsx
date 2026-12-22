@@ -145,7 +145,7 @@ export function ProductPictureLabel({
   readonly children?: React.ReactNode;
 }): React.JSX.Element {
   if (!hasThumbnails(thumbnails)) {
-    return <>{children ?? name}</>;
+    return <span>{children ?? name}</span>;
   }
 
   return (

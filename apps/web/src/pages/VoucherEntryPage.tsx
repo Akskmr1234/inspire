@@ -398,6 +398,7 @@ function JournalForm({
   const narrationControl = (line: JournalLine): React.JSX.Element => (
     <input
       aria-label={t('vouchers.lineNarration')}
+      placeholder={narrow ? t('vouchers.lineNarration') : undefined}
       className="field-input-sm w-full"
       value={line.narration}
       onChange={(e) => update(line.key, { narration: e.target.value })}
@@ -445,13 +446,11 @@ function JournalForm({
             required
             value={date}
             onChange={setDate}
-            size="sm"
           />
           <TextField
             label={t('vouchers.referenceNo')}
             value={referenceNumber}
             onChange={setReferenceNumber}
-            size="sm"
           />
           <SelectField
             label={t('vouchers.type')}
@@ -474,7 +473,6 @@ function JournalForm({
                     { value: VoucherType.contra, label: t('voucherTypes.Contra') },
                   ]
             }
-            size="sm"
           />
         </div>
 
@@ -971,7 +969,10 @@ function PendingBills({
                   <td className="px-2 py-1 font-mono">{bill.billNumber}</td>
                   <td className="px-2 py-1">{bill.billDate}</td>
                   <td
-                    className={clsx('px-2 py-1', bill.daysOverdue > 0 && 'text-red-600')}
+                    className={clsx(
+                      'px-2 py-1',
+                      bill.daysOverdue > 0 && 'text-red-600 dark:text-red-400',
+                    )}
                   >
                     {bill.dueDate}
                     {bill.daysOverdue > 0 ? ` (${bill.daysOverdue}d)` : ''}
@@ -1419,6 +1420,7 @@ function MoneyForm({
   const narrationControl = (line: MoneyLine): React.JSX.Element => (
     <input
       aria-label={t('vouchers.lineNarration')}
+      placeholder={narrow ? t('vouchers.lineNarration') : undefined}
       className="field-input-sm w-full"
       value={line.narration}
       onChange={(e) => update(line.key, { narration: e.target.value })}
@@ -1468,13 +1470,11 @@ function MoneyForm({
             required
             value={date}
             onChange={setDate}
-            size="sm"
           />
           <TextField
             label={t('vouchers.referenceNo')}
             value={reference}
             onChange={setReference}
-            size="sm"
           />
           <Field
             label={
@@ -1492,7 +1492,6 @@ function MoneyForm({
               }}
               options={accountOptions}
               disabled={ledgers.isPending}
-              size="sm"
               label={
                 direction === 'payment'
                   ? t('vouchers.paidFrom')
@@ -1506,7 +1505,6 @@ function MoneyForm({
               value={mode}
               onChange={(value) => setMode(value || 'Cash')}
               options={modeOptions}
-              size="sm"
               label={t('vouchers.paymentMode')}
             />
           </Field>
@@ -1522,25 +1520,21 @@ function MoneyForm({
               required
               value={cheque.number}
               onChange={(value) => setCheque({ ...cheque, number: value })}
-              size="sm"
             />
             <TextField
               label={t('vouchers.chequeAccountNumber')}
               value={cheque.accountNumber}
               onChange={(value) => setCheque({ ...cheque, accountNumber: value })}
-              size="sm"
             />
             <DateField
               label={t('vouchers.chequeDate')}
               value={cheque.date || date}
               onChange={(value) => setCheque({ ...cheque, date: value })}
-              size="sm"
             />
             <TextField
               label={t('vouchers.inFavourOf')}
               value={cheque.inFavourOf}
               onChange={(value) => setCheque({ ...cheque, inFavourOf: value })}
-              size="sm"
             />
           </fieldset>
         )}
@@ -1552,7 +1546,6 @@ function MoneyForm({
                 value={onlineMethod}
                 onChange={(value) => setOnlineMethod(value)}
                 options={methodOptions}
-                size="sm"
                 label={t('vouchers.onlineMethod')}
                 placeholder={t('common.choose')}
               />
@@ -1569,8 +1562,7 @@ function MoneyForm({
               label={t('vouchers.cardType')}
               value={card.type}
               onChange={(value) => setCard({ ...card, type: value })}
-              placeholder="Visa, Mastercard…"
-              size="sm"
+              placeholder={t('vouchers.cardTypeHint')}
             />
             <TextField
               label={t('vouchers.cardLastDigits')}
@@ -1578,13 +1570,11 @@ function MoneyForm({
               onChange={(value) =>
                 setCard({ ...card, lastDigits: value.replace(/\D/g, '').slice(0, 4) })
               }
-              size="sm"
             />
             <TextField
               label={t('vouchers.cardApproval')}
               value={card.approval}
               onChange={(value) => setCard({ ...card, approval: value })}
-              size="sm"
             />
           </fieldset>
         )}

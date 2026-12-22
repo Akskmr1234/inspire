@@ -6,6 +6,10 @@ import type { ProductSummary } from '@/lib/products';
 import type { SalesRateType } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
 
+/** What a product is, by wire value: only a stock item is counted. */
+const STOCK_ITEM = 1;
+const SERVICE_ITEM = 2;
+
 export interface TouchProductGridProps {
   readonly products: readonly ProductSummary[];
   readonly onSelectProduct: (product: ProductSummary) => void;
@@ -121,7 +125,7 @@ export function TouchProductGrid({
             className={clsx(
               'px-2.5 py-1 rounded-full whitespace-nowrap font-medium transition-colors text-xs shrink-0',
               selectedCategory === 'all'
-                ? 'bg-brand-500 text-white shadow-2xs'
+                ? 'bg-brand-600 text-white shadow-2xs'
                 : 'bg-surface-2 text-ink-muted hover:text-ink hover:bg-surface-3',
             )}
           >
@@ -137,7 +141,7 @@ export function TouchProductGrid({
               className={clsx(
                 'px-2.5 py-1 rounded-full whitespace-nowrap font-medium transition-colors text-xs shrink-0',
                 selectedCategory === cat.id
-                  ? 'bg-brand-500 text-white shadow-2xs'
+                  ? 'bg-brand-600 text-white shadow-2xs'
                   : 'bg-surface-2 text-ink-muted hover:text-ink hover:bg-surface-3',
               )}
             >
@@ -202,7 +206,7 @@ export function TouchProductGrid({
                     </span>
                     {inCart > 0 && (
                       <span
-                        className="shrink-0 badge bg-brand-500 text-white font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs"
+                        className="shrink-0 badge bg-brand-600 text-white font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs"
                         title={`${inCart} ${t('sales.inCart')}`}
                       >
                         ×{inCart}
@@ -222,7 +226,16 @@ export function TouchProductGrid({
                     </div>
 
                     <div className="flex items-center justify-between text-[10px]">
-                      {stock > 0 ? (
+                      {product.itemType !== STOCK_ITEM ? (
+                        // Never on hand, so never out of stock: it can always be sold.
+                        <span className="text-ink-muted font-medium">
+                          {t(
+                            product.itemType === SERVICE_ITEM
+                              ? 'products.itemService'
+                              : 'products.itemNonStock',
+                          )}
+                        </span>
+                      ) : stock > 0 ? (
                         <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                           {stock} {t('sales.inStock')}
                         </span>

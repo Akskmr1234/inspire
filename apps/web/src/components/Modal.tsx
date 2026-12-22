@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
 import { IconClose, IconDocument } from '@/components/icons';
+import { focusFirstField } from '@/lib/firstField';
 import { useMenuLeaveGuard } from '@/lib/leaveGuard';
 import { shortcutFor, shortcutProps, type EntryAction } from '@/lib/shortcuts';
 
@@ -211,6 +212,7 @@ export function Modal({
               Prevent outside clicks or interactions from closing the modal; it
               should only close via explicit user close actions or submission.
             */
+            onOpenAutoFocus={focusFirstField}
             onPointerDownOutside={(event) => event.preventDefault()}
             onInteractOutside={(event) => event.preventDefault()}
             className={clsx(

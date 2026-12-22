@@ -563,14 +563,15 @@ function PasswordCard(): React.JSX.Element {
           onChange={(e) => setConfirm(e.target.value)}
         />
         {mismatch && (
-          <p className="field-hint text-red-600">{t('changePassword.mismatch')}</p>
+          <p className="field-hint text-red-600 dark:text-red-400">
+            {t('changePassword.mismatch')}
+          </p>
         )}
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-ink-muted">
+      <label className="field-check text-ink-muted">
         <input
           type="checkbox"
-          className="field-check"
           checked={show}
           onChange={(e) => setShow(e.target.checked)}
         />

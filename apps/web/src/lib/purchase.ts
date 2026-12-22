@@ -215,7 +215,6 @@ export async function getPurchaseInvoice(id: string): Promise<PurchaseInvoiceDet
   return request<PurchaseInvoiceDetail>(`/purchase/invoices/${id}`);
 }
 
-/** Enters a document as a draft. Nothing moves until it is posted. */
 /** What the entry screen sends, for a new document or a correction. */
 export interface PurchaseInvoiceInput {
   readonly date: string;
@@ -243,8 +242,14 @@ export interface PurchaseInvoiceInput {
   readonly onlinePaymentType?: string | null;
 }
 
+/**
+ * Enters a document as a draft, or posts it in the same step where asked.
+ *
+ * Posting with it is all or nothing: refused, no draft is left behind, so putting it right
+ * and saving again enters it once.
+ */
 export async function createPurchaseInvoice(
-  input: PurchaseInvoiceInput,
+  input: PurchaseInvoiceInput & { readonly post?: boolean },
 ): Promise<PurchaseInvoiceHeader> {
   return request<PurchaseInvoiceHeader>('/purchase/invoices', {
     method: 'POST',

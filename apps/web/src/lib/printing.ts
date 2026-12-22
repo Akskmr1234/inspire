@@ -62,6 +62,7 @@ export interface PrintTemplate {
     readonly reference: boolean;
     readonly narration: boolean;
     readonly productCode: boolean;
+    readonly batch: boolean;
     readonly serials: boolean;
     readonly amountInWords: boolean;
     readonly signatures: boolean;
@@ -150,6 +151,7 @@ const FULL_SHOW: PrintTemplate['show'] = {
   reference: true,
   narration: true,
   productCode: true,
+  batch: true,
   serials: true,
   amountInWords: true,
   signatures: true,
@@ -355,6 +357,9 @@ export interface PrintGoodsLine {
   /** Printed above the description when the document prints in Arabic and English. */
   readonly descriptionArabic?: string | null;
   readonly code: string | null;
+  /** The batch it came out of or went into, and when that expires. */
+  readonly batch?: string | null;
+  readonly expiresOn?: string | null;
   readonly serials: readonly string[];
   readonly quantity: number;
   readonly unit: string | null;
@@ -569,6 +574,8 @@ export function printableSale(
         description: product?.description ?? '—',
         descriptionArabic: product?.descriptionArabic ?? null,
         code: product?.code ?? null,
+        batch: line.batchNumber,
+        expiresOn: line.expiresOn,
         serials: line.serialNumbers ?? [],
         quantity: line.quantity,
         unit: product?.stockUnitCode ?? null,
@@ -621,6 +628,8 @@ export function printablePurchase(
         description: product?.description ?? '—',
         descriptionArabic: product?.descriptionArabic ?? null,
         code: product?.code ?? null,
+        batch: line.batchNumber,
+        expiresOn: line.expiresOn,
         serials: line.serialNumbers,
         quantity: line.quantity,
         unit: product?.stockUnitCode ?? null,

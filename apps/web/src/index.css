@@ -279,7 +279,8 @@
     --app-line-strong: oklch(0.845 0.012 260);
     --app-ink: oklch(0.2 0.024 260);
     --app-ink-muted: oklch(0.48 0.022 260);
-    --app-ink-subtle: oklch(0.62 0.018 260);
+    /* The faintest ink that is still text: 4.5:1 or better on every surface here. */
+    --app-ink-subtle: oklch(0.53 0.02 260);
 
     /* The header, sidebar and any floating panel sit on a translucent version of
        the surface with a blur behind them, so content scrolling underneath is
@@ -332,7 +333,7 @@
     --app-line-strong: oklch(0.355 0.027 264);
     --app-ink: oklch(0.97 0.005 264);
     --app-ink-muted: oklch(0.75 0.018 264);
-    --app-ink-subtle: oklch(0.62 0.02 264);
+    --app-ink-subtle: oklch(0.66 0.02 264);
 
     --app-glass: oklch(0.195 0.022 264 / 0.85);
 
@@ -372,6 +373,41 @@
 
   html[dir='rtl'] body {
     font-family: var(--font-arabic);
+  }
+
+  /*
+    Records keyed in English, on a screen that reads right to left.
+
+    Set in the page's direction, whatever has no letters of its own to go by moves to
+    the wrong side: -200.13 is drawn 200.13-, a company's full stop goes before its
+    name, @admin becomes admin@, and a date swaps its ends. So a cell, a field and a
+    figure each take their direction from what they hold, first letter first, and
+    anything with no letters - a figure, a date - reads left to right as it always
+    does. Arabic is not affected: its first letter is Arabic.
+
+    The side things are aligned to stays with the page. `start` and `end` would follow
+    the text instead, and a column of names would be ragged at both edges - so in this
+    direction they are the sides themselves: see the two utilities by the same names.
+  */
+  html[dir='rtl'],
+  [dir='rtl'] :is(input, textarea, select) {
+    text-align: right;
+  }
+
+  [dir='rtl']
+    :is(td, dd, input, textarea, select, option, .tabular-nums, .font-mono, .bidi-text) {
+    unicode-bidi: plaintext;
+  }
+
+  /* It is not inherited, so a name in a box of its own inside the cell - under a tree's
+     arrow, over its code - and the hint inside an empty field are each told as well. */
+  [dir='rtl'] :is(td, dd, .bidi-text) :is(span, div, p, a, button, b, strong, small),
+  [dir='rtl'] ::placeholder {
+    unicode-bidi: plaintext;
+  }
+
+  [dir='rtl'] [dir='ltr'] {
+    text-align: left;
   }
 
   body {
@@ -565,7 +601,7 @@
     rather than squeezing it into a column a word wide beside them.
   */
   .page-header {
-    @apply flex flex-wrap items-start justify-between gap-x-4 gap-y-3;
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-3;
   }
 
   /*
@@ -649,6 +685,12 @@
     @apply w-full text-sm;
   }
 
+  /* Captioned as every list and report is, so a table does not change its voice
+     between the list of bills and the lines of one. */
+  .line-table thead th {
+    @apply text-[11px] font-semibold tracking-wider text-ink-muted uppercase;
+  }
+
   /* Clear of the header and the totals row held over the lines, when a line is
      scrolled to: a scanned one, or one just added. */
   .line-table tbody tr {
@@ -678,12 +720,81 @@
   }
 
   /*
+    The boxes along the top of a document: who, when, how they pay, the number, the
+    warehouse, the scan box.
+
+    Each takes a share of the row in twenty-fourths, not a column of an even grid. Eight
+    even columns cut the year off the date and the name off the warehouse at a laptop's
+    width, while the number beside them had room to spare. The shares still line the rows
+    up under one another, a row short of its full width is stretched over it, and the scan
+    box takes all that its row has left. They go by the window's own width, which beside
+    the menu is a good deal less than the screen's.
+  */
+  .invoice-fields {
+    --fields-gap: 0.625rem;
+    @apply flex flex-wrap items-start;
+    gap: 0.75rem var(--fields-gap);
+  }
+
+  .invoice-fields > * {
+    --share: 12;
+    min-width: 0;
+    /* A twentieth of a pixel under its share, so rounding never pushes the last box of
+       a full row onto the next. */
+    flex: 1 1
+      calc((100% + var(--fields-gap)) * var(--share) / 24 - var(--fields-gap) - 0.05px);
+  }
+
+  .invoice-fields > :is(.invoice-party, .invoice-scan) {
+    --share: 24;
+  }
+
+  @container (width >= 40rem) {
+    .invoice-fields > * {
+      --share: 6;
+      max-width: calc((100% + var(--fields-gap)) * var(--share) / 16 - var(--fields-gap));
+    }
+
+    .invoice-fields > .invoice-party {
+      --share: 12;
+    }
+
+    .invoice-fields > .invoice-scan {
+      --share: 6;
+      flex-grow: 100;
+      max-width: none;
+    }
+  }
+
+  @container (width >= 62rem) {
+    .invoice-fields > * {
+      --share: 3;
+    }
+
+    .invoice-fields > .invoice-party {
+      --share: 6;
+    }
+
+    .invoice-fields > .invoice-pick {
+      --share: 4;
+    }
+
+    .invoice-fields > .invoice-scan {
+      --share: 5;
+    }
+  }
+
+  /*
     The invoice's own fields, a size smaller on a short screen: the boxes, the buttons
     joined to them, and the gap under each caption. Here rather than on each control,
     because the pickers, the date and the scan box are drawn by components shared
     with every other form, which keep their full height.
   */
   @media (width >= 64rem) and (height < 56rem) {
+    .invoice-fields {
+      row-gap: 0.5rem;
+    }
+
     .invoice-fields .field-input {
       @apply min-h-9 py-1.5;
     }
@@ -722,6 +833,30 @@
     @apply rounded-xl border border-line bg-surface-2 px-3 py-2.5 sm:px-4;
   }
 
+  /* A report's filters on one side and its views on the other, one under the other once
+     they no longer fit on a line. */
+  .filter-row {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+
+  /* The choice between ways of looking at one report: a pill per view, the chosen one
+     raised. */
+  .view-switch {
+    @apply ms-auto inline-flex max-w-full flex-wrap items-center gap-0.5
+           rounded-xl border border-line bg-surface-3 p-1 max-sm:ms-0 max-sm:w-full;
+  }
+
+  .view-switch-option {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1
+           text-xs font-semibold whitespace-nowrap text-ink-muted transition
+           hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-500/40
+           max-sm:min-h-9 max-sm:flex-1;
+
+    &.is-chosen {
+      @apply bg-surface text-ink shadow-xs;
+    }
+  }
+
   .page-title {
     @apply text-lg font-semibold tracking-tight text-ink sm:text-xl;
   }
@@ -746,8 +881,10 @@
     @apply truncate text-sm font-semibold tracking-tight text-ink sm:text-base;
   }
 
+  /* Has what the title leaves, and no more: when there is not room for both it is this
+     that is cut, not the name of the screen. */
   .topbar-subtitle {
-    @apply truncate text-xs text-ink-muted;
+    @apply truncate text-xs text-ink-muted sm:flex-1 sm:basis-0;
   }
 
   /*
@@ -992,6 +1129,18 @@
     @apply min-h-8 rounded-lg px-2.5 py-1;
   }
 
+  /* Nor does the arrow of a box with suggestions push its figure out of line with the
+     boxes above and below it: the list still opens as it is typed into. */
+  input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+
+  /* The browser keeps 24px clear between a date and its calendar button, which in a box
+     of a dozen to a window is the year. */
+  :is(.field-input, .field-input-sm)::-webkit-calendar-picker-indicator {
+    margin-inline-start: 0.25rem;
+  }
+
   /* Custom SVG dropdown chevron for select elements, styled identically to SearchSelect. */
   .field-input:is(select),
   .field-input-sm:is(select) {
@@ -1033,6 +1182,11 @@
     select:is(.field-input, .field-input-sm):not([multiple], [size]),
     select:is(.field-input, .field-input-sm):not([multiple], [size])::picker(select) {
       appearance: base-select;
+    }
+
+    /* Drawn this way, its words start at the top of the box rather than the middle. */
+    select:is(.field-input, .field-input-sm):not([multiple], [size]) {
+      align-content: center;
     }
 
     /* The box keeps its own chevron, drawn as before. */
@@ -1442,6 +1596,14 @@
 
   .table tbody td {
     @apply px-3 py-2 text-ink;
+  }
+
+  /* A list has up to a dozen columns and a laptop to fit them on, so its cells stand a
+     little closer than a report's until there is room to spread. */
+  @media (max-width: 95.99rem) {
+    .grid-table :is(thead th, tbody td) {
+      @apply px-2.5;
+    }
   }
 
   .table tbody tr {
@@ -2013,6 +2175,20 @@
 }
 
 /* A row that scrolls sideways under a finger without a scrollbar across it. */
+/* The sides themselves on a right-to-left page, where a cell takes its direction from
+   its text and `start` would follow it to the other edge of the column. */
+@utility text-start {
+  &:where([dir='rtl'] *) {
+    text-align: right;
+  }
+}
+
+@utility text-end {
+  &:where([dir='rtl'] *) {
+    text-align: left;
+  }
+}
+
 @utility no-scrollbar {
   scrollbar-width: none;
 
@@ -2061,6 +2237,20 @@
     pointer-events: none;
   }
 
+  /* Many to a row along the top of a document, the boxes give their words what they can
+     of their width. */
+  .invoice-fields .field-label {
+    inset-inline: calc(0.625rem + 1px);
+  }
+
+  .invoice-fields .field-input:not([class*='ps-']) {
+    padding-inline-start: 0.625rem;
+  }
+
+  .invoice-fields .field-input:not([class*='pe-'], select) {
+    padding-inline-end: 0.625rem;
+  }
+
   /* The field the caption is lifted onto is what it is placed against. */
   :has(
     > .field-label + .field-input,
@@ -2093,7 +2283,8 @@
   */
   :has(
       > .field > .field-label + .field-input,
-      > .field > .field-label + * > .field-input:first-child
+      > .field > .field-label + * > .field-input:first-child,
+      > .field > .field-label + * > svg:first-child + .field-input
     )
     > :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-danger):not(.btn-sm, .btn-xs) {
     min-height: 3.25rem;
@@ -2178,7 +2369,7 @@
     }
 
     .line-table tbody tr {
-      @apply mb-2 rounded-xl border border-line bg-surface-2 p-2;
+      @apply relative mb-2 rounded-xl border border-line bg-surface-2 p-2;
       /* The border on the row itself; the hairline between rows would draw twice. */
       border-top-width: 1px;
     }
@@ -2212,7 +2403,7 @@
     }
 
     .line-table tbody td {
-      @apply grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-2 px-0 py-1;
+      @apply grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-x-2 gap-y-0 px-0 py-1;
       min-width: 0;
     }
 
@@ -2228,7 +2419,22 @@
       /* In the face of the captions, not of the cell: a figure's cell is set in
          the monospaced face, and its caption came out in it too. */
       font-family: var(--font-sans);
+      /* Beside everything in the cell: what follows the first item stays under it,
+         rather than starting again below the caption. */
+      grid-row: 1 / span 12;
       @apply text-xs font-medium text-ink-muted;
+    }
+
+    /* Nor does a caption stand over nothing, before a product is chosen. */
+    .line-table tbody td[data-label]:empty {
+      @apply hidden;
+    }
+
+    /* Nor over a box that is waiting for its product. The box is still there to take
+       the cursor, and shows itself when it does. */
+    .line-table tbody td:has([data-concealed]):not(:focus-within) {
+      @apply absolute size-px overflow-hidden p-0;
+      clip-path: inset(50%);
     }
 
     /* The cells that caption nothing sit whole, not in two halves. */

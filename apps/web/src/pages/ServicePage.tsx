@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -41,7 +41,6 @@ import { SalesPaymentMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
 import { usePartyOption } from '@/lib/partyLabel';
 
 const STATUS_KEYS: Record<number, string> = {
@@ -139,7 +138,12 @@ export function JobCardsPage(): React.JSX.Element {
     },
     { key: 'date', header: t('service.date'), value: (row) => row.date },
     { key: 'customer', header: t('service.customer'), value: (row) => row.customerName },
-    { key: 'mobile', header: t('service.mobile'), value: (row) => row.mobile ?? '' },
+    {
+      key: 'mobile',
+      yields: 4,
+      header: t('service.mobile'),
+      value: (row) => row.mobile ?? '',
+    },
     {
       key: 'device',
       header: t('service.device'),
@@ -148,17 +152,25 @@ export function JobCardsPage(): React.JSX.Element {
     },
     {
       key: 'serial',
+      yields: 1,
       header: t('service.serialNumber'),
       value: (row) => row.serialNumber ?? '',
     },
-    { key: 'fault', header: t('service.fault'), value: (row) => row.fault ?? '' },
+    {
+      key: 'fault',
+      yields: 2,
+      header: t('service.fault'),
+      value: (row) => row.fault ?? '',
+    },
     {
       key: 'technician',
+      yields: 3,
       header: t('service.technician'),
       value: (row) => row.technicianName ?? '',
     },
     {
       key: 'estimatedOn',
+      yields: 5,
       header: t('service.estimatedOn'),
       value: (row) => row.estimatedOn ?? '',
     },
@@ -183,6 +195,7 @@ export function JobCardsPage(): React.JSX.Element {
     },
     {
       key: 'invoice',
+      yields: 1,
       header: t('service.invoice'),
       value: (row) =>
         row.salesInvoiceStatus === 3 ? '' : (row.salesInvoiceNumber ?? ''),
@@ -197,7 +210,7 @@ export function JobCardsPage(): React.JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t('service.searchHint')}
-          className="field-input-sm min-w-56"
+          className="field-input min-w-56"
         />
       </Labelled>
       <Labelled label={t('service.statusLabel')}>
@@ -205,7 +218,6 @@ export function JobCardsPage(): React.JSX.Element {
           value={status === '' ? '' : String(status)}
           onChange={(next) => setStatus(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('service.statusLabel')}
           placeholder={t('service.allStatuses')}
           options={Object.entries(STATUS_KEYS).map(([value, key]) => ({
@@ -219,7 +231,7 @@ export function JobCardsPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -227,7 +239,7 @@ export function JobCardsPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
     </div>
@@ -241,6 +253,8 @@ export function JobCardsPage(): React.JSX.Element {
             {notice && <Alert tone="ok">{notice}</Alert>}
             <DataGrid
               gridKey="job-cards"
+              // The box above looks through every job card, this one only at these.
+              hideSearch
               rows={rows}
               columns={columns}
               rowKey={(row) => row.id}
@@ -933,7 +947,15 @@ function JobCardForm({
       </Panel>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold">{t('service.partsAndLabour')}</h3>
+        <LinesHeading
+          title={t('service.partsAndLabour')}
+          count={lines.filter((line) => line.productId).length}
+          onAdd={
+            !linesLocked && editable
+              ? () => setLines((current) => [...current, blankLine()])
+              : undefined
+          }
+        />
         {linesLocked && card && (
           <p className="text-xs text-ink-muted">{t('service.linesLocked')}</p>
         )}
@@ -1004,6 +1026,7 @@ function JobCardForm({
                           productId={line.productId}
                           warehouseId={draft.warehouseId}
                           value={line.batchId}
+                          pickOnly
                           onChange={(batchId) => updateLine(line.key, { batchId })}
                         />
                       ) : (
@@ -1088,16 +1111,6 @@ function JobCardForm({
             </tfoot>
           </table>
         </div>
-        {!linesLocked && editable && (
-          <button
-            {...shortcutProps('add-line')}
-            type="button"
-            onClick={() => setLines((current) => [...current, blankLine()])}
-            className="btn-secondary"
-          >
-            {t('stock.addLine')}
-          </button>
-        )}
       </div>
 
       {error && <Alert tone="error">{error}</Alert>}

@@ -77,7 +77,7 @@ export function TaxReturnsPage(): React.JSX.Element {
         setRange({ from, to });
       }}
     >
-      <div>
+      <div className="field">
         <label htmlFor="tax-from" className="field-label">
           {t('reports.from')}
         </label>
@@ -90,7 +90,7 @@ export function TaxReturnsPage(): React.JSX.Element {
         />
       </div>
 
-      <div>
+      <div className="field">
         <label htmlFor="tax-to" className="field-label">
           {t('reports.to')}
         </label>

@@ -150,7 +150,7 @@ export function NeedsAttention(): React.JSX.Element | null {
   return (
     <section className="card card-body space-y-3">
       <header className="flex items-center gap-2">
-        <span className="grid size-7 place-items-center rounded-lg bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+        <span className="grid size-7 place-items-center rounded-lg bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
           <IconBell className="size-4" />
         </span>
         <div>

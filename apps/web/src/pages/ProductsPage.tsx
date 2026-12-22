@@ -146,14 +146,24 @@ export function ProductsPage(): React.JSX.Element {
       value: (row) => row.descriptionArabic ?? '',
       hiddenByDefault: true,
     },
-    { key: 'category', header: t('products.category'), value: (row) => row.categoryName },
+    {
+      key: 'category',
+      yields: 3,
+      header: t('products.category'),
+      value: (row) => row.categoryName,
+    },
     {
       key: 'brand',
       header: t('products.brand'),
       value: (row) => row.brandName ?? '',
       hiddenByDefault: true,
     },
-    { key: 'unit', header: t('products.stockUnit'), value: (row) => row.stockUnitCode },
+    {
+      key: 'unit',
+      yields: 2,
+      header: t('products.stockUnit'),
+      value: (row) => row.stockUnitCode,
+    },
     {
       key: 'stock',
       header: t('products.stock'),
@@ -171,6 +181,7 @@ export function ProductsPage(): React.JSX.Element {
     },
     {
       key: 'cost',
+      yields: 5,
       header: t('products.cost'),
       value: (row) => row.cost,
       numeric: true,
@@ -196,12 +207,14 @@ export function ProductsPage(): React.JSX.Element {
     },
     {
       key: 'barcodes',
+      yields: 1,
       header: t('products.barcodes'),
       value: (row) => row.barcodeCount,
       numeric: true,
     },
     {
       key: 'tracking',
+      yields: 4,
       header: t('products.tracking'),
       value: (row) =>
         [

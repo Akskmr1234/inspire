@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconLayers } from '@/components/icons';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
+import { ShortcutHints } from '@/components/ShortcutHints';
 import {
-  AddLineButton,
+  InvoiceActions,
+  InvoiceBody,
+  InvoiceCard,
   LineNumberCell,
   LineNumberHeader,
+  LinesHeading,
   moveOnEnter,
   NumberCell,
   RemoveLineButton,
@@ -16,6 +20,7 @@ import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
+import { StatusBadge } from '@/components/StatusBadge';
 import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
 import {
   SerialLineSummary,
@@ -123,8 +128,13 @@ export function BomsPage(): React.JSX.Element {
           name={row.productName}
           thumbnails={thumbnails}
         >
-          <button type="button" onClick={() => void open(row.id)} className="cell-link">
-            <span className="font-mono text-xs">{row.productCode}</span> {row.productName}
+          <button
+            type="button"
+            onClick={() => void open(row.id)}
+            className="cell-link flex-wrap gap-x-2 text-start"
+          >
+            <span>{row.productCode}</span>
+            <span className="font-sans">{row.productName}</span>
           </button>
         </ProductPictureLabel>
       ),
@@ -154,25 +164,19 @@ export function BomsPage(): React.JSX.Element {
       key: 'active',
       header: t('boms.status'),
       value: (row) => (row.isActive ? t('boms.active') : t('boms.withdrawn')),
+      render: (row) => (
+        <StatusBadge
+          tone={row.isActive ? 'success' : 'neutral'}
+          label={row.isActive ? t('boms.active') : t('boms.withdrawn')}
+          struck={!row.isActive}
+        />
+      ),
     },
   ];
 
-  const controls = (
-    <div className="toolbar">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={showInactive}
-          onChange={(event) => setShowInactive(event.target.checked)}
-        />
-        {t('boms.showWithdrawn')}
-      </label>
-    </div>
-  );
-
   return (
     <>
-      <ReportFrame title={t('nav.boms')} controls={controls} query={query}>
+      <ReportFrame title={t('nav.boms')} query={query}>
         {(rows) => (
           <div className="space-y-3">
             {error && !editing && <Alert tone="error">{error}</Alert>}
@@ -183,6 +187,16 @@ export function BomsPage(): React.JSX.Element {
               columns={columns}
               rowKey={(row) => row.id}
               emptyMessage={t('boms.none')}
+              filters={
+                <label className="field-check text-xs whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={showInactive}
+                    onChange={(event) => setShowInactive(event.target.checked)}
+                  />
+                  {t('boms.showWithdrawn')}
+                </label>
+              }
               actions={
                 can('inventory:product:create') ? (
                   <GridAction label={t('boms.new')} onClick={() => setEditing('new')} />
@@ -383,19 +397,11 @@ function BomForm({
 
       {/* Laid out as a sale's items are: the same header, numbered lines, the number
           boxes waiting for a product, Enter to the next box and a new line at the end. */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-ink">
-          {t('boms.components')}{' '}
-          <span className="text-xs font-normal text-ink-muted">
-            {t('invoice.itemCount', {
-              count: lines.filter((line) => line.productId).length,
-            })}
-          </span>
-        </span>
-        <AddLineButton
-          onClick={() => setLines((current) => [...current, blankComponent()])}
-        />
-      </div>
+      <LinesHeading
+        title={t('boms.components')}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => setLines((current) => [...current, blankComponent()])}
+      />
       <div
         className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
         onKeyDown={moveOnEnter}
@@ -572,7 +578,6 @@ function blankRunLine(): RunLine {
 function ProductionEntry({
   warehouses,
   busy,
-  onCancel,
   onSubmit,
 }: StockEntryProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -588,6 +593,7 @@ function ProductionEntry({
   const [used, setUsed] = useState<readonly RunLine[]>([blankRunLine()]);
   const [problem, setProblem] = useState<string | null>(null);
   const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   const boms = useQuery<readonly BomSummary[], ApiError>({
     queryKey: ['boms', false],
@@ -667,7 +673,8 @@ function ProductionEntry({
 
   return (
     <form
-      className="space-y-4"
+      ref={form}
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault();
 
@@ -711,95 +718,104 @@ function ProductionEntry({
         });
       }}
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <label className="block">
-          <span className="field-label">{t('stock.date')}</span>
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className="field-input"
-            required
-          />
-        </label>
-        <label className={godownsOn ? 'block' : 'hidden'}>
-          <span className="field-label">{t('stock.warehouse')}</span>
-          <SearchSelect
-            value={warehouseId}
-            onChange={setWarehouseId}
-            label={t('stock.warehouse')}
-            placeholder={t('stock.choose')}
-            options={warehouses.map((warehouse) => ({
-              value: warehouse.id,
-              label: warehouse.name,
-            }))}
-          />
-        </label>
-        <label className="block">
-          <span className="field-label">{t('stock.narration')}</span>
-          <input
-            value={narration}
-            onChange={(event) => setNarration(event.target.value)}
-            className="field-input"
-          />
-        </label>
-      </div>
+      <InvoiceBody>
+        {problem && <Alert tone="error">{problem}</Alert>}
 
-      <RunLines
-        title={t('production.made')}
-        lines={made}
-        products={products}
-        options={options}
-        batched={batched}
-        warehouseId={warehouseId}
-        outgoing={false}
-        onChange={setMade}
+        <InvoiceCard>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <label className="block">
+                <span className="field-label">{t('stock.date')}</span>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => setDate(event.target.value)}
+                  className="field-input"
+                  required
+                />
+              </label>
+              <label className={godownsOn ? 'block' : 'hidden'}>
+                <span className="field-label">{t('stock.warehouse')}</span>
+                <SearchSelect
+                  value={warehouseId}
+                  onChange={setWarehouseId}
+                  label={t('stock.warehouse')}
+                  placeholder={t('stock.choose')}
+                  options={warehouses.map((warehouse) => ({
+                    value: warehouse.id,
+                    label: warehouse.name,
+                  }))}
+                />
+              </label>
+              <label className="block">
+                <span className="field-label">{t('stock.narration')}</span>
+                <input
+                  value={narration}
+                  onChange={(event) => setNarration(event.target.value)}
+                  className="field-input"
+                />
+              </label>
+            </div>
+
+            <RunLines
+              title={t('production.made')}
+              lines={made}
+              products={products}
+              options={options}
+              batched={batched}
+              warehouseId={warehouseId}
+              outgoing={false}
+              onChange={setMade}
+            />
+
+            <RunLines
+              title={t('production.used')}
+              actions={
+                <>
+                  {filledFrom && (
+                    <span className="text-xs text-ink-muted">
+                      {t('production.filledFrom', { products: filledFrom })}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!hasBom}
+                    onClick={() => void fillFromBoms(made)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('production.fillFromBom')}
+                  </button>
+                </>
+              }
+              lines={used}
+              products={products}
+              options={options}
+              batched={batched}
+              warehouseId={warehouseId}
+              outgoing
+              onHand={onHand}
+              onChange={setUsed}
+            />
+          </div>
+        </InvoiceCard>
+      </InvoiceBody>
+
+      <InvoiceActions
+        hints={<ShortcutHints actions={['scan', 'add-line', 'save']} />}
+        primary={{
+          label: busy ? t('common.saving') : t('production.post'),
+          onClick: () => form.current?.requestSubmit(),
+          shortcut: 'save',
+          disabled: busy,
+        }}
       />
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          disabled={!hasBom}
-          onClick={() => void fillFromBoms(made)}
-          className="btn-secondary btn-sm"
-        >
-          {t('production.fillFromBom')}
-        </button>
-        {filledFrom && (
-          <span className="text-xs text-ink-muted">
-            {t('production.filledFrom', { products: filledFrom })}
-          </span>
-        )}
-      </div>
-
-      <RunLines
-        title={t('production.used')}
-        lines={used}
-        products={products}
-        options={options}
-        batched={batched}
-        warehouseId={warehouseId}
-        outgoing
-        onHand={onHand}
-        onChange={setUsed}
-      />
-
-      {problem && <Alert tone="error">{problem}</Alert>}
-
-      <div className="form-actions">
-        <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
-          {t('products.cancel')}
-        </button>
-        <button type="submit" disabled={busy} className="btn-primary">
-          {t('production.post')}
-        </button>
-      </div>
     </form>
   );
 }
 
 function RunLines({
   title,
+  actions,
   lines,
   products,
   options,
@@ -810,6 +826,8 @@ function RunLines({
   onChange,
 }: {
   readonly title: string;
+  /** Another way of filling these lines, beside the button that adds one. */
+  readonly actions?: React.ReactNode;
   readonly lines: readonly RunLine[];
   /** What a scanned code is looked up in. */
   readonly products: readonly ProductSummary[];
@@ -836,9 +854,14 @@ function RunLines({
 
   return (
     <section className="space-y-2">
-      <div>
-        <h3 className="text-sm font-semibold text-ink">{title}</h3>
-      </div>
+      <LinesHeading
+        title={title}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => onChange([...lines, blankRunLine()])}
+        keyed={!outgoing}
+      >
+        {actions}
+      </LinesHeading>
       <BarcodeScan
         products={products}
         onScan={(product) => {
@@ -927,6 +950,7 @@ function RunLines({
                             productId={line.productId}
                             warehouseId={warehouseId}
                             value={line.batchId}
+                            pickOnly
                             onChange={(batchId, batch) =>
                               update(line.key, {
                                 batchId,
@@ -993,10 +1017,6 @@ function RunLines({
           </tbody>
         </table>
       </div>
-      <div>
-        <AddLineButton onClick={() => onChange([...lines, blankRunLine()])} />
-      </div>
-
       {namedLine && (
         <SerialPickerDialog
           productId={namedLine.productId}

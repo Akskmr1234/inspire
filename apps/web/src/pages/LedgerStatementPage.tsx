@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { DateRangeControls, EmptyState, ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
+import { VoucherLink } from '@/components/VoucherView';
 import type { ApiError } from '@/lib/api';
 import {
   fetchLedgerStatement,
@@ -104,17 +105,7 @@ export function LedgerStatementPage(): React.JSX.Element {
         header: t('statement.voucher'),
         value: (line) => line.voucherNumber,
         render: (line) => (
-          <button
-            type="button"
-            className="font-mono text-brand-700 hover:underline dark:text-brand-300"
-            onClick={() =>
-              navigate(
-                `/accounting/voucher-report?posted=${encodeURIComponent(line.voucherNumber)}`,
-              )
-            }
-          >
-            {line.voucherNumber}
-          </button>
+          <VoucherLink voucherId={line.voucherId} number={line.voucherNumber} />
         ),
       },
       {

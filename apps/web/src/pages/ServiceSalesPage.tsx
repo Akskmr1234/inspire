@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
+import { ScanField } from '@/components/BarcodeScan';
 import { SearchSelect } from '@/components/SearchSelect';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import {
@@ -20,7 +21,8 @@ import { useProductThumbnails } from '@/lib/photos';
 import { AdditionalLedgerList } from '@/components/AdditionalLedgerList';
 import { MobileSearch } from '@/components/MobileSearch';
 import { SuggestInput } from '@/components/SuggestInput';
-import { IconBarcode, IconClose, IconPlus } from '@/components/icons';
+import { IconClose } from '@/components/icons';
+import { LinesHeading } from '@/components/invoice/InvoiceLayout';
 import { ApiError } from '@/lib/api';
 import { chargeRows, useChargeSetup } from '@/lib/charges';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
@@ -135,17 +137,20 @@ export function ServiceSalesPage(): React.JSX.Element {
     { key: 'customer', header: t('service.customer'), value: (row) => row.customerName },
     {
       key: 'mobile',
+      yields: 1,
       header: t('serviceSales.mobile1'),
       value: (row) => row.mobile ?? '',
     },
     {
       key: 'item',
+      yields: 3,
       header: t('serviceSales.item'),
       value: (row) =>
         [row.itemName, row.brandName, row.modelNumber].filter(Boolean).join(' · '),
     },
     {
       key: 'technician',
+      yields: 2,
       header: t('service.technician'),
       value: (row) => row.technicianName ?? '',
     },
@@ -214,14 +219,10 @@ export function ServiceSalesPage(): React.JSX.Element {
         }
         actions={
           can('service:job-card:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
+            <GridAction
+              label={t('serviceSales.new')}
               onClick={() => void navigate(`${LIST}/new`)}
-            >
-              {t('serviceSales.new')}
-            </button>
+            />
           )
         }
       />
@@ -817,7 +818,7 @@ function ServiceSaleForm({
             <input
               readOnly
               value={invoiceNumber ?? card?.summary.number ?? t('numbering.issuedOnSave')}
-              className="field-input-sm opacity-70"
+              className="field-input opacity-70"
             />
           </Field>
           <Field label={t('service.salesman')}>
@@ -826,7 +827,6 @@ function ServiceSaleForm({
               onChange={setSalesman}
               options={employees}
               clearable
-              size="sm"
               label={t('service.salesman')}
             />
           </Field>
@@ -836,28 +836,20 @@ function ServiceSaleForm({
               onChange={setAccount}
               options={customerOptions}
               clearable
-              size="sm"
               label={t('service.account')}
               placeholder={t('service.walkIn')}
             />
           </Field>
-          <DateField
-            label={t('service.date')}
-            value={date}
-            onChange={setDate}
-            size="sm"
-          />
+          <DateField label={t('service.date')} value={date} onChange={setDate} />
           <TextField
             label={t('serviceSales.address1')}
             value={customer.addressLine1}
             onChange={(addressLine1) => setCustomer({ ...customer, addressLine1 })}
-            size="sm"
           />
           <TextField
             label={t('service.reference')}
             value={reference}
             onChange={setReference}
-            size="sm"
           />
           <Field label={t('serviceSales.cashCredit')}>
             <select
@@ -865,7 +857,7 @@ function ServiceSaleForm({
               value={paymentMode}
               disabled={locked}
               onChange={(event) => setPaymentMode(Number(event.target.value))}
-              className="field-input-sm"
+              className="field-input"
             >
               <option value={SalesPaymentMode.cash}>{t('paymentModes.cash')}</option>
               <option value={SalesPaymentMode.card}>{t('paymentModes.card')}</option>
@@ -880,7 +872,7 @@ function ServiceSaleForm({
                 value={onlineType}
                 disabled={locked}
                 onChange={(event) => chooseOnline(event.target.value)}
-                className="field-input-sm"
+                className="field-input"
               >
                 <option value="">—</option>
                 {onlineChoices.map((type) => (
@@ -898,7 +890,7 @@ function ServiceSaleForm({
                 value={mode}
                 disabled={locked}
                 onChange={(event) => setMode(Number(event.target.value))}
-                className="field-input-sm"
+                className="field-input"
               >
                 <option value={TaxMode.tax}>{t('serviceSales.tax')}</option>
                 <option value={TaxMode.nonTax}>{t('serviceSales.nonTax')}</option>
@@ -911,7 +903,7 @@ function ServiceSaleForm({
               value={intoId}
               disabled={locked || paymentMode === SalesPaymentMode.credit}
               onChange={(event) => setReceivedInto(event.target.value)}
-              className="field-input-sm"
+              className="field-input"
             >
               {intoOptions.map((ledger) => (
                 <option key={ledger.ledgerId} value={ledger.ledgerId}>
@@ -927,7 +919,7 @@ function ServiceSaleForm({
                 value={warehouseId}
                 disabled={card !== null}
                 onChange={(event) => setWarehouseId(event.target.value)}
-                className="field-input-sm"
+                className="field-input"
               >
                 {godowns.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
@@ -941,7 +933,6 @@ function ServiceSaleForm({
             label={t('serviceSales.address2')}
             value={customer.addressLine2}
             onChange={(addressLine2) => setCustomer({ ...customer, addressLine2 })}
-            size="sm"
           />
         </div>
 
@@ -950,7 +941,6 @@ function ServiceSaleForm({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MobileSearch
             label={t('serviceSales.mobile1')}
-            size="sm"
             value={customer.mobile}
             onChange={(mobile) => setCustomer({ ...customer, mobile })}
             onPick={(match) => {
@@ -970,7 +960,6 @@ function ServiceSaleForm({
             type="tel"
             value={customer.alternateMobile}
             onChange={(alternateMobile) => setCustomer({ ...customer, alternateMobile })}
-            size="sm"
           />
           <SuggestInput
             label={t('service.customer')}
@@ -979,14 +968,12 @@ function ServiceSaleForm({
             onChange={(name) => setCustomer({ ...customer, name })}
             options={customerOptions}
             onPick={(option) => pickCustomer(option.value)}
-            size="sm"
           />
           <TextField
             label={t('serviceSales.mailId')}
             type="email"
             value={customer.email}
             onChange={(email) => setCustomer({ ...customer, email })}
-            size="sm"
           />
           <SuggestInput
             label={t('serviceSales.item')}
@@ -995,31 +982,26 @@ function ServiceSaleForm({
             onChange={(itemName) => setDevice({ ...device, itemName })}
             options={itemOptions}
             onPick={(option) => pickItem(option.value)}
-            size="sm"
           />
           <TextField
             label={t('service.brand')}
             value={device.brandName}
             onChange={(brandName) => setDevice({ ...device, brandName })}
-            size="sm"
           />
           <TextField
             label={t('service.model')}
             value={device.modelNumber}
             onChange={(modelNumber) => setDevice({ ...device, modelNumber })}
-            size="sm"
           />
           <TextField
             label={t('service.colour')}
             value={device.colour}
             onChange={(colour) => setDevice({ ...device, colour })}
-            size="sm"
           />
           <TextField
             label={t('serviceSales.serialNo')}
             value={device.serialNumber}
             onChange={(serialNumber) => setDevice({ ...device, serialNumber })}
-            size="sm"
           />
           <Field label={t('service.technician')}>
             <SearchSelect
@@ -1027,7 +1009,6 @@ function ServiceSaleForm({
               onChange={setTechnician}
               options={employees}
               clearable
-              size="sm"
               label={t('service.technician')}
             />
           </Field>
@@ -1035,45 +1016,38 @@ function ServiceSaleForm({
             label={t('service.serviceType')}
             value={work.serviceType}
             onChange={(serviceType) => setWork({ ...work, serviceType })}
-            size="sm"
           />
           <TextField
             label={t('serviceSales.accessories')}
             value={device.accessories}
             onChange={(accessories) => setDevice({ ...device, accessories })}
-            size="sm"
           />
           <DateField
             label={t('serviceSales.eDate')}
             value={work.estimatedOn}
             onChange={(estimatedOn) => setWork({ ...work, estimatedOn })}
-            size="sm"
           />
           <NumberField
             label={t('serviceSales.eRate')}
             value={work.estimatedCharge}
             onChange={(estimatedCharge) => setWork({ ...work, estimatedCharge })}
-            size="sm"
           />
           <TextField
             label={t('serviceSales.eTime')}
             value={work.estimatedTime}
             onChange={(estimatedTime) => setWork({ ...work, estimatedTime })}
             placeholder="10:30"
-            size="sm"
           />
           <TextField
             label={t('serviceSales.problem')}
             value={work.problem}
             onChange={(problemFound) => setWork({ ...work, problem: problemFound })}
-            size="sm"
           />
           <TextAreaField
             label={t('serviceSales.fault')}
             value={work.fault}
             onChange={(fault) => setWork({ ...work, fault })}
             rows={2}
-            size="sm"
             className="sm:col-span-2"
           />
           <TextAreaField
@@ -1081,14 +1055,12 @@ function ServiceSaleForm({
             value={work.remarks}
             onChange={(remarks) => setWork({ ...work, remarks })}
             rows={2}
-            size="sm"
           />
           <TextAreaField
             label={t('serviceSales.notes')}
             value={work.notes}
             onChange={(notes) => setWork({ ...work, notes })}
             rows={2}
-            size="sm"
           />
         </div>
 
@@ -1101,7 +1073,7 @@ function ServiceSaleForm({
               <div key={key} className="space-y-1">
                 <label
                   className={clsx(
-                    'flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium transition',
+                    'flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[13px] leading-4 font-medium transition',
                     on !== null ? STAGE_COLOUR[key] : 'bg-surface-3 text-ink-muted',
                   )}
                 >
@@ -1137,45 +1109,38 @@ function ServiceSaleForm({
         {/* The bill: parts and labour beside the additional ledgers and the total. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="space-y-2 rounded-xl border border-line p-3 lg:col-span-8">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <span className="text-xs font-bold tracking-wider text-ink uppercase">
-                {t('service.partsAndLabour')}
-              </span>
-              {!locked && (
-                <label className="flex items-center gap-2">
-                  <span className="text-xs text-ink-muted">
-                    {t('serviceSales.barcode')}
-                  </span>
-                  <span className="relative">
-                    <input
-                      value={barcode}
-                      onChange={(event) => setBarcode(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          void scan(barcode);
-                        }
-                      }}
-                      aria-label={t('serviceSales.barcode')}
-                      className="field-input-sm field-barcode w-48 pe-8 font-mono"
-                    />
-                    <IconBarcode className="pointer-events-none absolute inset-y-0 end-2 my-auto size-4 text-amber-600 dark:text-amber-400" />
-                  </span>
-                </label>
-              )}
-            </div>
+            <LinesHeading
+              title={t('service.partsAndLabour')}
+              count={lines.filter((line) => line.productId).length}
+              onAdd={
+                locked
+                  ? undefined
+                  : () => setLines((current) => [...current, blankLine()])
+              }
+            />
+            {!locked && (
+              <ScanField
+                value={barcode}
+                onChange={setBarcode}
+                onScan={() => void scan(barcode)}
+                label={t('serviceSales.barcode')}
+                placeholder={t('stock.barcodeScanPlaceholder')}
+              />
+            )}
 
-            <div className="table-wrap">
-              <table className="table min-w-[44rem] text-sm">
-                <thead>
+            <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface">
+              <table className="line-table">
+                <thead className="bg-surface-2">
                   <tr>
-                    <th className="text-start">{t('serviceSales.product')}</th>
-                    {godownsOn && <th className="text-start">{t('service.godown')}</th>}
-                    <th className="text-start">{t('serviceSales.code')}</th>
-                    <th className="w-24 text-end">{t('serviceSales.qty')}</th>
-                    <th className="w-24 text-end">{t('service.rate')}</th>
-                    <th className="text-start">{t('serviceSales.uom')}</th>
-                    <th className="w-24 text-end">{t('service.total')}</th>
+                    <th className="px-2 py-2 text-start">{t('serviceSales.product')}</th>
+                    {godownsOn && (
+                      <th className="px-2 py-2 text-start">{t('service.godown')}</th>
+                    )}
+                    <th className="px-2 py-2 text-start">{t('serviceSales.code')}</th>
+                    <th className="px-2 py-2 w-24 text-end">{t('serviceSales.qty')}</th>
+                    <th className="px-2 py-2 w-24 text-end">{t('service.rate')}</th>
+                    <th className="px-2 py-2 text-start">{t('serviceSales.uom')}</th>
+                    <th className="px-2 py-2 w-24 text-end">{t('service.total')}</th>
                     <th className="w-8" />
                   </tr>
                 </thead>
@@ -1185,8 +1150,11 @@ function ServiceSaleForm({
                     const amount = Number(line.quantity) * Number(line.rate);
 
                     return (
-                      <tr key={line.key}>
-                        <td className="min-w-56 py-1.5">
+                      <tr key={line.key} className="border-t border-line">
+                        <td
+                          data-label={t('serviceSales.product')}
+                          className="min-w-48 px-2 py-1"
+                        >
                           <SearchSelect
                             value={line.productId}
                             onChange={(productId) => chooseProduct(line.key, productId)}
@@ -1197,14 +1165,20 @@ function ServiceSaleForm({
                           />
                         </td>
                         {godownsOn && (
-                          <td className="py-1.5 text-ink-muted">
+                          <td
+                            data-label={t('service.godown')}
+                            className="px-2 py-1 text-ink-muted"
+                          >
                             {product ? godownName : ''}
                           </td>
                         )}
-                        <td className="py-1.5 font-mono text-xs">
+                        <td
+                          data-label={t('serviceSales.code')}
+                          className="px-2 py-1 font-mono text-xs"
+                        >
                           {product?.code ?? ''}
                         </td>
-                        <td className="py-1.5">
+                        <td data-label={t('serviceSales.qty')} className="px-2 py-1">
                           <input
                             type="number"
                             min="0"
@@ -1218,7 +1192,7 @@ function ServiceSaleForm({
                             className="field-input-sm w-full text-end font-mono tabular-nums"
                           />
                         </td>
-                        <td className="py-1.5">
+                        <td data-label={t('service.rate')} className="px-2 py-1">
                           <input
                             type="number"
                             min="0"
@@ -1232,13 +1206,19 @@ function ServiceSaleForm({
                             className="field-input-sm w-full text-end font-mono tabular-nums"
                           />
                         </td>
-                        <td className="py-1.5 text-ink-muted">
+                        <td
+                          data-label={t('serviceSales.uom')}
+                          className="px-2 py-1 text-ink-muted"
+                        >
                           {product?.stockUnitCode ?? ''}
                         </td>
-                        <td className="cell-numeric py-1.5">
+                        <td
+                          data-label={t('service.total')}
+                          className="cell-numeric px-2 py-1"
+                        >
                           {Number.isFinite(amount) && amount > 0 ? money(amount) : ''}
                         </td>
-                        <td className="py-1.5 text-end">
+                        <td className="px-2 py-1 text-end">
                           {!locked && (
                             <button
                               type="button"
@@ -1260,31 +1240,27 @@ function ServiceSaleForm({
                     );
                   })}
                 </tbody>
-                <tfoot>
-                  <tr>
-                    <td colSpan={3} />
-                    <td className="cell-numeric">
+                <tfoot className="bg-surface-2 font-semibold">
+                  <tr className="border-t border-line">
+                    <td colSpan={godownsOn ? 3 : 2} />
+                    <td
+                      data-label={t('serviceSales.qty')}
+                      className="cell-numeric px-2 py-2"
+                    >
                       {lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)}
                     </td>
                     <td colSpan={2} />
-                    <td className="cell-numeric">{money(totals.goods)}</td>
+                    <td
+                      data-label={t('service.total')}
+                      className="cell-numeric px-2 py-2"
+                    >
+                      {money(totals.goods)}
+                    </td>
                     <td />
                   </tr>
                 </tfoot>
               </table>
             </div>
-
-            {!locked && (
-              <button
-                {...shortcutProps('add-line')}
-                type="button"
-                onClick={() => setLines((current) => [...current, blankLine()])}
-                className="btn-secondary btn-sm flex items-center gap-1"
-              >
-                <IconPlus className="size-3.5" />
-                {t('serviceSales.addLine')}
-              </button>
-            )}
           </div>
 
           <div className="space-y-2 rounded-xl border border-line bg-surface-2/60 p-3 text-sm lg:col-span-4">

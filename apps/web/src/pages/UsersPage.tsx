@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { GridAction } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
@@ -69,6 +70,7 @@ export function UsersPage(): React.JSX.Element {
   // answers to whom in each.
   const [view, setView] = useState<'list' | 'hierarchy'>('list');
   const [branchFilter, setBranchFilter] = useState('');
+  const [search, setSearch] = useState('');
   const branchIndex = useMemo(() => {
     const index = new Map<string, { firmId: string; firm: string; branch: string }>();
     for (const firm of firms.data ?? []) {
@@ -96,7 +98,10 @@ export function UsersPage(): React.JSX.Element {
     (user) =>
       (firmFilter === '' ||
         user.branchIds.some((id) => branchIndex.get(id)?.firmId === firmFilter)) &&
-      (branchFilter === '' || user.branchIds.includes(branchFilter)),
+      (branchFilter === '' || user.branchIds.includes(branchFilter)) &&
+      [user.displayName, user.userName, user.email].some((text) =>
+        text?.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
   );
 
   const done = (message: string): void => {
@@ -149,15 +154,7 @@ export function UsersPage(): React.JSX.Element {
     <section className="page">
       <PageHeading
         title={t('users.title')}
-        actions={
-          <button
-            type="button"
-            onClick={() => setEditing('new')}
-            className="btn-primary btn-sm"
-          >
-            {t('users.new')}
-          </button>
-        }
+        actions={<GridAction label={t('users.new')} onClick={() => setEditing('new')} />}
       />
 
       {notice && (
@@ -178,8 +175,18 @@ export function UsersPage(): React.JSX.Element {
         <p className="alert-error">{users.error.detail || users.error.code}</p>
       )}
 
-      {users.data && (firms.data?.length ?? 0) > 0 && (
+      {users.data && (
         <div className="flex flex-wrap items-end gap-3">
+          <label className="field w-full sm:w-64">
+            <span className="field-label">{t('users.search')}</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('users.searchHint')}
+              className="field-input"
+            />
+          </label>
           {(firms.data?.length ?? 0) > 1 && (
             <label className="field w-full sm:w-56">
               <span className="field-label">{t('users.firm')}</span>
@@ -189,7 +196,7 @@ export function UsersPage(): React.JSX.Element {
                   setFirmFilter(event.target.value);
                   setBranchFilter('');
                 }}
-                className="field-input-sm"
+                className="field-input"
               >
                 <option value="">{t('users.allFirms')}</option>
                 {firms.data?.map((firm) => (
@@ -200,21 +207,23 @@ export function UsersPage(): React.JSX.Element {
               </select>
             </label>
           )}
-          <label className="field w-full sm:w-56">
-            <span className="field-label">{t('users.branch')}</span>
-            <select
-              value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
-              className="field-input-sm"
-            >
-              <option value="">{t('users.allBranches')}</option>
-              {filterBranches.map((branch) => (
-                <option key={branch.branchId} value={branch.branchId}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {(firms.data?.length ?? 0) > 0 && (
+            <label className="field w-full sm:w-56">
+              <span className="field-label">{t('users.branch')}</span>
+              <select
+                value={branchFilter}
+                onChange={(event) => setBranchFilter(event.target.value)}
+                className="field-input"
+              >
+                <option value="">{t('users.allBranches')}</option>
+                {filterBranches.map((branch) => (
+                  <option key={branch.branchId} value={branch.branchId}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       )}
 
@@ -326,7 +335,6 @@ export function UsersPage(): React.JSX.Element {
             <table className="table min-w-[48rem] text-sm">
               <thead>
                 <tr>
-                  <th className="text-start">{t('users.userName')}</th>
                   <th className="text-start">{t('users.displayName')}</th>
                   <th className="text-start">{t('users.email')}</th>
                   <th className="text-start">{t('users.roles')}</th>
@@ -340,12 +348,18 @@ export function UsersPage(): React.JSX.Element {
               <tbody>
                 {shown.map((user) => (
                   <tr key={user.userId}>
-                    <td className="font-mono">{user.userName}</td>
-                    <td>{user.displayName}</td>
-                    <td className="text-ink-muted">{user.email}</td>
+                    <td>
+                      <span className="block font-medium">{user.displayName}</span>
+                      <span className="block font-mono text-xs text-ink-muted">
+                        {user.userName}
+                      </span>
+                    </td>
+                    <td className="text-ink-muted [overflow-wrap:anywhere]">
+                      {user.email ?? '—'}
+                    </td>
                     <td>{user.roleIds.map(roleName).join(', ')}</td>
                     <td>{placesOf(user).firms}</td>
-                    <td className="text-ink-muted">{placesOf(user).branches}</td>
+                    <td className="min-w-40 text-ink-muted">{placesOf(user).branches}</td>
                     <td>
                       <span className="inline-flex flex-wrap items-center gap-1">
                         <ActiveBadge isActive={user.isActive} />
@@ -355,8 +369,10 @@ export function UsersPage(): React.JSX.Element {
                     <td className="text-ink-muted whitespace-nowrap">
                       {lastLogin(user)}
                     </td>
-                    <td className="text-end whitespace-nowrap">
-                      <span className="inline-flex gap-1">{actions(user)}</span>
+                    <td>
+                      <span className="ms-auto flex max-w-48 flex-wrap justify-end gap-1">
+                        {actions(user)}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -525,7 +541,9 @@ function Flags({ user }: { readonly user: UserSummary }): React.JSX.Element {
         <span className="text-[11px] text-ink-muted">{t('users.mustChange')}</span>
       )}
       {user.isLockedOut && (
-        <span className="text-[11px] text-red-600">{t('users.lockedOut')}</span>
+        <span className="text-[11px] text-red-600 dark:text-red-400">
+          {t('users.lockedOut')}
+        </span>
       )}
     </span>
   );

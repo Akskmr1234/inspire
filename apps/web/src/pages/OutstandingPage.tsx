@@ -5,6 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { AsAtControls, EmptyState, ReportFrame } from '@/components/ReportFrame';
 import { useCurrency } from '@/lib/currency';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconClock, IconReceipt } from '@/components/icons';
 import { request, type ApiError } from '@/lib/api';
 import { moneyAlways } from '@/lib/money';
 
@@ -108,48 +110,34 @@ export function OutstandingPage({
   });
 
   const controls = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-      <AsAtControls
-        asAt={asAt}
-        onChange={setAsAt}
-        onApply={() => setApplied(asAt)}
-        busy={view === 'bills' ? bills.isFetching : aging.isFetching}
-      />
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="filter-row">
+      <div className="toolbar items-center">
+        <AsAtControls
+          asAt={asAt}
+          onChange={setAsAt}
+          onApply={() => setApplied(asAt)}
+          busy={view === 'bills' ? bills.isFetching : aging.isFetching}
+        />
         {view === 'bills' && (
-          <label className="flex items-center gap-2 text-sm text-ink">
+          <label className="field-check">
             <input
               type="checkbox"
-              className="field-check"
               checked={overdueOnly}
               onChange={(e) => setOverdueOnly(e.target.checked)}
             />
             {t('outstanding.overdueOnly')}
           </label>
         )}
-        <div
-          role="group"
-          aria-label={t('outstanding.view')}
-          className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs"
-        >
-          {(['bills', 'aging'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={view === mode}
-              onClick={() => setView(mode)}
-              className={clsx(
-                'rounded-md px-2.5 py-1 font-medium transition',
-                view === mode
-                  ? 'bg-surface font-semibold text-ink shadow-2xs'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              {t(`outstanding.views.${mode}`)}
-            </button>
-          ))}
-        </div>
       </div>
+      <ViewSwitch
+        label={t('outstanding.view')}
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'bills', label: t('outstanding.views.bills'), icon: IconReceipt },
+          { value: 'aging', label: t('outstanding.views.aging'), icon: IconClock },
+        ]}
+      />
     </div>
   );
 
@@ -236,7 +224,7 @@ function BillWise({
                 className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-start hover:bg-surface-2/60"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">
+                  <span className="bidi-text block truncate font-medium text-ink">
                     {party.ledgerName}
                   </span>
                   <span className="block text-xs text-ink-muted">
@@ -372,7 +360,7 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
           <tbody>
             {data.rows.map((row) => (
               <tr key={row.ledgerId}>
-                <td className="sticky start-0 z-10 bg-surface">
+                <td className="sticky start-0 z-10 min-w-36 bg-surface sm:min-w-52">
                   <span className="block font-medium text-ink">{row.ledgerName}</span>
                   <span className="block text-xs text-ink-muted">{row.ledgerCode}</span>
                 </td>

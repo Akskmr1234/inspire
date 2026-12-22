@@ -405,7 +405,9 @@ export function SerialPickerDialog({
 
       {unnumbered !== null && without > unnumbered && (
         <p className="alert-warn text-xs">
-          {t('serials.tooManyWithout', { count: unnumbered })}
+          {unnumbered === 0
+            ? t('serials.allNumbered')
+            : t('serials.tooManyWithout', { count: unnumbered })}
         </p>
       )}
 

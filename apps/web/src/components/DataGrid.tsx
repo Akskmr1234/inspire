@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -54,6 +54,16 @@ export interface GridColumn<TRow> {
    * height on the screen that can least afford one.
    */
   readonly hideOnNarrow?: boolean;
+  /**
+   * Its turn to step aside when the list is wider than the screen: 1 goes first, and a
+   * column without a turn always stays.
+   *
+   * A sales list has a dozen columns and a laptop has room for nine, so the total and
+   * the status - the last two, and the two people look for - stood off the edge of the
+   * screen while the time of the sale did not. It is still searched and still exported,
+   * and ticked in the column picker it stays put and the list scrolls.
+   */
+  readonly yields?: number;
   /**
    * A `module:resource:verb` code the user must hold to see this column at all.
    *
@@ -247,49 +257,53 @@ export function DataGrid<TRow>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gridKey]);
 
-  const visible = useMemo(() => {
-    const byKey = new Map(permitted.map((column) => [column.key, column]));
-    const ordered: GridColumn<TRow>[] = [];
+  /**
+   * The columns left out until somebody asks for them by name: the ones declared so, and
+   * any with nothing in it from top to bottom. Six optional columns of blanks took the
+   * width the customer's name and the total needed. Ticked in the picker, or arranged, a
+   * column stands whatever it holds.
+   */
+  const resting = useMemo(
+    () =>
+      new Set(
+        permitted
+          .filter(
+            (column, index) =>
+              !order.includes(column.key) &&
+              (column.hiddenByDefault || (index > 0 && holdsNothing(column, rows))),
+          )
+          .map((column) => column.key),
+      ),
+    [permitted, order, rows],
+  );
 
-    for (const key of order) {
-      const column = byKey.get(key);
-
-      if (column) {
-        ordered.push(column);
-        byKey.delete(key);
-      }
-    }
-
-    // Anything the saved order did not mention keeps its declared position, which is
-    // what makes a newly added column show up rather than disappear.
-    ordered.push(...permitted.filter((column) => byKey.has(column.key)));
-
-    return ordered.filter(
-      (column) =>
-        !hidden.has(column.key) &&
-        !(column.hiddenByDefault && !order.includes(column.key)) &&
-        !(column.hideOnNarrow && narrow),
-    );
-  }, [permitted, order, hidden, narrow]);
+  /** The columns the list has, whether or not this screen has the room to show them. */
+  const chosen = useMemo(
+    () =>
+      arrange(permitted, order).filter(
+        (column) => !hidden.has(column.key) && !resting.has(column.key),
+      ),
+    [permitted, order, hidden, resting],
+  );
 
   // Joined, so the screen hears of a change of columns and not of every render.
-  const visibleKeys = visible.map((column) => column.key).join('\n');
+  const chosenKeys = chosen.map((column) => column.key).join('\n');
   const announce = useRef(onVisibleColumnsChange);
   announce.current = onVisibleColumnsChange;
 
   useEffect(() => {
-    announce.current?.(visibleKeys === '' ? [] : visibleKeys.split('\n'));
-  }, [visibleKeys]);
+    announce.current?.(chosenKeys === '' ? [] : chosenKeys.split('\n'));
+  }, [chosenKeys]);
 
   const shown = useMemo(() => {
     const needle = search.trim().toLowerCase();
 
     const matches = rows.filter((row) => {
-      // The global search reads the visible columns only. Searching hidden ones would
-      // return rows with nothing on screen explaining why they matched.
+      // The global search leaves out the columns somebody has hidden: a row found by one
+      // of those has nothing on screen to explain why it matched.
       const matchesGlobal =
         !needle ||
-        visible.some((column) =>
+        chosen.some((column) =>
           String(column.value(row) ?? '')
             .toLowerCase()
             .includes(needle),
@@ -304,7 +318,7 @@ export function DataGrid<TRow>({
           return true;
         }
 
-        const column = visible.find((candidate) => candidate.key === key);
+        const column = chosen.find((candidate) => candidate.key === key);
 
         return (
           !column ||
@@ -315,7 +329,7 @@ export function DataGrid<TRow>({
       });
     });
 
-    const column = visible.find((candidate) => candidate.key === sortKey);
+    const column = chosen.find((candidate) => candidate.key === sortKey);
 
     if (!column) {
       return matches;
@@ -344,7 +358,7 @@ export function DataGrid<TRow>({
 
       return sortDescending ? -comparison : comparison;
     });
-  }, [rows, visible, search, columnSearch, sortKey, sortDescending]);
+  }, [rows, chosen, search, columnSearch, sortKey, sortDescending]);
 
   /*
     The grid pages itself when the server has not already.
@@ -368,6 +382,23 @@ export function DataGrid<TRow>({
     ? shown.slice((currentClientPage - 1) * rowsPerPage, currentClientPage * rowsPerPage)
     : shown;
 
+  const tableBox = useRef<HTMLDivElement>(null);
+  const yielding = useMemo(
+    () =>
+      chosen
+        .filter((column) => column.yields !== undefined && !order.includes(column.key))
+        .sort((one, other) => (one.yields ?? 0) - (other.yields ?? 0))
+        .map((column) => column.key),
+    [chosen, order],
+  );
+  const aside = useColumnsAside(tableBox, narrow ? NO_COLUMNS : yielding, visibleRows);
+
+  const visible = useMemo(
+    () =>
+      chosen.filter((column) => (narrow ? !column.hideOnNarrow : !aside.has(column.key))),
+    [chosen, narrow, aside],
+  );
+
   const toggleSort = (key: string): void => {
     // Withdrawn while the server holds the list: sorting the page in hand would put
     // the largest row on screen at the top of fifty and call it the largest of four
@@ -387,10 +418,12 @@ export function DataGrid<TRow>({
   const toggleHidden = (key: string): void => {
     // A column hidden until asked for is shown by naming it in the order; taking it
     // out of the hidden set alone left it hidden, so it could never be switched on.
-    const column = permitted.find((candidate) => candidate.key === key);
-
-    if (column?.hiddenByDefault && !order.includes(key)) {
-      setOrder([...visible.map((candidate) => candidate.key), key]);
+    if (resting.has(key) || aside.has(key)) {
+      setOrder(
+        arrange(permitted, order)
+          .filter((column) => column.key === key || visible.includes(column))
+          .map((column) => column.key),
+      );
       setHidden((previous) => {
         const next = new Set(previous);
         next.delete(key);
@@ -522,10 +555,13 @@ export function DataGrid<TRow>({
       // quotes. A ledger called "Smith, J" otherwise becomes two columns.
       /[",\n\r]/.test(raw) ? `"${raw.replaceAll('"', '""')}"` : raw;
 
+    // A file has all the room it wants, so the columns this screen had none for are in
+    // it; the column of buttons, which holds nothing, is not.
+    const exported = chosen.filter((column) => column.header.trim() !== '');
     const lines = [
-      visible.map((column) => escape(column.header)).join(','),
+      exported.map((column) => escape(column.header)).join(','),
       ...shown.map((row) =>
-        visible.map((column) => escape(String(column.value(row) ?? ''))).join(','),
+        exported.map((column) => escape(String(column.value(row) ?? ''))).join(','),
       ),
     ];
 
@@ -653,7 +689,9 @@ export function DataGrid<TRow>({
 
           {actions}
 
-          {actions && <span aria-hidden="true" className="h-5 w-px bg-line" />}
+          {actions && (
+            <span aria-hidden="true" className="h-5 w-px bg-line max-sm:hidden" />
+          )}
 
           {/*
             Every view control behind one button. The list's own action - the one
@@ -667,7 +705,7 @@ export function DataGrid<TRow>({
               <button
                 type="button"
                 className={clsx(
-                  'grid size-8 shrink-0 place-items-center rounded-lg border transition duration-150',
+                  'grid size-8 shrink-0 place-items-center rounded-lg border transition duration-150 max-sm:size-11',
                   showMenu || showPicker
                     ? 'border-brand-500 bg-brand-50 text-brand-700 shadow-xs dark:bg-brand-500/15 dark:text-brand-200'
                     : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-surface-3 hover:text-ink',
@@ -899,8 +937,8 @@ export function DataGrid<TRow>({
           emptyMessage={emptyMessage ?? t('grid.noRows')}
         />
       ) : (
-        <div className="table-wrap table-wrap-tall">
-          <table className="table">
+        <div ref={tableBox} className="table-wrap table-wrap-tall">
+          <table className="table grid-table">
             {/*
             `z-20` on the header against `z-10` on a frozen body cell, so a frozen
             first column slides *under* the header rather than over it when the
@@ -911,6 +949,7 @@ export function DataGrid<TRow>({
                 {visible.map((column, index) => (
                   <th
                     key={column.key}
+                    data-column={column.key}
                     aria-sort={
                       sortKey === column.key
                         ? sortDescending
@@ -1127,6 +1166,12 @@ export function DataGrid<TRow>({
                           !column.wide &&
                             keepsWhole(column.value(row)) &&
                             'whitespace-nowrap',
+                          // And only so far: squeezed to its longest word, a firm's
+                          // name ran to five lines and made its row five rows tall.
+                          !column.wide &&
+                            !column.numeric &&
+                            widths[column.key] === undefined &&
+                            leastWidth(column.value(row)),
                           column.numeric &&
                             'text-end font-mono whitespace-nowrap tabular-nums',
                           // An actions column, kept against the end of the row so
@@ -1322,9 +1367,113 @@ function keepsWhole(value: string | number | null): boolean {
   return typeof value !== 'string' || value.length <= 16;
 }
 
+/** The room a name or a sentence keeps in a crowded table: two lines of it, near enough. */
+function leastWidth(value: string | number | null): string | false {
+  if (keepsWhole(value) || breaksAnywhere(value)) return false;
+  return String(value).length > 32 ? 'min-w-52' : 'min-w-32';
+}
+
+/** Whether a column of words is blank, or a dash, on every row there is. */
+function holdsNothing<TRow>(column: GridColumn<TRow>, rows: readonly TRow[]): boolean {
+  return (
+    !column.numeric &&
+    column.header.trim() !== '' &&
+    rows.length > 0 &&
+    rows.every((row) => isBlank(column.value(row)))
+  );
+}
+
+/** Nothing, however it is written - and `undefined`, as `keepsWhole` has it. */
+function isBlank(value: string | number | null | undefined): boolean {
+  return value === null || value === undefined || value === '' || value === '—';
+}
+
+/**
+ * The columns in the order they were put in, with any the order does not mention back
+ * beside the one declared before it.
+ *
+ * That is how a column a release adds, or one that has only now been filled in, shows up
+ * where it belongs. Put at the end it stood past the buttons, where nobody looks.
+ */
+function arrange<TRow>(
+  columns: readonly GridColumn<TRow>[],
+  order: readonly string[],
+): readonly GridColumn<TRow>[] {
+  const arranged = order.flatMap((key) => columns.filter((column) => column.key === key));
+
+  columns.forEach((column, index) => {
+    if (arranged.includes(column)) return;
+
+    const before = columns.slice(0, index).findLast((other) => arranged.includes(other));
+    arranged.splice(before ? arranged.indexOf(before) + 1 : 0, 0, column);
+  });
+
+  return arranged;
+}
+
 /** One unbroken run too long to set a column's width by: a barcode, a serial number. */
 function breaksAnywhere(value: string | number | null): boolean {
   return typeof value === 'string' && value.length > 16 && !/\s/.test(value);
+}
+
+const NO_COLUMNS: readonly string[] = [];
+const NONE_ASIDE: ReadonlySet<string> = new Set();
+
+/**
+ * Which of the columns that may step aside have to, for the table to fit its box.
+ *
+ * Measured rather than read off the width of the screen: what a list needs depends on
+ * its names and figures, on the sidebar beside it, and on which columns the reader is
+ * allowed. A table too wide for its box is laid out at its narrowest, so its headings
+ * give each column's least width in one reading, and the columns go before anything is
+ * painted. One that has gone is only tried again when the box changes width or the
+ * columns do, so they do not come and go as one page of rows gives way to the next.
+ */
+function useColumnsAside(
+  box: React.RefObject<HTMLElement | null>,
+  yielding: readonly string[],
+  rows: readonly unknown[],
+): ReadonlySet<string> {
+  const [room, setRoom] = useState(0);
+  const [aside, setAside] = useState(NONE_ASIDE);
+  const candidates = yielding.join('\n');
+
+  useEffect(() => {
+    const element = box.current;
+
+    if (!element || candidates === '' || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => setRoom(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [box, candidates]);
+
+  useLayoutEffect(() => setAside(NONE_ASIDE), [candidates, room]);
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    let excess = element ? element.scrollWidth - element.clientWidth : 0;
+
+    if (!element || excess <= 1) return;
+
+    const leaving = new Set(aside);
+
+    for (const key of candidates.split('\n')) {
+      if (excess <= 1) break;
+      const heading = element.querySelector(`th[data-column="${CSS.escape(key)}"]`);
+
+      if (heading) {
+        leaving.add(key);
+        excess -= heading.getBoundingClientRect().width;
+      }
+    }
+
+    if (leaving.size > aside.size) setAside(leaving);
+  }, [box, candidates, room, rows, aside]);
+
+  return aside;
 }
 
 /**
@@ -1438,8 +1587,7 @@ function CardList<TRow>({
               // badge or a control has something to show that the value does not
               // carry. Zero is a figure, not a blank.
               .filter((column) => {
-                const value = column.value(row);
-                return column.render !== undefined || (value !== null && value !== '');
+                return column.render !== undefined || !isBlank(column.value(row));
               })
               .map((column) => {
                 const value = column.value(row);
@@ -1498,7 +1646,7 @@ export function GridAction({
       onClick={onClick}
       {...shortcutProps('new')}
       title={`${label} (${shortcutFor('new')})`}
-      className="btn-primary btn-sm shrink-0 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm"
+      className="btn-primary btn-sm shrink-0 max-sm:text-sm"
     >
       <IconPlus className="size-3.5" />
       {label}

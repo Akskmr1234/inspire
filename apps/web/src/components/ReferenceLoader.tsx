@@ -114,7 +114,9 @@ export function ReferenceLoader({
       <Field
         label={t('references.loadFrom')}
         className={className}
-        aside={problem && <span className="text-red-600">{problem}</span>}
+        aside={
+          problem && <span className="text-red-600 dark:text-red-400">{problem}</span>
+        }
       >
         <div className="flex gap-2">
           {kinds}
@@ -131,7 +133,9 @@ export function ReferenceLoader({
       </span>
       {kinds}
       <div className="min-w-56 flex-1">{picker}</div>
-      {problem && <span className="text-xs text-red-600">{problem}</span>}
+      {problem && (
+        <span className="text-xs text-red-600 dark:text-red-400">{problem}</span>
+      )}
     </div>
   );
 }

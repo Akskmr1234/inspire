@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { IconPlus } from '@/components/icons';
 import { Modal, ModalButton } from '@/components/Modal';
 import { CheckField, SelectField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
@@ -64,7 +65,8 @@ export function FirmSettings(): React.JSX.Element {
               className="btn-primary btn-sm"
               onClick={() => setEditing('new')}
             >
-              + {t('firms.add')}
+              <IconPlus className="size-3.5" />
+              {t('firms.add')}
             </button>
           )}
         </div>

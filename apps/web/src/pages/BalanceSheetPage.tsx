@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
 import { request, type ApiError } from '@/lib/api';
 import { AsAtControls, ReportFrame, moneyAlways } from '@/components/ReportFrame';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconColumns, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
@@ -37,6 +37,11 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** The start of the year a date falls in: an account's postings open from there. */
+function yearOf(date: string): string {
+  return `${date.slice(0, 4)}-01-01`;
+}
+
 /**
  * The balance sheet formatted as a unified hierarchical report:
  * Account Head (Assets, Liabilities, Equity) → Group → Ledger/Individual Account → Transactions/Details.
@@ -44,7 +49,6 @@ function today(): string {
  */
 export function BalanceSheetPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [asAt, setAsAt] = useState(today());
   const [applied, setApplied] = useState(today());
   const [viewMode, setViewMode] = useState<'tree' | 'facing'>('tree');
@@ -71,7 +75,7 @@ export function BalanceSheetPage(): React.JSX.Element {
   }, [ledgersQuery.data]);
 
   const columns = useMemo<readonly ReportColumn[]>(
-    () => [{ key: 'amount', header: t('reports.amount') || 'Amount', align: 'end' }],
+    () => [{ key: 'amount', header: t('reports.amount'), align: 'end' }],
     [t],
   );
 
@@ -85,7 +89,7 @@ export function BalanceSheetPage(): React.JSX.Element {
         data.equity.length === 0
       }
       controls={
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="filter-row">
           <AsAtControls
             asAt={asAt}
             onChange={setAsAt}
@@ -93,32 +97,15 @@ export function BalanceSheetPage(): React.JSX.Element {
             busy={query.isFetching}
           />
 
-          <div className="inline-flex rounded-lg bg-surface-2 p-1 border border-line ms-auto">
-            <button
-              type="button"
-              onClick={() => setViewMode('tree')}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-                viewMode === 'tree'
-                  ? 'bg-surface text-ink shadow-2xs'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              {t('reports.hierarchicalView') || 'Hierarchical Tree'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('facing')}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-                viewMode === 'facing'
-                  ? 'bg-surface text-ink shadow-2xs'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              {t('reports.facingColumns') || 'Facing Columns'}
-            </button>
-          </div>
+          <ViewSwitch
+            label={t('reports.view')}
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { value: 'tree', label: t('reports.hierarchicalView'), icon: IconLayers },
+              { value: 'facing', label: t('reports.facingColumns'), icon: IconColumns },
+            ]}
+          />
         </div>
       }
     >
@@ -170,13 +157,10 @@ export function BalanceSheetPage(): React.JSX.Element {
                   heads={heads.filter((h) => h.headId === 1)}
                   columns={columns}
                   currency={data.currency}
-                  emptyMessage={t('reports.noAssets') || 'No assets recorded'}
+                  fromDate={yearOf(applied)}
+                  toDate={applied}
+                  emptyMessage={t('reports.noAssets')}
                   grandTotals={{ amount: data.totalAssets }}
-                  onVoucherClick={(vNum) => {
-                    navigate(
-                      `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                    );
-                  }}
                 />
 
                 <div className="space-y-4">
@@ -184,16 +168,11 @@ export function BalanceSheetPage(): React.JSX.Element {
                     heads={heads.filter((h) => h.headId === 2 || h.headId === 3)}
                     columns={columns}
                     currency={data.currency}
-                    emptyMessage={
-                      t('reports.noLiabilities') || 'No liabilities or equity recorded'
-                    }
+                    fromDate={yearOf(applied)}
+                    toDate={applied}
+                    emptyMessage={t('reports.noLiabilities')}
                     grandTotals={{ amount: data.totalLiabilitiesAndEquity }}
                     isBalanced={data.isBalanced}
-                    onVoucherClick={(vNum) => {
-                      navigate(
-                        `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                      );
-                    }}
                   />
                 </div>
               </div>
@@ -208,12 +187,11 @@ export function BalanceSheetPage(): React.JSX.Element {
             heads={heads}
             columns={columns}
             currency={data.currency}
+            fromDate={yearOf(applied)}
+            toDate={applied}
             isBalanced={data.isBalanced}
             grandTotals={{ amount: data.totalAssets }}
             bottomNote={summaryCard}
-            onVoucherClick={(vNum) => {
-              navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-            }}
           />
         );
       }}

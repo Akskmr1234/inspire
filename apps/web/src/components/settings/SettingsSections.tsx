@@ -858,7 +858,11 @@ export function OnlinePaymentTypes({
           </button>
         )}
       </div>
-      {taken && <p className="text-xs text-red-600">{t('prefs.onlineTypeTaken')}</p>}
+      {taken && (
+        <p className="text-xs text-red-600 dark:text-red-400">
+          {t('prefs.onlineTypeTaken')}
+        </p>
+      )}
     </>
   );
 }

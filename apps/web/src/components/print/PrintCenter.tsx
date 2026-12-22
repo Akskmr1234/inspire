@@ -107,7 +107,7 @@ export function PrintCenter({
           <select
             value={firstTemplate.id}
             onChange={(event) => setTemplateId(event.target.value)}
-            className="field-input-sm"
+            className="field-input"
           >
             {setup.templates.map((template) => (
               <option key={template.id} value={template.id}>
@@ -127,7 +127,7 @@ export function PrintCenter({
             onChange={(event) =>
               setCopies(Math.min(10, Math.max(1, Number(event.target.value) || 1)))
             }
-            className="field-input-sm w-20"
+            className="field-input w-20"
           />
         </label>
 

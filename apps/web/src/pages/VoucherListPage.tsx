@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
@@ -19,7 +19,6 @@ import {
   type VoucherListLine,
 } from '@/lib/vouchers';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
 
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
 const STATUS_TONES: Record<number, StatusTone> = { 1: 'warn', 2: 'success', 3: 'danger' };
@@ -115,11 +114,12 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
     },
     {
       key: 'type',
+      yields: 1,
       header: t('reports.voucherType'),
       value: (row) => t(`voucherTypes.${TYPE_NAME[row.type] ?? 'Journal'}`),
     },
     { key: 'party', header: t(words.party), value: partyOf, wide: true },
-    { key: 'account', header: t(words.account), value: accountOf },
+    { key: 'account', yields: 2, header: t(words.account), value: accountOf },
     {
       key: 'amount',
       header: t('reports.amount'),
@@ -267,14 +267,10 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
         }
         actions={
           can('accounting:voucher:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
+            <GridAction
+              label={t(words.add)}
               onClick={() => void navigate(`${KIND_PATH[kind]}/new`)}
-            >
-              {t(words.add)}
-            </button>
+            />
           )
         }
       />

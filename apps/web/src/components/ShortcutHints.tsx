@@ -9,8 +9,11 @@ import { describe, ENTRY_SHORTCUTS, type EntryAction } from '@/lib/shortcuts';
  */
 export function ShortcutHints({
   actions,
+  buying = false,
 }: {
   readonly actions: readonly EntryAction[];
+  /** A document from a supplier: the key that chooses the customer chooses them. */
+  readonly buying?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
 
@@ -26,13 +29,17 @@ export function ShortcutHints({
   return (
     <ul
       aria-label={t('shortcuts.title')}
-      className="hidden min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted lg:flex"
+      // One line, whatever the window has room for: the keys that do not fit wrap out of
+      // sight rather than making the bar four lines tall. The way to all of them is first,
+      // so it is never one of those.
+      className="hidden h-5 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden text-[11px] text-ink-muted lg:flex"
     >
+      {hint(describe({ code: 'Slash', alt: true }), t('shortcuts.hint.all'))}
       {actions.map((action) => {
         const shortcut = ENTRY_SHORTCUTS.find((candidate) => candidate.action === action);
-        return shortcut ? hint(describe(shortcut), t(`shortcuts.hint.${action}`)) : null;
+        const word = action === 'customer' && buying ? 'supplier' : action;
+        return shortcut ? hint(describe(shortcut), t(`shortcuts.hint.${word}`)) : null;
       })}
-      {hint(describe({ code: 'Slash', alt: true }), t('shortcuts.hint.all'))}
     </ul>
   );
 }

@@ -1,4 +1,5 @@
 import { Suspense, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { HomeRedirect } from '@/components/HomeRedirect';
@@ -310,6 +311,7 @@ function SignInRedirect(): React.JSX.Element {
 }
 
 export function App(): React.JSX.Element {
+  const { t } = useTranslation();
   const { status, mustChangePassword, mustCompleteProfile, theme, language, restore } =
     useSession();
 
@@ -330,7 +332,7 @@ export function App(): React.JSX.Element {
       <div className="grid min-h-screen place-items-center bg-canvas">
         <div className="flex items-center gap-3 text-sm text-ink-muted">
           <span className="size-4 animate-spin rounded-full border-2 border-line border-t-brand-600" />
-          Loading…
+          {t('common.loading')}
         </div>
       </div>
     );

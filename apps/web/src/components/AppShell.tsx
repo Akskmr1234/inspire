@@ -487,7 +487,7 @@ export function AppShell(): React.JSX.Element {
               onClick={() => setPaletteOpen(true)}
               aria-label={t('palette.open')}
               title={t('palette.open')}
-              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 xl:w-56 xl:justify-between"
+              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 2xl:w-56 2xl:justify-between"
             >
               <span className="flex items-center gap-2">
                 <svg
@@ -502,7 +502,7 @@ export function AppShell(): React.JSX.Element {
                   <circle cx="11" cy="11" r="7" />
                   <path d="m20 20-3.6-3.6" />
                 </svg>
-                <span className="hidden text-xs text-ink-subtle xl:inline">
+                <span className="hidden text-xs text-ink-muted 2xl:inline">
                   {t('palette.searchModule')}
                 </span>
               </span>
@@ -793,7 +793,7 @@ function UserProfileDropdown({
                 setOpen(false);
                 onSignOut();
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 hover:text-red-700 sm:text-xs dark:hover:bg-red-950/30"
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition hover:bg-red-50 hover:text-red-700 sm:text-xs dark:hover:bg-red-950/30"
             >
               <IconLogout className="size-4" />
               <span>{t('nav.signOut')}</span>

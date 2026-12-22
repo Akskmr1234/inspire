@@ -15,6 +15,7 @@ import {
 } from '@/lib/suppliers';
 import { stateName, statesFor, TaxRegime } from '@/lib/states';
 import { ActiveBadge } from '@/components/StatusBadge';
+import { moneyAlways } from '@/lib/money';
 import {
   collect,
   maxLength,
@@ -51,6 +52,7 @@ export function SuppliersPage(): React.JSX.Element {
     { key: 'name', header: t('masters.name'), value: (row) => row.name },
     {
       key: 'mobile',
+      yields: 3,
       header: t('customers.mobile'),
       value: (row) => row.contact.mobileNumber ?? '',
     },
@@ -75,15 +77,20 @@ export function SuppliersPage(): React.JSX.Element {
     },
     {
       key: 'creditDays',
+      yields: 1,
       header: t('customers.creditDays'),
       value: (row) => row.terms.creditDays ?? '',
       numeric: true,
     },
     {
       key: 'creditLimit',
+      yields: 2,
       header: t('customers.creditLimit'),
       value: (row) => row.terms.creditLimit ?? '',
       numeric: true,
+      // No limit is a blank, not a nought: a limit of nothing means cash only.
+      render: (row) =>
+        row.terms.creditLimit === null ? '' : moneyAlways(row.terms.creditLimit),
       hiddenByDefault: true,
     },
     {

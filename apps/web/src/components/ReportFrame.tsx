@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { IconChevron } from '@/components/icons';
 import { PageHeading } from '@/components/PageHeading';
 import type { ApiError } from '@/lib/api';
 import { useMoney } from '@/lib/money';
@@ -18,15 +19,17 @@ import { useSession } from '@/stores/session';
  * their default so nothing is hidden silently.
  */
 function FilterBar({
+  ref,
   children,
 }: {
+  readonly ref?: React.Ref<HTMLDivElement>;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="filter-bar">
+    <div ref={ref} className="filter-bar">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -50,9 +53,12 @@ function FilterBar({
           </svg>
           {t('reports.filters')}
         </span>
-        <span aria-hidden="true" className="text-xs text-ink-muted">
-          {open ? '▲' : '▼'}
-        </span>
+        <IconChevron
+          className={clsx(
+            'size-4 text-ink-muted transition-transform duration-150',
+            open ? '-rotate-90' : 'rotate-90',
+          )}
+        />
       </button>
 
       <div
@@ -92,7 +98,7 @@ export function ReportFrame<TData>({
   readonly actions?: React.ReactNode;
   /** A line under the heading, for a period or a scope the title cannot carry. */
   readonly subtitle?: string;
-  readonly controls: React.ReactNode;
+  readonly controls?: React.ReactNode;
   /**
    * A notice above the filters, for something that happened before the screen opened.
    *
@@ -175,11 +181,7 @@ export function ReportFrame<TData>({
       */}
       {banner}
 
-      {controls && (
-        <div ref={filters} className="contents">
-          <FilterBar>{controls}</FilterBar>
-        </div>
-      )}
+      {controls && <FilterBar ref={filters}>{controls}</FilterBar>}
 
       {/*
         A refetch of a report that is already on screen shows a hairline rather than

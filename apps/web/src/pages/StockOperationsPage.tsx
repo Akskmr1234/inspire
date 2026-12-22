@@ -3,6 +3,8 @@ import { IconBox, IconDocument, IconReceipt, IconUser } from '@/components/icons
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import {
   AddLineButton,
+  BillTotal,
+  FigureRow,
   FooterSection,
   formatQuantity,
   InvoiceActions,
@@ -22,7 +24,6 @@ import {
   PartyCard,
   RemoveLineButton,
   useLineAttention,
-  ValueField,
   type PartyDetails,
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
@@ -31,8 +32,10 @@ import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { PageHeading } from '@/components/PageHeading';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
+import { StatusBadge } from '@/components/StatusBadge';
 import { QuickAdd } from '@/components/QuickAdd';
 import { DateField, Field, TextField } from '@/components/Form';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
@@ -45,7 +48,7 @@ import {
 import { useProductThumbnails } from '@/lib/photos';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { ShortcutHints } from '@/components/ShortcutHints';
-import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
+import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
 import {
   SerialLineSummary,
   SerialPickerDialog,
@@ -79,7 +82,7 @@ import {
   type StockLineInput,
   type StockValuationReport,
 } from '@/lib/stock';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, unitCost } from '@/lib/money';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import {
@@ -213,11 +216,13 @@ export function StockOperationsPage({
     { key: 'date', header: t('stock.date'), value: (row) => row.date },
     {
       key: 'type',
+      yields: 1,
       header: t('stock.type'),
       value: (row) => t(typeKey(row.type)),
     },
     {
       key: 'warehouse',
+      yields: 3,
       header: t('stock.warehouse'),
       value: (row) =>
         row.destinationWarehouseName
@@ -247,12 +252,14 @@ export function StockOperationsPage({
     },
     {
       key: 'reference',
+      yields: 4,
       header: t('stock.reference'),
       value: (row) => row.referenceNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'lines',
+      yields: 2,
       header: t('stock.lines'),
       value: (row) => row.lineCount,
       numeric: true,
@@ -279,19 +286,17 @@ export function StockOperationsPage({
       header: t('stock.status'),
       value: (row) => t(statusKey(row.status)),
       render: (row) => (
-        <span
-          className={clsx(
-            'rounded px-2 py-0.5 text-xs',
-            row.status === StockDocumentStatus.posted &&
-              'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-            row.status === StockDocumentStatus.draft &&
-              'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-            row.status === StockDocumentStatus.cancelled &&
-              'bg-surface-3 text-ink-subtle line-through',
-          )}
-        >
-          {t(statusKey(row.status))}
-        </span>
+        <StatusBadge
+          tone={
+            row.status === StockDocumentStatus.posted
+              ? 'success'
+              : row.status === StockDocumentStatus.draft
+                ? 'warn'
+                : 'neutral'
+          }
+          label={t(statusKey(row.status))}
+          struck={row.status === StockDocumentStatus.cancelled}
+        />
       ),
     },
   ];
@@ -303,7 +308,7 @@ export function StockOperationsPage({
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
 
@@ -312,7 +317,7 @@ export function StockOperationsPage({
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
 
@@ -324,7 +329,6 @@ export function StockOperationsPage({
             value={typeFilter === '' ? '' : String(typeFilter)}
             onChange={(next) => setTypeFilter(next === '' ? '' : Number(next))}
             clearable
-            size="sm"
             label={t('stock.type')}
             placeholder={t('stock.allTypes')}
             options={STOCK_TYPES.filter((type) => godownsOn || !isTransfer(type)).map(
@@ -343,7 +347,6 @@ export function StockOperationsPage({
             value={warehouseFilter}
             onChange={setWarehouseFilter}
             clearable
-            size="sm"
             label={t('stock.warehouse')}
             placeholder={t('stock.allWarehouses')}
             options={(warehouses.data ?? []).map((warehouse) => ({
@@ -359,6 +362,7 @@ export function StockOperationsPage({
   if (viewing) {
     return (
       <StockDocumentView
+        heading={title ?? t('nav.stockOperations')}
         documentId={viewing}
         busy={mutation.isPending}
         error={error}
@@ -462,16 +466,12 @@ export function StockOperationsPage({
           onClose={() => setEntering(false)}
         >
           {renderEntry ? (
-            <InvoiceBody>
-              <InvoiceCard>
-                {renderEntry({
-                  warehouses: places,
-                  busy: mutation.isPending,
-                  onCancel: () => setEntering(false),
-                  onSubmit: submit,
-                })}
-              </InvoiceCard>
-            </InvoiceBody>
+            renderEntry({
+              warehouses: places,
+              busy: mutation.isPending,
+              onCancel: () => setEntering(false),
+              onSubmit: submit,
+            })
           ) : (
             <StockEntry
               warehouses={places}
@@ -906,7 +906,16 @@ export function StockEntry({
             warrantyUntil: line.warrantyUntil || null,
           }));
 
-        if (entered.length === 0 || !warehouseId || (transfer && !destinationId)) {
+        // Said rather than passed over: a Save that does nothing reads as broken.
+        if (!warehouseId || (transfer && !destinationId)) {
+          setProblem(
+            transfer ? t('transfers.chooseWarehouses') : t('adjustment.chooseWarehouse'),
+          );
+          return;
+        }
+
+        if (entered.length === 0) {
+          setProblem(t('transfers.addAProduct'));
           return;
         }
 
@@ -961,7 +970,7 @@ export function StockEntry({
 
         <InvoiceCard>
           <InvoiceFields>
-            <div className="col-span-2 min-w-0">
+            <div className="invoice-party">
               <Field label={t('stock.type')}>
                 {lockedType === undefined ? (
                   <SearchSelect
@@ -997,6 +1006,7 @@ export function StockEntry({
               <Field
                 label={transfer ? t('stock.fromWarehouse') : t('stock.warehouse')}
                 required
+                className="invoice-pick"
               >
                 {fixedWarehouseId ? (
                   <input
@@ -1025,7 +1035,7 @@ export function StockEntry({
             )}
 
             {transfer && (
-              <Field label={t('stock.toWarehouse')} required>
+              <Field label={t('stock.toWarehouse')} required className="invoice-pick">
                 <SearchSelect
                   value={destinationId}
                   onChange={setDestinationId}
@@ -1040,7 +1050,7 @@ export function StockEntry({
 
             {party && (
               <div
-                className="col-span-2 min-w-0"
+                className="invoice-party"
                 data-party-field
                 {...shortcutProps('customer')}
               >
@@ -1082,11 +1092,8 @@ export function StockEntry({
               />
             )}
 
-            <div
-              className="col-span-2 min-w-0 md:col-end-[-1]"
-              {...shortcutProps('scan')}
-            >
-              <BarcodeScan asField products={products.data ?? []} onScan={scanned} />
+            <div className="invoice-scan" {...shortcutProps('scan')}>
+              <BarcodeScan products={products.data ?? []} onScan={scanned} />
             </div>
           </InvoiceFields>
         </InvoiceCard>
@@ -1243,7 +1250,7 @@ export function StockEntry({
                     ? [
                         {
                           key: 'rate',
-                          label: t('stock.rate'),
+                          label: t('stock.valuationTotal'),
                           value: moneyAlways(totalValuation),
                         },
                       ]
@@ -1260,11 +1267,7 @@ export function StockEntry({
           </InvoiceLines>
         </InvoiceCard>
 
-        <InvoiceFooter
-          className={
-            party ? 'xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]' : 'xl:grid-cols-1'
-          }
-        >
+        <InvoiceFooter className="lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           {party ? (
             <PartyCard
               icon={<IconUser className="size-[18px]" />}
@@ -1310,32 +1313,18 @@ export function StockEntry({
           <FooterSection
             highlight
             icon={<IconReceipt className="size-5" />}
-            title={t('invoice.bill')}
+            title={t('invoice.summary')}
           >
-            <div className="flex flex-col gap-2">
-              <ValueField
-                label={t('invoice.itemsCount')}
-                value={String(validLines.length)}
-              />
-              <ValueField label={quantityLabel} value={formatQuantity(totalQuantity)} />
-              {showRate && (
-                <ValueField
-                  label={t('stock.valuationTotal')}
-                  value={moneyAlways(totalValuation)}
-                />
-              )}
-              <div
-                data-bill-total
-                className="mt-1 flex items-baseline justify-between border-t border-line pt-2"
-              >
-                <span className="font-semibold text-ink">
-                  {showRate ? t('invoice.total') : quantityLabel}
-                </span>
-                <span className="font-mono text-lg font-bold text-ink">
-                  {showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity)}
-                </span>
-              </div>
-            </div>
+            <FigureRow label={t('invoice.itemsCount')} value={validLines.length} />
+            {showRate && (
+              <FigureRow label={quantityLabel} value={formatQuantity(totalQuantity)} />
+            )}
+            <BillTotal
+              label={showRate ? t('stock.valuationTotal') : quantityLabel}
+              value={
+                showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity)
+              }
+            />
           </FooterSection>
         </InvoiceFooter>
       </InvoiceBody>
@@ -1360,6 +1349,7 @@ export function StockEntry({
         }
         hints={
           <ShortcutHints
+            buying={type === StockDocumentType.receiptNote}
             actions={[
               ...(party ? (['customer'] as const) : []),
               'scan',
@@ -1474,15 +1464,28 @@ function BatchCell({
   if (naming) {
     return (
       <div className="flex flex-wrap items-center gap-1">
-        <BatchNumberInput
-          productId={line.productId}
-          warehouseId={warehouseId}
-          value={line.batchNumber}
+        {isCount(type) ? (
           // A count is of a lot that is there to be counted, so it is never numbered.
-          mustExist={isCount(type)}
-          onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
-          className="w-32"
-        />
+          <div className="w-full sm:w-64">
+            <BatchPick
+              productId={line.productId}
+              warehouseId={warehouseId}
+              value={line.batchNumber}
+              byNumber
+              includeEmpty
+              pickOnly
+              onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
+            />
+          </div>
+        ) : (
+          <BatchNumberInput
+            productId={line.productId}
+            warehouseId={warehouseId}
+            value={line.batchNumber}
+            onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
+            className="w-32"
+          />
+        )}
         {rules.expiry && !isCount(type) && (
           <input
             type="date"
@@ -1498,7 +1501,11 @@ function BatchCell({
   }
 
   if (batches.isSuccess && available.length === 0) {
-    return <span className="text-xs text-amber-600">{t('stock.noBatchesInStock')}</span>;
+    return (
+      <span className="text-xs text-amber-700 dark:text-amber-400">
+        {t('stock.noBatchesInStock')}
+      </span>
+    );
   }
 
   return (
@@ -1525,7 +1532,7 @@ function BatchCell({
           label: batch.batchNumber,
           detail: t('stock.batchAvailable', {
             quantity: trim(batch.quantity),
-            rate: trim(batch.unitCost),
+            rate: unitCost(batch.unitCost),
           }),
           ...(batch.expiresOn ? { meta: batch.expiresOn } : {}),
         }))}
@@ -1619,6 +1626,7 @@ function SerialCell({
  * rather than deleting.
  */
 function StockDocumentView({
+  heading,
   documentId,
   busy,
   error,
@@ -1628,6 +1636,8 @@ function StockDocumentView({
   onInvoice,
   onOpenInvoice,
 }: {
+  /** The screen it was opened from, for the bar along the top. */
+  readonly heading: string;
   readonly documentId: string;
   readonly busy: boolean;
   readonly error: string | null;
@@ -1654,6 +1664,7 @@ function StockDocumentView({
   if (query.isPending) {
     return (
       <section className="page" aria-busy="true">
+        <PageHeading title={heading} />
         <div className="skeleton h-7 w-64 rounded" />
         <ReportSkeleton rows={4} />
       </section>
@@ -1672,6 +1683,7 @@ function StockDocumentView({
 
   return (
     <section className="page">
+      <PageHeading title={heading} />
       <header className="page-header sm:items-center">
         <div className="min-w-0">
           <h2 className="page-title">
@@ -1840,7 +1852,7 @@ function StockDocumentView({
                   {trim(line.stockQuantity)} {line.stockUnitCode}
                 </td>
                 <td data-label={t('stock.rate')} className="cell-numeric">
-                  {line.rate === 0 ? '' : trim(line.rate)}
+                  {line.rate === 0 ? '' : unitCost(line.rate)}
                 </td>
                 {batchedDocument && (
                   <td data-label={t('stock.batch')} className="px-3 py-1.5">
@@ -1917,10 +1929,12 @@ function StockDocumentView({
                   >
                     {trim(movement.quantity)}
                   </td>
-                  <td className="cell-numeric">{trim(movement.unitCost)}</td>
+                  <td className="cell-numeric">{unitCost(movement.unitCost)}</td>
                   <td className="cell-numeric">{moneyAlways(movement.value)}</td>
                   <td className="cell-numeric">{trim(movement.balanceQuantity)}</td>
-                  <td className="cell-numeric">{trim(movement.balanceAverageCost)}</td>
+                  <td className="cell-numeric">
+                    {unitCost(movement.balanceAverageCost)}
+                  </td>
                   {batchedDocument && (
                     <td className="px-3 py-1.5">{movement.batchNumber ?? ''}</td>
                   )}

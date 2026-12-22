@@ -149,7 +149,7 @@ export function StockHistoryTable({
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
       <label className="field">
@@ -158,7 +158,7 @@ export function StockHistoryTable({
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
       <label className={godownsOn ? 'field' : 'hidden'}>
@@ -167,7 +167,6 @@ export function StockHistoryTable({
           value={warehouseId}
           onChange={setWarehouseId}
           clearable
-          size="sm"
           label={t('stock.warehouse')}
           placeholder={t('stock.allWarehouses')}
           options={(warehouses.data ?? [])

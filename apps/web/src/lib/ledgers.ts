@@ -187,12 +187,22 @@ export interface LedgerStatementResponse {
   readonly lines: readonly LedgerStatementLine[];
 }
 
+/**
+ * An account's postings over a period. `cashOnly` keeps to the vouchers that moved cash or
+ * bank money, which are the ones a line of the cash flow statement is made of.
+ */
 export function fetchLedgerStatement(
   ledgerId: string,
   from: string,
   to: string,
+  cashOnly = false,
 ): Promise<LedgerStatementResponse> {
   const params = new URLSearchParams({ from, to });
+
+  if (cashOnly) {
+    params.set('cashOnly', 'true');
+  }
+
   return request<LedgerStatementResponse>(
     `/accounting/reports/ledger-statement/${ledgerId}?${params.toString()}`,
   );

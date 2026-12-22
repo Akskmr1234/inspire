@@ -2,14 +2,13 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
 import type { ApiError } from '@/lib/api';
 import { isPlainKind, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /** The translation key of each kind, under `ledgerKinds`. */
 const KIND_KEY: Record<number, string> = {
@@ -154,14 +153,10 @@ export function LedgerListPage(): React.JSX.Element {
         }
         actions={
           can('accounting:ledger:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
+            <GridAction
+              label={t('ledgerMaster.newLedger')}
               onClick={() => setEditing('new')}
-            >
-              {t('ledgerMaster.newLedger')}
-            </button>
+            />
           )
         }
       />

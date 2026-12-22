@@ -67,6 +67,45 @@ export function fetchAuditLogFilters(): Promise<AuditLogFilters> {
   return request<AuditLogFilters>(`${AUDIT}/filters`);
 }
 
+/** The stock documents, by the name the trail keeps each under after "Stock: ". */
+const STOCK_WORDING: Readonly<Record<string, string>> = {
+  OpeningStock: 'stock.typeOpening',
+  MaterialReceipt: 'stock.typeReceipt',
+  MaterialIssue: 'stock.typeIssue',
+  StockTransfer: 'stock.typeTransfer',
+  StockAdjustment: 'stock.typeAdjustment',
+  DamagedStock: 'stock.typeDamaged',
+  PhysicalVerification: 'stock.typeVerification',
+  SalesIssue: 'stock.typeSalesIssue',
+  SalesReturn: 'stock.typeSalesReturn',
+  PurchaseReceipt: 'stock.typePurchaseReceipt',
+  PurchaseReturn: 'stock.typePurchaseReturn',
+  DeliveryNote: 'stock.typeDeliveryNote',
+  ReceiptNote: 'stock.typeReceiptNote',
+  Production: 'stock.typeProduction',
+};
+
+/**
+ * What a change was made to, worded for the reader.
+ *
+ * The trail keeps the server's own name - "Stock: ReceiptNote", "Unit of measure" -
+ * because the filter asks for it back exactly. A name there is no wording for is shown
+ * as it was kept.
+ */
+export function auditModuleName(
+  module: string,
+  t: (key: string, fallback: string) => string,
+): string {
+  const stock = /^Stock: (\w+)$/.exec(module)?.[1];
+  if (stock !== undefined) return t(STOCK_WORDING[stock] ?? '', stock);
+
+  const key = module
+    .toLowerCase()
+    .replace(/ (\w)/g, (_, letter: string) => letter.toUpperCase());
+
+  return t(`auditLog.modules.${key}`, module);
+}
+
 /** One field's value before and after a change. */
 export interface AuditChange {
   readonly field: string;

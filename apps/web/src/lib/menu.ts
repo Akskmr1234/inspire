@@ -35,7 +35,10 @@ export function fetchMenu(): Promise<Menu> {
  * administrator added themselves will usually have only the one label, and showing it
  * is better than showing a blank row.
  */
-export function labelFor(entry: MenuEntry, language: string): string {
+export function labelFor(
+  entry: Pick<MenuEntry, 'label' | 'labelArabic'>,
+  language: string,
+): string {
   return language === 'ar' && entry.labelArabic ? entry.labelArabic : entry.label;
 }
 
@@ -114,6 +117,64 @@ export function moveMenuItem(
     method: 'POST',
     body: { parentId, sortOrder },
   });
+}
+
+/**
+ * Puts an entry at a place among its new siblings.
+ *
+ * Numbers the row afresh, ten apart, rather than squeezing the entry in one below or one
+ * above its neighbour. Two entries dropped before the same one would both be given the
+ * number beneath it, which leaves them in alphabetical order and the arrows swapping a
+ * number for itself. Only the entries whose number changes are sent.
+ */
+export async function placeMenuItem(
+  id: string,
+  parentId: string | null,
+  siblings: readonly Pick<MenuAdminEntry, 'id' | 'sortOrder'>[],
+  at: number,
+): Promise<void> {
+  const others = siblings.filter((entry) => entry.id !== id);
+  const row: readonly { readonly id: string; readonly sortOrder?: number }[] = [
+    ...others.slice(0, at),
+    { id },
+    ...others.slice(at),
+  ];
+
+  for (const [index, entry] of row.entries()) {
+    const sortOrder = (index + 1) * 10;
+    if (entry.sortOrder !== sortOrder) await moveMenuItem(entry.id, parentId, sortOrder);
+  }
+}
+
+/** The entries under a heading, or the top row of the menu for none. */
+export function menuItemsUnder(
+  items: readonly MenuAdminEntry[],
+  parentId: string | null,
+): readonly MenuAdminEntry[] {
+  if (parentId === null) return items;
+
+  for (const entry of items) {
+    if (entry.id === parentId) return entry.children;
+    const found = menuItemsUnder(entry.children, parentId);
+    if (found.length > 0) return found;
+  }
+
+  return [];
+}
+
+/** Whether an entry itself answers a search, by either of its names, its code or its route. */
+export function menuItemAnswers(entry: MenuAdminEntry, term: string): boolean {
+  return [entry.label, entry.labelArabic, entry.code, entry.route].some((text) =>
+    text?.toLowerCase().includes(term),
+  );
+}
+
+/** Whether an entry answers a search, or anything beneath it does however deep. */
+export function menuBranchAnswers(entry: MenuAdminEntry, term: string): boolean {
+  return (
+    menuItemAnswers(entry, term) ||
+    entry.children.some((child) => menuBranchAnswers(child, term))
+  );
 }
 
 /** Shows or hides an entry. */

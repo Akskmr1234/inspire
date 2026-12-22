@@ -16,7 +16,7 @@ import { trim } from '@/pages/StockOperationsPage';
 import { useCurrency } from '@/lib/currency';
 import type { ApiError } from '@/lib/api';
 import { useProductThumbnails } from '@/lib/photos';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, unitCost } from '@/lib/money';
 import { useGodownColumns, useGodownsOn } from '@/stores/settings';
 import {
   AGE_BANDS,
@@ -160,11 +160,13 @@ function describingColumns(
     },
     {
       key: 'category',
+      yields: 2,
       header: t('stockPosition.category'),
       value: (line) => line.first.categoryName,
     },
     {
       key: 'brand',
+      yields: 1,
       header: t('stockPosition.brand'),
       value: (line) => line.first.brandName,
     },
@@ -192,10 +194,11 @@ function figureColumns(t: (key: string) => string): readonly GridColumn<Position
     },
     {
       key: 'rate',
+      yields: 3,
       header: t('stockPosition.rate'),
       value: (line) => line.rate,
       numeric: true,
-      render: (line) => (line.quantity === 0 ? '—' : trim(line.rate)),
+      render: (line) => (line.quantity === 0 ? '—' : unitCost(line.rate)),
     },
     {
       key: 'value',
@@ -372,6 +375,7 @@ export function StockAgingPage(): React.JSX.Element {
     ...figureColumns(t),
     {
       key: 'age',
+      yields: 4,
       header: t('stockPosition.age'),
       value: (line) => line.ageDays,
       numeric: true,
@@ -420,7 +424,7 @@ export function StockAgingPage(): React.JSX.Element {
         <select
           value={band}
           onChange={(event) => setBand(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         >
           <option value="">{t('stockPosition.anyAge')}</option>
           {AGE_BANDS.map((definition, index) => (
@@ -435,7 +439,7 @@ export function StockAgingPage(): React.JSX.Element {
         <select
           value={bandsIn}
           onChange={(event) => setBandsIn(event.target.value as 'quantity' | 'value')}
-          className="field-input-sm"
+          className="field-input"
         >
           <option value="quantity">{t('stockPosition.quantity')}</option>
           <option value="value">{t('stockPosition.value')}</option>

@@ -56,7 +56,7 @@ export function TaxRatesPage(): React.JSX.Element {
       header: '',
       value: () => '',
       render: (row) => (
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex justify-end gap-1 max-sm:flex-wrap">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           {!row.isDefault && row.isActive && (
             <RowAction

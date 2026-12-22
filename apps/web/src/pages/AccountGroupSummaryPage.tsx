@@ -1,7 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   BalanceBadge,
@@ -11,6 +10,8 @@ import {
   money,
 } from '@/components/ReportFrame';
 import { request, type ApiError } from '@/lib/api';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconDocument, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
@@ -88,7 +89,6 @@ function endOfYear(): string {
  */
 export function AccountGroupSummaryPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [includeZeroBalances, setIncludeZeroBalances] = useState(false);
@@ -194,7 +194,7 @@ export function AccountGroupSummaryPage(): React.JSX.Element {
           <input
             id="from"
             type="date"
-            className="field-input-sm"
+            className="field-input"
             value={from}
             onChange={(e) => setFrom(e.target.value)}
           />
@@ -206,7 +206,7 @@ export function AccountGroupSummaryPage(): React.JSX.Element {
           <input
             id="to"
             type="date"
-            className="field-input-sm"
+            className="field-input"
             value={to}
             onChange={(e) => setTo(e.target.value)}
           />
@@ -230,40 +230,25 @@ export function AccountGroupSummaryPage(): React.JSX.Element {
           {t('reports.includeZeroBalances')}
         </label>
 
-        <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+        <button type="submit" disabled={query.isFetching} className="btn-primary">
           {query.isFetching && <Spinner />}
           {query.isFetching ? t('reports.running') : t('reports.run')}
         </button>
       </div>
 
-      <div className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() => setViewMode('hierarchy')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'hierarchy'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>🌳</span>
-          <span>{t('reports.hierarchicalTree') || 'Hierarchical Tree'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('classic')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'classic'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>📋</span>
-          <span>{t('reports.classicView') || 'Classic Groups'}</span>
-        </button>
-      </div>
+      <ViewSwitch
+        label={t('reports.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          {
+            value: 'hierarchy',
+            label: t('reports.hierarchicalTree'),
+            icon: IconLayers,
+          },
+          { value: 'classic', label: t('reports.classicView'), icon: IconDocument },
+        ]}
+      />
     </form>
   );
 
@@ -293,12 +278,6 @@ export function AccountGroupSummaryPage(): React.JSX.Element {
                 toDate={criteria.to}
                 isBalanced={data.isBalanced}
                 grandTotals={grandTotals}
-                initialExpandLevel={2}
-                onVoucherClick={(vNum) => {
-                  navigate(
-                    `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                  );
-                }}
               />
             );
           })()

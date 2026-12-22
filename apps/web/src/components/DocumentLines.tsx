@@ -194,7 +194,7 @@ export function useLineColumns(
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className={clsx(
-          'rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition',
+          'rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition max-sm:min-h-11 max-sm:text-sm',
           open
             ? 'border-brand-500/40 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200'
             : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-surface-3 hover:text-ink',

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
 import clsx from 'clsx';
+import { IconUpload } from '@/components/icons';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { FitToWidth } from '@/components/print/FitToWidth';
@@ -65,6 +66,8 @@ function sampleDocument(
             description: 'USB-C charger 25W',
             descriptionArabic: 'شاحن USB-C بقوة 25 واط',
             code: 'CHG-25W',
+            batch: 'A001',
+            expiresOn: '2028-06-30',
             serials: [],
             quantity: 2,
             unit: 'PCS',
@@ -290,7 +293,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
                   type="button"
                   disabled={draft.templates.length <= 1}
                   onClick={() => remove(selected.id)}
-                  className="btn-secondary btn-sm text-red-600"
+                  className="btn-secondary btn-sm text-red-600 dark:text-red-400"
                 >
                   {t('printing.deleteTemplate')}
                 </button>
@@ -310,7 +313,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
                 onChange={(event) =>
                   setSampleType(event.target.value as PrintDocumentType)
                 }
-                className="field-input-sm"
+                className="field-input"
               >
                 {(
                   [
@@ -446,19 +449,25 @@ function TemplateForm({
                 className="max-h-10 rounded border border-line"
               />
             )}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-                setLogoError(null);
-                shrinkLogo(file)
-                  .then((logo) => set('company', { ...template.company, logo }))
-                  .catch(() => setLogoError(t('printing.logoUnreadable')));
-              }}
-              className="w-full max-w-full text-xs"
-            />
+            <label className="btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500/40">
+              <IconUpload className="size-4" />
+              {template.company.logo ? t('themes.replaceLogo') : t('themes.uploadLogo')}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  // Cleared, so choosing the same picture again still counts.
+                  event.target.value = '';
+                  if (!file) return;
+                  setLogoError(null);
+                  shrinkLogo(file)
+                    .then((logo) => set('company', { ...template.company, logo }))
+                    .catch(() => setLogoError(t('printing.logoUnreadable')));
+                }}
+              />
+            </label>
             {template.company.logo && (
               <button
                 type="button"
@@ -469,7 +478,9 @@ function TemplateForm({
               </button>
             )}
           </div>
-          {logoError && <span className="text-xs text-red-600">{logoError}</span>}
+          {logoError && (
+            <span className="text-xs text-red-600 dark:text-red-400">{logoError}</span>
+          )}
         </div>
       </fieldset>
 

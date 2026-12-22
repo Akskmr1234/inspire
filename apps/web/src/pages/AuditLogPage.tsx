@@ -9,6 +9,7 @@ import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import type { ApiError } from '@/lib/api';
 import {
   auditChanges,
+  auditModuleName,
   fetchAuditLogFilters,
   listAuditLog,
   type AuditLogEntry,
@@ -75,6 +76,7 @@ export function AuditLogPage(): React.JSX.Element {
     };
 
   const actionLabel = (value: string): string => t(`auditLog.actions.${value}`, value);
+  const moduleLabel = (value: string): string => auditModuleName(value, t);
 
   const columns: readonly GridColumn<AuditLogEntry>[] = [
     {
@@ -92,7 +94,11 @@ export function AuditLogPage(): React.JSX.Element {
       ),
     },
     { key: 'user', header: t('auditLog.user'), value: (row) => row.userName },
-    { key: 'module', header: t('auditLog.module'), value: (row) => row.module },
+    {
+      key: 'module',
+      header: t('auditLog.module'),
+      value: (row) => moduleLabel(row.module),
+    },
     {
       key: 'action',
       header: t('auditLog.action'),
@@ -119,14 +125,14 @@ export function AuditLogPage(): React.JSX.Element {
   ];
 
   const controls = (
-    <div className="toolbar">
+    <div className="filter-grid">
       <Labelled label={t('auditLog.search')}>
         <input
           type="search"
           value={search}
           onChange={(event) => filtered(setSearch)(event.target.value)}
           placeholder={t('auditLog.searchHint')}
-          className="field-input-sm min-w-56"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('auditLog.module')}>
@@ -134,12 +140,11 @@ export function AuditLogPage(): React.JSX.Element {
           value={module}
           onChange={filtered(setModule)}
           clearable
-          size="sm"
           label={t('auditLog.module')}
           placeholder={t('auditLog.allModules')}
           options={(filters.data?.modules ?? []).map((name) => ({
             value: name,
-            label: name,
+            label: moduleLabel(name),
           }))}
         />
       </Labelled>
@@ -148,7 +153,6 @@ export function AuditLogPage(): React.JSX.Element {
           value={userId}
           onChange={filtered(setUserId)}
           clearable
-          size="sm"
           label={t('auditLog.user')}
           placeholder={t('auditLog.allUsers')}
           options={(filters.data?.users ?? []).map((user) => ({
@@ -162,7 +166,6 @@ export function AuditLogPage(): React.JSX.Element {
           value={action}
           onChange={filtered(setAction)}
           clearable
-          size="sm"
           label={t('auditLog.action')}
           placeholder={t('auditLog.allActions')}
           options={ACTIONS.map((value) => ({ value, label: actionLabel(value) }))}
@@ -173,7 +176,7 @@ export function AuditLogPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => filtered(setFrom)(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -181,7 +184,7 @@ export function AuditLogPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => filtered(setTo)(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
     </div>
@@ -219,7 +222,7 @@ export function AuditLogPage(): React.JSX.Element {
 
       {open && (
         <Modal
-          title={`${open.module} · ${open.recordLabel ?? open.recordId}`}
+          title={`${moduleLabel(open.module)} · ${open.recordLabel ?? open.recordId}`}
           size="wide"
           onClose={() => setOpen(null)}
         >

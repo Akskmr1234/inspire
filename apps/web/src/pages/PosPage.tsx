@@ -475,13 +475,10 @@ export function PosPage(): React.JSX.Element {
         onlinePaymentType: method || null,
         billingName: customerName.trim() || null,
         billingMobile: customerMobile.trim() || null,
-        ...(returning
-          ? { amountReceived: 0, paidInFull: false, receivedIntoLedgerId: null }
-          : {
-              amountReceived: 0,
-              paidInFull: true,
-              receivedIntoLedgerId: receivedInto(payment),
-            }),
+        // A refund is handed back in full out of the account a sale's money goes into.
+        amountReceived: 0,
+        paidInFull: true,
+        receivedIntoLedgerId: receivedInto(payment),
         post: true,
       });
       return getSalesInvoice(header.salesInvoiceId);
@@ -677,7 +674,6 @@ export function PosPage(): React.JSX.Element {
                 products={products.data ?? []}
                 onScan={(product) => add(product)}
                 {...(serialsOn ? { onScanUnits: addUnits } : {})}
-                asField
               />
             </div>
 
@@ -946,7 +942,9 @@ export function PosPage(): React.JSX.Element {
                   <span
                     className={clsx(
                       'font-mono text-lg font-bold tabular-nums',
-                      change < 0 ? 'text-red-600' : 'text-emerald-600',
+                      change < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-emerald-700 dark:text-emerald-400',
                     )}
                   >
                     {moneyAlways(Math.max(change, 0))}
@@ -1058,7 +1056,7 @@ export function PosPage(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={() => discardHeldSale(held.id)}
-                    className="btn-ghost btn-sm text-red-600"
+                    className="btn-ghost btn-sm text-red-600 dark:text-red-400"
                   >
                     {t('common.remove')}
                   </button>
@@ -1310,7 +1308,9 @@ function CloseShiftDialog({
             <p
               className={clsx(
                 'text-sm',
-                difference === 0 ? 'text-emerald-600' : 'text-amber-700',
+                difference === 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-400',
               )}
             >
               {t('pos.difference', { amount: moneyAlways(difference) })}
@@ -1463,7 +1463,7 @@ function HistoryDialog({
                   <td className="font-mono">
                     {bill.number}
                     {bill.kind === SalesDocumentKind.return && (
-                      <span className="ms-1 text-xs text-red-600">
+                      <span className="ms-1 text-xs text-red-600 dark:text-red-400">
                         {t('pos.modeReturn')}
                       </span>
                     )}

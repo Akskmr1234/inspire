@@ -34,6 +34,7 @@ import {
 } from '@/lib/places';
 import { ActiveBadge } from '@/components/StatusBadge';
 import type { ApiError } from '@/lib/api';
+import { moneyAlways } from '@/lib/money';
 import {
   collect,
   maxLength,
@@ -109,6 +110,7 @@ export function CustomersPage(): React.JSX.Element {
     },
     {
       key: 'mobile',
+      yields: 3,
       header: t('customers.mobile'),
       value: (row) => row.contact.mobileNumber ?? '',
     },
@@ -154,21 +156,27 @@ export function CustomersPage(): React.JSX.Element {
     },
     {
       key: 'creditDays',
+      yields: 1,
       header: t('customers.creditDays'),
       value: (row) => row.terms.creditDays ?? '',
       numeric: true,
     },
     {
       key: 'creditLimit',
+      yields: 2,
       header: t('customers.creditLimit'),
       value: (row) => row.terms.creditLimit ?? '',
       numeric: true,
+      // No limit is a blank, not a nought: a limit of nothing means cash only.
+      render: (row) =>
+        row.terms.creditLimit === null ? '' : moneyAlways(row.terms.creditLimit),
     },
     {
       key: 'openingBalance',
       header: t('customers.openingBalance'),
       value: (row) => row.openingBalance,
       numeric: true,
+      render: (row) => moneyAlways(row.openingBalance),
       hiddenByDefault: true,
     },
     {
@@ -954,7 +962,7 @@ function CustomerForm({
             {shownPhoto && (
               <button
                 type="button"
-                className="btn-ghost btn-sm text-red-600"
+                className="btn-ghost btn-sm text-red-600 dark:text-red-400"
                 onClick={() => setPhoto(null)}
               >
                 {t('customers.removePhoto')}

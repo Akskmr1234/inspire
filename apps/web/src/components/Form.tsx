@@ -70,7 +70,7 @@ export function Field({
         <p className="field-message-error flex items-center gap-1">
           <span
             aria-hidden="true"
-            className="grid size-3.5 place-items-center rounded-full bg-red-100 dark:bg-red-950 text-[10px] font-bold text-red-600"
+            className="grid size-3.5 place-items-center rounded-full bg-red-100 dark:bg-red-950 text-[10px] font-bold text-red-600 dark:text-red-400"
           >
             !
           </span>

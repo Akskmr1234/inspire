@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { printableSale, type TotalKey } from '@/lib/printing';
+import { parseSetup, printableSale, type TotalKey } from '@/lib/printing';
 import type { CustomerSummary } from '@/lib/customers';
 import type { SalesInvoiceDetail } from '@/lib/sales';
 
@@ -79,6 +79,43 @@ function invoice(over: Partial<SalesInvoiceDetail>): SalesInvoiceDetail {
 }
 
 const lookups = { customers: [named, primary], products: [], warehouses: [] };
+
+describe('what a printed sale says of its goods', () => {
+  it('names the batch each line came out of and when it expires', () => {
+    const line = {
+      lineNumber: 1,
+      productId: 'p-1',
+      quantity: 2,
+      rate: 5,
+      discount: 0,
+      taxable: 10,
+      tax: 0,
+      components: [],
+      serialNumbers: ['SN-1'],
+      batchNumber: 'A001',
+      expiresOn: '2028-06-30',
+    } as unknown as SalesInvoiceDetail['lines'][number];
+
+    const [printed] = printableSale(invoice({ lines: [line] }), lookups, labels).goods;
+
+    expect(printed).toMatchObject({
+      batch: 'A001',
+      expiresOn: '2028-06-30',
+      serials: ['SN-1'],
+    });
+  });
+
+  it('shows them on layouts saved before the choice was there', () => {
+    const saved = JSON.stringify({
+      templates: [{ id: 'mine', name: 'Mine', show: { serials: false } }],
+    });
+
+    expect(parseSetup(saved).templates[0]?.show).toMatchObject({
+      batch: true,
+      serials: false,
+    });
+  });
+});
 
 describe('who a printed sale is made out to', () => {
   it('is the walk-in customer the counter typed: name, address and mobile', () => {

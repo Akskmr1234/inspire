@@ -142,7 +142,6 @@ export function ApprovalsPage(): React.JSX.Element {
           value={status === '' ? '' : String(status)}
           onChange={(next) => setStatus(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('approvals.statusLabel')}
           placeholder={t('approvals.allStatuses')}
           options={Object.entries(STATUS_KEYS).map(([value, key]) => ({

@@ -358,6 +358,7 @@ function OrdersPage({
     { key: 'date', header: words('date'), value: (row) => row.date },
     {
       key: 'expected',
+      yields: 4,
       header: words('expectedOn'),
       value: (row) => row.expectedOn ?? '',
     },
@@ -368,24 +369,28 @@ function OrdersPage({
     },
     {
       key: 'reference',
+      yields: 5,
       header: t('orders.reference'),
       value: (row) => row.referenceNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'lines',
+      yields: 1,
       header: t('orders.lines'),
       value: (row) => row.lineCount,
       numeric: true,
     },
     {
       key: 'outstanding',
+      yields: 6,
       header: t('orders.outstandingLines'),
       value: (row) => row.outstandingLines,
       numeric: true,
     },
     {
       key: 'taxable',
+      yields: 2,
       header: t('orders.taxable'),
       value: (row) => row.taxable,
       numeric: true,
@@ -393,6 +398,7 @@ function OrdersPage({
     },
     {
       key: 'tax',
+      yields: 3,
       header: t('orders.tax'),
       value: (row) => row.tax,
       numeric: true,
@@ -417,23 +423,6 @@ function OrdersPage({
         />
       ),
     },
-    {
-      key: 'actions',
-      header: '',
-      value: () => '',
-      // As on the purchase list: the card leads with the order number, which is
-      // already the way in.
-      hideOnNarrow: true,
-      render: (row) => (
-        <button
-          type="button"
-          onClick={() => setViewing(row.id)}
-          className="row-action row-action-neutral"
-        >
-          {t('orders.open')}
-        </button>
-      ),
-    },
   ];
   const columns = taxOn
     ? allColumns
@@ -441,19 +430,13 @@ function OrdersPage({
 
   const controls = (
     <div className="filter-grid">
-      <DateField
-        label={t('orders.from')}
-        value={from}
-        onChange={narrow(setFrom)}
-        size="sm"
-      />
-      <DateField label={t('orders.to')} value={to} onChange={narrow(setTo)} size="sm" />
+      <DateField label={t('orders.from')} value={from} onChange={narrow(setFrom)} />
+      <DateField label={t('orders.to')} value={to} onChange={narrow(setTo)} />
 
       <SelectField<number | ''>
         label={t('orders.status')}
         value={statusFilter}
         onChange={narrow<number | ''>(setStatusFilter)}
-        size="sm"
         options={[
           { value: '', label: t('orders.allStatuses') },
           { value: OrderStatus.draft, label: t('orders.draft') },
@@ -469,7 +452,6 @@ function OrdersPage({
         value={search}
         onChange={(value) => narrow(setSearch)(value)}
         placeholder={words('searchHint')}
-        size="sm"
       />
 
       <CheckField
@@ -1046,7 +1028,7 @@ function OrderEntryDialog({
           {/* Two lines on a wide screen: who, when, the numbers, and the scan. */}
           <InvoiceFields>
             <div
-              className="col-span-2 min-w-0"
+              className="invoice-party"
               data-party-field
               {...shortcutProps('customer')}
             >
@@ -1103,14 +1085,20 @@ function OrderEntryDialog({
             />
 
             {godownsOn && (
-              <Field label={t('orders.warehouse')} required error={errors['warehouseId']}>
+              <Field
+                label={t('orders.warehouse')}
+                required
+                error={errors['warehouseId']}
+                className="invoice-pick"
+              >
                 <QuickAdd kind="warehouse" onCreated={(id) => set('warehouseId', id)}>
                   <SearchSelect
                     value={draft.warehouseId}
                     onChange={(value) => set('warehouseId', value)}
                     options={(warehouses.data ?? []).map((warehouse) => ({
                       value: warehouse.id,
-                      label: `${warehouse.code} — ${warehouse.name}`,
+                      label: warehouse.name,
+                      detail: warehouse.code,
                       ...(warehouse.isDefault
                         ? { meta: t('settings.masterDefault') }
                         : {}),
@@ -1123,12 +1111,8 @@ function OrderEntryDialog({
               </Field>
             )}
 
-            <div
-              className="col-span-2 min-w-0 md:col-end-[-1]"
-              {...shortcutProps('scan')}
-            >
+            <div className="invoice-scan" {...shortcutProps('scan')}>
               <BarcodeScan
-                asField
                 products={products.data ?? []}
                 onScan={(product) => {
                   // At the rate the master holds, as choosing it in the picker does.
@@ -1220,7 +1204,7 @@ function OrderEntryDialog({
                           options={productOptions}
                           size="sm"
                           label={t('orders.product')}
-                          placeholder={t('purchase.chooseProduct')}
+                          placeholder={t('stock.choose')}
                         />
                       </td>
 
@@ -1480,6 +1464,7 @@ function OrderEntryDialog({
         }
         hints={
           <ShortcutHints
+            buying={kind === 'purchase'}
             actions={[
               'customer',
               'scan',

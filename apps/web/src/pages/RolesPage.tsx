@@ -2,11 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { GridAction } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { TextField } from '@/components/Form';
 import type { ApiError } from '@/lib/api';
-import { fetchMenuAdmin, type MenuAdmin, type MenuAdminEntry } from '@/lib/menu';
+import {
+  fetchMenuAdmin,
+  labelFor,
+  type MenuAdmin,
+  type MenuAdminEntry,
+} from '@/lib/menu';
 import {
   createRole,
   deleteRole,
@@ -79,15 +85,7 @@ export function RolesPage(): React.JSX.Element {
     <section className="page">
       <PageHeading
         title={t('roles.title')}
-        actions={
-          <button
-            type="button"
-            onClick={() => setSelected('new')}
-            className="btn-primary btn-sm"
-          >
-            {t('roles.new')}
-          </button>
-        }
+        actions={<GridAction label={t('roles.new')} onClick={() => setSelected('new')} />}
       />
 
       {notice && (
@@ -362,7 +360,7 @@ function RoleEditor({
             type="button"
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
-            className="btn-secondary btn-sm text-red-600"
+            className="btn-secondary btn-sm text-red-600 dark:text-red-400"
           >
             {t('roles.delete')}
           </button>
@@ -396,6 +394,7 @@ function MenuBranch({
   readonly disabled: boolean;
   readonly onToggle: (entry: MenuAdminEntry, on: boolean) => void;
 }): React.JSX.Element {
+  const { i18n } = useTranslation();
   const leaves = collect(entry).filter((item) => item.route);
   const all = leaves.length > 0 && leaves.every((item) => chosen.has(item.code));
   const some = leaves.some((item) => chosen.has(item.code));
@@ -412,7 +411,7 @@ function MenuBranch({
           disabled={disabled}
           onChange={(event) => onToggle(entry, event.target.checked)}
         />
-        <span>{entry.label}</span>
+        <span>{labelFor(entry, i18n.language)}</span>
       </label>
       {entry.children.length > 0 && (
         <ul className="ms-5 mt-1 space-y-0.5">
@@ -427,7 +426,7 @@ function MenuBranch({
                   disabled={disabled}
                   onChange={(event) => onToggle(child, event.target.checked)}
                 />
-                <span>{child.label}</span>
+                <span>{labelFor(child, i18n.language)}</span>
               </label>
             </li>
           ))}

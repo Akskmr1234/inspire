@@ -2,20 +2,20 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { DateRangeControls, ReportFrame } from '@/components/ReportFrame';
 import { RowAction } from '@/components/MasterFrame';
 import { GroupEditor, LedgerEditor, useAccountGroups } from '@/components/LedgerEditors';
 import { request, type ApiError } from '@/lib/api';
 import { groupPaths, isPlainKind, type AccountGroupSummary } from '@/lib/ledgers';
 import { useSession } from '@/stores/session';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconColumns, IconGrid, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
 } from '@/components/HierarchicalAccountsTable';
 import { buildChartOfAccountsHierarchy } from '@/lib/hierarchicalReports';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /** The ledger kinds, keyed by the wire value the API serialises them as. */
 const KIND_NAME: Record<number, string> = {
@@ -175,20 +175,20 @@ export function LedgersPage(): React.JSX.Element {
 
   const hierarchyColumns = useMemo<readonly ReportColumn[]>(
     () => [
-      { key: 'opening', header: t('reports.openingBalance') || 'Opening', align: 'end' },
+      { key: 'opening', header: t('reports.openingBalance'), align: 'end' },
       {
         key: 'debit',
-        header: t('reports.debit') || 'Debit',
+        header: t('reports.debit'),
         align: 'end',
         blankZero: true,
       },
       {
         key: 'credit',
-        header: t('reports.credit') || 'Credit',
+        header: t('reports.credit'),
         align: 'end',
         blankZero: true,
       },
-      { key: 'closing', header: t('reports.closingBalance') || 'Closing', align: 'end' },
+      { key: 'closing', header: t('reports.closingBalance'), align: 'end' },
     ],
     [t],
   );
@@ -251,14 +251,8 @@ export function LedgersPage(): React.JSX.Element {
     [t, ledgerActions],
   );
 
-  const views: readonly [ViewMode, string][] = [
-    ['hierarchy', t('reports.hierarchicalTree')],
-    ['grid', t('reports.flatList')],
-    ['groups', t('ledgerMaster.groups')],
-  ];
-
   const controls = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="filter-row">
       {viewMode !== 'groups' ? (
         <DateRangeControls
           from={from}
@@ -272,28 +266,20 @@ export function LedgersPage(): React.JSX.Element {
         <span />
       )}
 
-      <div
-        role="group"
-        aria-label={t('ledgerMaster.view')}
-        className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs"
-      >
-        {views.map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={viewMode === mode}
-            onClick={() => setViewMode(mode)}
-            className={clsx(
-              'rounded-md px-2.5 py-1 font-medium transition',
-              viewMode === mode
-                ? 'bg-surface font-semibold text-ink shadow-2xs'
-                : 'text-ink-muted hover:text-ink',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewSwitch
+        label={t('ledgerMaster.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          {
+            value: 'hierarchy',
+            label: t('reports.hierarchicalTree'),
+            icon: IconLayers,
+          },
+          { value: 'grid', label: t('reports.flatList'), icon: IconColumns },
+          { value: 'groups', label: t('ledgerMaster.groups'), icon: IconGrid },
+        ]}
+      />
     </div>
   );
 
@@ -306,14 +292,7 @@ export function LedgersPage(): React.JSX.Element {
       >
         {t('ledgerMaster.newGroup')}
       </button>
-      <button
-        {...shortcutProps('new')}
-        type="button"
-        className="btn-primary btn-sm"
-        onClick={() => setEditing('new')}
-      >
-        {t('ledgerMaster.newLedger')}
-      </button>
+      <GridAction label={t('ledgerMaster.newLedger')} onClick={() => setEditing('new')} />
     </>
   );
 
@@ -367,12 +346,8 @@ export function LedgersPage(): React.JSX.Element {
               currency={data[0]?.currency}
               fromDate={range.from}
               toDate={range.to}
-              initialExpandLevel={2}
               grandTotals={grandTotals}
               ledgerActions={ledgerActions}
-              onVoucherClick={(vNum) => {
-                navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-              }}
             />
           );
         }}

@@ -325,6 +325,23 @@ export function PrintedDocument({
                   {template.show.productCode && line.code && (
                     <div className="font-mono text-[0.85em] opacity-70">{line.code}</div>
                   )}
+                  {template.show.batch && line.batch && (
+                    <div className="text-[0.85em]">
+                      {labelled(
+                        'printing.batch',
+                        <>
+                          <span className="font-mono">{line.batch}</span>
+                          {line.expiresOn && (
+                            <>
+                              {' · '}
+                              {(bilingual ? en : t)('printing.expires')}{' '}
+                              <span className="font-mono">{line.expiresOn}</span>
+                            </>
+                          )}
+                        </>,
+                      )}
+                    </div>
+                  )}
                   {template.show.serials && line.serials.length > 0 && (
                     <div className="font-mono text-[0.85em]">
                       {labelled('printing.serials', line.serials.join(', '))}

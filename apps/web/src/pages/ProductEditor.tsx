@@ -419,7 +419,9 @@ function EditorBody({
             <span className="hidden sm:inline-flex">{status}</span>
 
             {saved && (
-              <span className="text-xs text-emerald-600">{t('products.saved')}</span>
+              <span className="text-xs text-emerald-700 dark:text-emerald-400">
+                {t('products.saved')}
+              </span>
             )}
 
             {/*
@@ -1232,7 +1234,7 @@ function Compact({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={clsx(
-          'field-input-sm w-full sm:w-32',
+          'field-input w-full sm:w-32',
           numeric && 'text-end',
           barcode && 'field-barcode sm:w-44',
         )}

@@ -98,6 +98,9 @@ export interface SalesInvoiceLineDetail {
   readonly serialNumberIds: readonly string[];
   /** The same units by number, which is what a correction sends back. */
   readonly serialNumbers: readonly string[];
+  /** The batch it came out of, as the bill names it, and when that batch expires. */
+  readonly batchNumber: string | null;
+  readonly expiresOn: string | null;
 }
 
 /** One charge on a document being entered. */

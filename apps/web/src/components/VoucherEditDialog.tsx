@@ -333,7 +333,7 @@ function VoucherForm({
               {t('vouchers.balanced')}
             </span>
           ) : (
-            <span className="font-semibold text-red-600">
+            <span className="font-semibold text-red-600 dark:text-red-400">
               {totals.difference > 0
                 ? t('vouchers.differenceDebit', {
                     amount: moneyAlways(totals.difference),

@@ -19,6 +19,10 @@ const unit = (number: string, batchNumber: string | null = null): unknown => ({
   warrantyUntil: null,
 });
 
+const { fetchProductBatches } = vi.hoisted(() => ({
+  fetchProductBatches: vi.fn(async () => [{ batchNumber: 'A001', quantity: 5 }]),
+}));
+
 vi.mock('@/lib/stock', async () => {
   const actual = await vi.importActual<typeof import('@/lib/stock')>('@/lib/stock');
   return {
@@ -28,7 +32,7 @@ vi.mock('@/lib/stock', async () => {
       unit('SN-2', 'A001'),
       unit('SN-3', 'A002'),
     ]),
-    fetchProductBatches: vi.fn(async () => [{ batchNumber: 'A001', quantity: 5 }]),
+    fetchProductBatches,
     fetchStockValuation: vi.fn(async () => ({
       rows: [{ productId: 'p1', quantity: 5 }],
     })),
@@ -98,6 +102,15 @@ describe('choosing serial numbers', () => {
 
     // Five on the shelf, three of them numbered.
     expect(await screen.findByText('Only 2 in stock without a number.')).toBeTruthy();
+  });
+
+  it('asks for the numbers where every unit in the batch has one', async () => {
+    fetchProductBatches.mockResolvedValueOnce([{ batchNumber: 'A001', quantity: 2 }]);
+    open({ batchNumber: 'A001' });
+
+    expect(
+      await screen.findByText('Every unit in stock has a number. Tick the ones to take.'),
+    ).toBeTruthy();
   });
 
   it('offers only the units of the batch the line takes', async () => {

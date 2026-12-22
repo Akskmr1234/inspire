@@ -14,6 +14,7 @@ import {
   IconSearch,
   IconTrash,
 } from '@/components/icons';
+import { focusFirstField } from '@/lib/firstField';
 import { useMenuLeaveGuard } from '@/lib/leaveGuard';
 import { openMenu } from '@/lib/shell';
 import {
@@ -106,6 +107,7 @@ export function InvoiceWindow({
             when docked beside the menu); it should only close via explicit close
             actions, Escape, or submission.
           */
+          onOpenAutoFocus={focusFirstField}
           onPointerDownOutside={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}
           className={clsx(
@@ -305,7 +307,7 @@ export function InvoiceActions({
       title={action.shortcut ? shortcutFor(action.shortcut) : undefined}
       className={clsx(
         main ? 'btn-primary' : 'btn-secondary',
-        'flex-1 px-3 sm:flex-none sm:px-4',
+        'flex-1 px-3 whitespace-nowrap sm:flex-none sm:px-4',
       )}
     >
       {action.icon && <span className="hidden sm:inline-flex">{action.icon}</span>}
@@ -314,7 +316,7 @@ export function InvoiceActions({
         <kbd
           className={clsx(
             'hidden rounded px-1.5 py-px font-mono text-[10px] font-medium md:inline',
-            main ? 'bg-white/20 text-white' : 'bg-surface-3 text-ink-muted',
+            main ? 'bg-black/20 text-white' : 'bg-surface-3 text-ink-muted',
           )}
         >
           {shortcutFor(action.shortcut)}
@@ -347,7 +349,16 @@ export function InvoiceActions({
         )}
         {hints && <div className="hidden min-w-0 flex-1 lg:flex">{hints}</div>}
         <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
-          <button type="button" onClick={onCancel} className="btn-secondary px-3 sm:px-4">
+          {/* Where a phone has three ways to save, this one is left to the cross at the
+              head of the window: four across, two of them ran onto a second line. */}
+          <button
+            type="button"
+            onClick={onCancel}
+            className={clsx(
+              'btn-secondary px-3 sm:px-4',
+              secondary.length > 1 && 'max-sm:hidden',
+            )}
+          >
             {t('common.cancel')}
           </button>
           {secondary.map((action) => button(action, false))}
@@ -486,9 +497,12 @@ export function InvoiceCard({
 }
 
 /**
- * The party's fields, in two lines on a wide screen: eight columns, the party
- * itself two of them wide. Narrower screens take six, then four, then two - two even
- * on a phone, where one to a row put the lines a dozen boxes down the screen.
+ * The boxes along the top of a document, each taking the share of the row it needs: the
+ * party (`invoice-party`) the most, a picker with a button on it (`invoice-pick`) more
+ * than a date or a number, and the scan box (`invoice-scan`), which comes last, whatever
+ * is left. How many fit a row goes by the window's own width, which beside the menu is a
+ * good deal less than the screen's - two on a phone, where one to a row put the lines a
+ * dozen boxes down. The shares are in `index.css`.
  */
 export function InvoiceFields({
   children,
@@ -496,8 +510,8 @@ export function InvoiceFields({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="invoice-fields grid grid-cols-2 gap-x-3 gap-y-3.5 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 short:gap-y-2.5">
-      {children}
+    <div className="@container">
+      <div className="invoice-fields">{children}</div>
     </div>
   );
 }
@@ -698,25 +712,75 @@ export function useLineAttention(): {
 /** Adds a line: in the items card's heading, where it stays in view, with its key. */
 export function AddLineButton({
   onClick,
+  keyed = true,
 }: {
   readonly onClick: () => void;
+  /** Whether the key presses this one: off for the second list of a form with two. */
+  readonly keyed?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
 
   return (
     <button
-      {...shortcutProps('add-line')}
+      {...(keyed ? shortcutProps('add-line') : {})}
       type="button"
       onClick={onClick}
-      title={`${t('invoice.addItem')} (${shortcutFor('add-line')})`}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-50 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-brand-700 transition hover:border-brand-500/50 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+      title={
+        keyed
+          ? `${t('invoice.addItem')} (${shortcutFor('add-line')})`
+          : t('invoice.addItem')
+      }
+      className="inline-flex items-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-50 px-2.5 py-1 text-xs font-semibold whitespace-nowrap max-sm:min-h-11 max-sm:text-sm text-brand-700 transition hover:border-brand-500/50 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
     >
       <IconPlus className="size-3.5" />
       {t('invoice.addItem')}
-      <kbd className="hidden rounded bg-white/70 px-1 py-px font-mono text-[10px] font-medium text-brand-700/80 md:inline dark:bg-white/10 dark:text-brand-200/80">
-        {shortcutFor('add-line')}
-      </kbd>
+      {keyed && (
+        <kbd className="hidden rounded bg-white/70 px-1 py-px font-mono text-[10px] font-medium text-brand-700/80 md:inline dark:bg-white/10 dark:text-brand-200/80">
+          {shortcutFor('add-line')}
+        </kbd>
+      )}
     </button>
+  );
+}
+
+/**
+ * Over the lines of a form shorter than a whole document - a return, a transfer
+ * request, a job's parts: what they are, how many there are, and the button that adds
+ * one, where a document has them too.
+ */
+export function LinesHeading({
+  title,
+  count,
+  onAdd,
+  keyed = true,
+  children,
+}: {
+  readonly title: string;
+  readonly count: number;
+  /** Left out where the lines can no longer be changed. */
+  readonly onAdd?: (() => void) | undefined;
+  /** Whether the key for a new line adds it here: see {@link AddLineButton}. */
+  readonly keyed?: boolean;
+  /** Any other way of filling these lines, before the button that adds one. */
+  readonly children?: React.ReactNode;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <h3 className="text-sm font-semibold text-ink">
+        {title}{' '}
+        <span className="text-xs font-normal whitespace-nowrap text-ink-muted">
+          {t('invoice.itemCount', { count })}
+        </span>
+      </h3>
+      {(onAdd || children) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {children}
+          {onAdd && <AddLineButton onClick={onAdd} keyed={keyed} />}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -892,7 +956,7 @@ export function ValueField({
           tone === 'plain' ? 'font-medium text-ink' : 'font-semibold',
           tone === 'strong' && 'text-ink',
           tone === 'due' && 'text-red-600 dark:text-red-400',
-          tone === 'good' && 'text-emerald-600 dark:text-emerald-400',
+          tone === 'good' && 'text-emerald-700 dark:text-emerald-400',
         )}
       >
         {value}
@@ -1030,16 +1094,29 @@ export function BillCard({
           </div>
         )}
       </div>
-      <div
-        data-bill-total
-        className="mt-auto flex items-baseline justify-between gap-3 border-t border-brand-500/25 pt-2"
-      >
-        <span className="text-sm font-semibold text-ink">{label}</span>
-        <span className="truncate text-2xl leading-tight font-bold text-brand-600 tabular-nums sm:text-3xl short:text-2xl dark:text-brand-300">
-          {money(total)}
-        </span>
-      </div>
+      <BillTotal label={label} value={money(total)} />
     </FooterSection>
+  );
+}
+
+/** What a document comes to, large, along the foot of its last card. */
+export function BillTotal({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: string;
+}): React.JSX.Element {
+  return (
+    <div
+      data-bill-total
+      className="mt-auto flex items-baseline justify-between gap-3 border-t border-brand-500/25 pt-2"
+    >
+      <span className="text-sm font-semibold text-ink">{label}</span>
+      <span className="truncate text-2xl leading-tight font-bold text-brand-600 tabular-nums sm:text-3xl short:text-2xl dark:text-brand-300">
+        {value}
+      </span>
+    </div>
   );
 }
 
@@ -1229,7 +1306,7 @@ export function PartyCard({
 }
 
 /** A line of figures where the value is right-aligned: the bill's breakdown. */
-function FigureRow({
+export function FigureRow({
   label,
   value,
   muted = true,
@@ -1284,7 +1361,6 @@ export function NarrationInput({
         maxLength={NARRATION_LIMIT}
         rows={compact ? 2 : 3}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={label}
         className={clsx(
           compact ? 'field-input-sm' : 'field-input',
           'h-auto resize-y py-1.5',
@@ -1368,6 +1444,7 @@ export function NumberCell({
         tabIndex={readOnly || concealed ? -1 : undefined}
         aria-invalid={error ? true : undefined}
         {...(quantity ? { 'data-line-quantity': '' } : {})}
+        {...(concealed ? { 'data-concealed': '' } : {})}
         onChange={(event) => onChange(event.target.value)}
         className={clsx(
           'field-input-sm ms-auto w-20 text-end font-mono tabular-nums lg:w-24',

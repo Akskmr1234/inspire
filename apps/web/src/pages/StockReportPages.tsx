@@ -40,7 +40,7 @@ import {
   type StockValuationReport,
   type StockValuationRow,
 } from '@/lib/stock';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, unitCost } from '@/lib/money';
 import { SearchSelect } from '@/components/SearchSelect';
 
 /**
@@ -85,7 +85,12 @@ export function StockValuationPage(): React.JSX.Element {
         </ProductPictureLabel>
       ),
     },
-    { key: 'category', header: t('products.category'), value: (row) => row.categoryName },
+    {
+      key: 'category',
+      yields: 1,
+      header: t('products.category'),
+      value: (row) => row.categoryName,
+    },
     { key: 'warehouse', header: t('stock.warehouse'), value: (row) => row.warehouseName },
     {
       key: 'quantity',
@@ -112,10 +117,11 @@ export function StockValuationPage(): React.JSX.Element {
     },
     {
       key: 'average',
+      yields: 2,
       header: t('stock.averageCost'),
       value: (row) => row.averageCost,
       numeric: true,
-      render: (row) => trim(row.averageCost),
+      render: (row) => unitCost(row.averageCost),
     },
     {
       key: 'value',
@@ -262,7 +268,6 @@ export function ExpiryReportPage(): React.JSX.Element {
           value={withinDays === '' ? '' : String(withinDays)}
           onChange={(next) => setWithinDays(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('stock.expiringWithin')}
           placeholder={t('stock.onlyExpired')}
           options={[30, 60, 90, 180, 365].map((days) => ({
@@ -318,7 +323,12 @@ function batchColumns(
         />
       ),
     },
-    { key: 'warehouse', header: t('stock.warehouse'), value: (row) => row.warehouseName },
+    {
+      key: 'warehouse',
+      yields: 3,
+      header: t('stock.warehouse'),
+      value: (row) => row.warehouseName,
+    },
     {
       key: 'quantity',
       header: t('stock.onHand'),
@@ -328,17 +338,19 @@ function batchColumns(
     },
     {
       key: 'unitCost',
+      yields: 1,
       header: t('stock.unitCost'),
       value: (row) => row.unitCost,
       numeric: true,
-      render: (row) => trim(row.unitCost),
+      render: (row) => unitCost(row.unitCost),
     },
     {
       key: 'purchaseRate',
+      yields: 2,
       header: t('stock.purchaseRate'),
       value: (row) => row.purchaseRate,
       numeric: true,
-      render: (row) => trim(row.purchaseRate),
+      render: (row) => unitCost(row.purchaseRate),
       hiddenByDefault: !expiring,
     },
     {
@@ -489,7 +501,7 @@ export function BatchProfitPage(): React.JSX.Element {
       header: t('stock.purchaseRate'),
       value: (row) => row.purchaseRate ?? 0,
       numeric: true,
-      render: (row) => (row.purchaseRate === null ? '—' : trim(row.purchaseRate)),
+      render: (row) => (row.purchaseRate === null ? '—' : unitCost(row.purchaseRate)),
       hiddenByDefault: true,
     },
     {
@@ -497,7 +509,7 @@ export function BatchProfitPage(): React.JSX.Element {
       header: t('stock.sellingRate'),
       value: (row) => row.sellingRate ?? 0,
       numeric: true,
-      render: (row) => (row.sellingRate === null ? '—' : trim(row.sellingRate)),
+      render: (row) => (row.sellingRate === null ? '—' : unitCost(row.sellingRate)),
       hiddenByDefault: true,
     },
     {
@@ -548,7 +560,6 @@ export function BatchProfitPage(): React.JSX.Element {
           value={productId}
           onChange={setProductId}
           clearable
-          size="sm"
           className="w-full sm:w-72"
           label={t('stock.product')}
           placeholder={t('stock.allProducts')}
@@ -649,7 +660,6 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
           value={productId}
           onChange={setProductId}
           clearable
-          size="sm"
           className="w-full sm:w-72"
           label={t('stock.product')}
           placeholder={t('stock.choose')}
@@ -754,10 +764,10 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
                       <td className="cell-numeric">
                         {row.quantityOut === 0 ? '' : trim(row.quantityOut)}
                       </td>
-                      <td className="cell-numeric">{trim(row.unitCost)}</td>
+                      <td className="cell-numeric">{unitCost(row.unitCost)}</td>
                       <td className="cell-numeric">{moneyAlways(row.value)}</td>
                       <td className="cell-numeric">{trim(row.balanceQuantity)}</td>
-                      <td className="cell-numeric">{trim(row.balanceAverageCost)}</td>
+                      <td className="cell-numeric">{unitCost(row.balanceAverageCost)}</td>
                     </tr>
                   ))
                 )}
@@ -807,7 +817,12 @@ export function ItemMovementPage(): React.JSX.Element {
         />
       ),
     },
-    { key: 'category', header: t('products.category'), value: (row) => row.categoryName },
+    {
+      key: 'category',
+      yields: 1,
+      header: t('products.category'),
+      value: (row) => row.categoryName,
+    },
     {
       key: 'in',
       header: t('stock.in'),
@@ -824,6 +839,7 @@ export function ItemMovementPage(): React.JSX.Element {
     },
     {
       key: 'valueIn',
+      yields: 3,
       header: t('stock.valueIn'),
       value: (row) => row.valueIn,
       numeric: true,
@@ -831,6 +847,7 @@ export function ItemMovementPage(): React.JSX.Element {
     },
     {
       key: 'valueOut',
+      yields: 4,
       header: t('stock.valueOut'),
       value: (row) => row.valueOut,
       numeric: true,
@@ -838,6 +855,7 @@ export function ItemMovementPage(): React.JSX.Element {
     },
     {
       key: 'movements',
+      yields: 2,
       header: t('stock.movements'),
       value: (row) => row.movements,
       numeric: true,
@@ -935,7 +953,8 @@ export function SerialStockPage(): React.JSX.Element {
           r.number.toLowerCase().includes(q) ||
           r.productCode.toLowerCase().includes(q) ||
           r.productDescription.toLowerCase().includes(q) ||
-          (r.batchNumber && r.batchNumber.toLowerCase().includes(q)),
+          (r.batchNumber && r.batchNumber.toLowerCase().includes(q)) ||
+          r.lastDocumentNumber?.toLowerCase().includes(q),
       );
     }
     return list;
@@ -944,6 +963,24 @@ export function SerialStockPage(): React.JSX.Element {
   const rows = found.filter((r) => view === 'all' || serialView(r) === view);
   const count = (of: SerialView): number =>
     found.filter((r) => of === 'all' || serialView(r) === of).length;
+
+  /** The state in words, so sorting, searching and the exported file have them too. */
+  const statusName = (row: SerialNumberView): string => {
+    switch (row.status) {
+      case SerialStatus.inStock:
+        return t('stock.statusInStock');
+      case SerialStatus.returnedFromCustomer:
+        return t('stock.statusReturned');
+      case SerialStatus.returnedToSupplier:
+        return t('stock.statusWithSupplier');
+      case SerialStatus.recorded:
+        return t('stock.statusRecorded');
+      default:
+        return serialView(row) === 'sold'
+          ? t('stock.statusSold')
+          : t('stock.statusIssued');
+    }
+  };
 
   const thumbnails = useProductThumbnails();
   const columns: readonly GridColumn<SerialNumberView>[] = [
@@ -974,6 +1011,7 @@ export function SerialStockPage(): React.JSX.Element {
     },
     {
       key: 'batch',
+      yields: 2,
       header: t('stock.batch'),
       value: (row) => row.batchNumber ?? '—',
       render: (row) => (
@@ -988,31 +1026,23 @@ export function SerialStockPage(): React.JSX.Element {
     {
       key: 'status',
       header: t('sales.status'),
-      value: (row) => String(row.status),
-      render: (row) => {
-        const tone =
-          serialView(row) === 'available'
-            ? 'success'
-            : row.status === SerialStatus.issued
-              ? 'neutral'
-              : 'warn';
-        const label =
-          row.status === SerialStatus.inStock
-            ? t('stock.statusInStock')
-            : row.status === SerialStatus.returnedFromCustomer
-              ? t('stock.statusReturned')
-              : row.status === SerialStatus.returnedToSupplier
-                ? t('stock.statusWithSupplier')
-                : row.status === SerialStatus.recorded
-                  ? t('stock.statusRecorded')
-                  : serialView(row) === 'sold'
-                    ? t('stock.statusSold')
-                    : t('stock.statusIssued');
-        return <StatusBadge tone={tone} label={label} />;
-      },
+      value: statusName,
+      render: (row) => (
+        <StatusBadge
+          tone={
+            serialView(row) === 'available'
+              ? 'success'
+              : row.status === SerialStatus.issued
+                ? 'neutral'
+                : 'warn'
+          }
+          label={statusName(row)}
+        />
+      ),
     },
     {
       key: 'cost',
+      yields: 1,
       header: t('stock.averageCost'),
       value: (row) => row.unitCost,
       numeric: true,
@@ -1043,6 +1073,7 @@ export function SerialStockPage(): React.JSX.Element {
     },
     {
       key: 'receivedOn',
+      yields: 3,
       header: t('stock.receivedOn'),
       value: (row) => row.receivedOn ?? '—',
     },
@@ -1084,8 +1115,8 @@ export function SerialStockPage(): React.JSX.Element {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Serial number or product…"
-          className="field-input-sm"
+          placeholder={t('stock.serialSearch')}
+          className="field-input"
         />
       </div>
 
@@ -1097,9 +1128,8 @@ export function SerialStockPage(): React.JSX.Element {
           value={productId}
           onChange={setProductId}
           clearable
-          size="sm"
           label={t('stock.product')}
-          placeholder="All products"
+          placeholder={t('stock.allProducts')}
           options={(products.data ?? [])
             .filter((p) => p.tracksSerialNumbers)
             .map((p) => ({
@@ -1126,6 +1156,8 @@ export function SerialStockPage(): React.JSX.Element {
           />
           <DataGrid
             gridKey="serials-stock"
+            // The box above narrows the counts on the tabs as well as the list.
+            hideSearch
             rows={rows}
             columns={shown}
             rowKey={(row) => row.serialNumberId}
@@ -1206,7 +1238,12 @@ export function StockSummaryPage(): React.JSX.Element {
       value: (row) => row.categoryName,
       hiddenByDefault: true,
     },
-    { key: 'unit', header: t('stock.unit'), value: (row) => row.stockUnitCode },
+    {
+      key: 'unit',
+      yields: 1,
+      header: t('stock.unit'),
+      value: (row) => row.stockUnitCode,
+    },
     quantity('opening', t('stock.opening'), (row) => row.opening),
     quantity('purchase', t('stockRegister.purchase'), (row) => row.purchase),
     quantity('sales', t('stockRegister.sales'), (row) => row.sales),
@@ -1285,7 +1322,6 @@ function WarehousePicker({
         value={value}
         onChange={onChange}
         clearable
-        size="sm"
         label={t('stock.warehouse')}
         placeholder={t('stock.allWarehouses')}
         options={(warehouses.data ?? []).map((warehouse) => ({
@@ -1318,7 +1354,6 @@ function CategoryPicker({
         value={value}
         onChange={onChange}
         clearable
-        size="sm"
         label={t('products.category')}
         placeholder={t('products.allCategories')}
         options={(categories.data ?? []).map((category) => ({
@@ -1346,7 +1381,7 @@ function DateBox({
         type="date"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="field-input-sm"
+        className="field-input"
       />
     </label>
   );

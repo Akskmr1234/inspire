@@ -469,22 +469,22 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="field-input-sm"
+            className="field-input"
           />
         </label>
-        <label className="field">
+        <label className="field w-full sm:w-auto">
           <span className="field-label">{t('adjustment.show')}</span>
           <select
             value={show}
             onChange={(event) => setShow(event.target.value as typeof show)}
-            className="field-input-sm"
+            className="field-input"
           >
             <option value="all">{t('adjustment.showAll')}</option>
             <option value="counted">{t('adjustment.showCounted')}</option>
             <option value="differences">{t('adjustment.showDifferences')}</option>
           </select>
         </label>
-        <div className="field min-w-64">
+        <div className="field w-full sm:w-64">
           <span className="field-label">{t('adjustment.addProduct')}</span>
           <SearchSelect
             value=""
@@ -494,7 +494,6 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                 setSearch('');
               }
             }}
-            size="sm"
             label={t('adjustment.addProduct')}
             placeholder={t('stock.choose')}
             options={countable
@@ -508,44 +507,50 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
               .map((product) => productOption(product, 0, thumbnails))}
           />
         </div>
-        <div className="w-full">
-          {/* Counting by scanner: each scan is one more of the product on the shelf. */}
-          <BarcodeScan
-            products={products.data ?? []}
-            onScan={(product) => {
-              if (!countable.some((candidate) => candidate.id === product.id)) {
-                return t('adjustment.notCountable', { code: product.code });
-              }
+      </div>
 
-              const lots = rows.filter(
-                (row) => row.product.id === product.id && row.batchId !== null,
+      <div className="flex flex-wrap items-end gap-3">
+        {/* Counting by scanner: each scan is one more of the product on the shelf. */}
+        <BarcodeScan
+          className="min-w-64 flex-1"
+          products={products.data ?? []}
+          onScan={(product) => {
+            if (!countable.some((candidate) => candidate.id === product.id)) {
+              return t('adjustment.notCountable', { code: product.code });
+            }
+
+            const lots = rows.filter(
+              (row) => row.product.id === product.id && row.batchId !== null,
+            );
+
+            if (product.tracksBatches && lots.length !== 1) {
+              setSearch(product.code);
+              return t(
+                lots.length === 0 ? 'adjustment.noBatches' : 'adjustment.whichBatch',
+                { code: product.code },
               );
+            }
 
-              if (product.tracksBatches && lots.length !== 1) {
-                setSearch(product.code);
-                return t(
-                  lots.length === 0 ? 'adjustment.noBatches' : 'adjustment.whichBatch',
-                  { code: product.code },
-                );
-              }
-
-              const key = lots[0]?.key ?? product.id;
-              const next = (Number(counted.get(key)) || 0) + 1;
-              if (!product.tracksBatches) {
-                setExtra((current) => [...new Set([...current, product.id])]);
-              }
-              setCount(key, String(next));
-              return next;
-            }}
-          />
-        </div>
-        <button type="button" onClick={template} className="btn-secondary btn-sm">
+            const key = lots[0]?.key ?? product.id;
+            const next = (Number(counted.get(key)) || 0) + 1;
+            if (!product.tracksBatches) {
+              setExtra((current) => [...new Set([...current, product.id])]);
+            }
+            setCount(key, String(next));
+            return next;
+          }}
+        />
+        <button
+          type="button"
+          onClick={template}
+          className="btn-secondary max-sm:flex-1 max-sm:whitespace-nowrap"
+        >
           {t('adjustment.downloadSheet')}
         </button>
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
-          className="btn-secondary btn-sm"
+          className="btn-secondary max-sm:flex-1 max-sm:whitespace-nowrap"
         >
           {t('adjustment.uploadSheet')}
         </button>
@@ -617,9 +622,11 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                   </td>
                   {anyBatched && (
                     <td data-label={t('stock.batch')} className="px-3 py-1.5">
-                      <span className="font-mono text-xs">{row.batchNumber}</span>
+                      {row.batchNumber && (
+                        <span className="font-mono text-xs">{row.batchNumber}</span>
+                      )}
                       {row.expiresOn && (
-                        <span className="block text-xs text-ink-muted">
+                        <span className="block text-xs whitespace-nowrap text-ink-muted">
                           {t('stock.expiresOn')} {row.expiresOn}
                         </span>
                       )}

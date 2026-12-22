@@ -2,14 +2,13 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
 import type { ApiError } from '@/lib/api';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /**
  * The firm's employees: the ledgers it pays salaries, advances and expenses through.
@@ -45,7 +44,7 @@ export function EmployeesPage(): React.JSX.Element {
       header: '',
       value: () => '',
       render: (row) => (
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex justify-end gap-1 max-sm:flex-wrap">
           {can('accounting:ledger:edit') && (
             <RowAction
               label={t('common.edit')}
@@ -81,14 +80,7 @@ export function EmployeesPage(): React.JSX.Element {
         emptyMessage={ledgers.isPending ? t('common.loading') : t('employees.none')}
         actions={
           can('accounting:ledger:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
-              onClick={() => setEditing('new')}
-            >
-              {t('employees.new')}
-            </button>
+            <GridAction label={t('employees.new')} onClick={() => setEditing('new')} />
           )
         }
       />

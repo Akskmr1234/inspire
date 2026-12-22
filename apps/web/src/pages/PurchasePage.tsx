@@ -86,7 +86,7 @@ import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printablePurchase } from '@/lib/printing';
-import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
+import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
 import {
   SerialLineSummary,
   SerialPickerDialog,
@@ -303,6 +303,7 @@ export function PurchasePage({
     { key: 'supplier', header: t('purchase.supplier'), value: (row) => row.supplierName },
     {
       key: 'supplierInvoice',
+      yields: 4,
       header: t('purchase.supplierInvoice'),
       // Shown by default rather than hidden: it is what somebody holding the supplier's
       // document is looking the entry up by.
@@ -316,12 +317,14 @@ export function PurchasePage({
     },
     {
       key: 'lines',
+      yields: 1,
       header: t('purchase.lines'),
       value: (row) => row.lineCount,
       numeric: true,
     },
     {
       key: 'taxable',
+      yields: 2,
       header: t('purchase.taxable'),
       value: (row) => row.taxable,
       numeric: true,
@@ -329,6 +332,7 @@ export function PurchasePage({
     },
     {
       key: 'tax',
+      yields: 3,
       header: t('purchase.tax'),
       value: (row) => row.tax,
       numeric: true,
@@ -343,6 +347,7 @@ export function PurchasePage({
     },
     {
       key: 'paymentMode',
+      yields: 5,
       header: t('purchase.paymentMode'),
       value: (row) =>
         purchasePaymentLabel(row.paymentMode ?? PurchasePaymentMode.credit, t),
@@ -368,27 +373,6 @@ export function PurchasePage({
         />
       ),
     },
-    {
-      key: 'actions',
-      header: '',
-      value: () => '',
-      // Withdrawn below `sm`. The grid draws a card there and leads it with the
-      // document number, which is already the link into the document — a button
-      // captioned "Open" underneath is the same action offered twice, and on the
-      // narrowest screen it is the one that costs a row of height.
-      hideOnNarrow: true,
-      render: (row) => (
-        <button
-          type="button"
-          onClick={() => setViewing(row.purchaseInvoiceId)}
-          className="row-action row-action-neutral"
-        >
-          {row.status === PurchaseInvoiceStatus.draft
-            ? t('purchase.openDraft')
-            : t('purchase.open')}
-        </button>
-      ),
-    },
   ];
   const columns = taxOn
     ? allColumns
@@ -396,19 +380,13 @@ export function PurchasePage({
 
   const controls = (
     <div className="filter-grid">
-      <DateField
-        label={t('purchase.from')}
-        value={from}
-        onChange={narrow(setFrom)}
-        size="sm"
-      />
-      <DateField label={t('purchase.to')} value={to} onChange={narrow(setTo)} size="sm" />
+      <DateField label={t('purchase.from')} value={from} onChange={narrow(setFrom)} />
+      <DateField label={t('purchase.to')} value={to} onChange={narrow(setTo)} />
 
       <SelectField<number | ''>
         label={t('purchase.status')}
         value={statusFilter}
         onChange={narrow<number | ''>(setStatusFilter)}
-        size="sm"
         options={[
           { value: '', label: t('purchase.allStatuses') },
           { value: PurchaseInvoiceStatus.draft, label: t('purchase.draft') },
@@ -423,7 +401,6 @@ export function PurchasePage({
         value={search}
         onChange={(value) => narrow(setSearch)(value)}
         placeholder={t('purchase.searchHint')}
-        size="sm"
       />
     </div>
   );
@@ -483,7 +460,6 @@ export function PurchasePage({
             void queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['purchase-invoice'] });
           }}
-          onError={setError}
         />
       )}
 
@@ -545,14 +521,12 @@ function EntryDialog({
   editing,
   onClose,
   onSaved,
-  onError,
 }: {
   readonly kind: number;
   /** A saved document being corrected. Absent, a new one is being entered. */
   readonly editing?: PurchaseInvoiceDetail;
   readonly onClose: () => void;
   readonly onSaved: (message: string) => void;
-  readonly onError: (message: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const partyOption = usePartyOption();
@@ -562,7 +536,10 @@ function EntryDialog({
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
   // Direct save makes every purchase final as it is saved, so there is no draft to offer.
-  const allowDrafts = allowSaveDraft !== false && !directSave;
+  // One already saved as a draft can still be kept as one.
+  const allowDrafts =
+    editing?.header.status !== PurchaseInvoiceStatus.posted &&
+    ((allowSaveDraft !== false && !directSave) || editing !== undefined);
 
   const isReturn = isPurchaseReturn(kind);
   const today = new Date().toISOString().slice(0, 10);
@@ -1010,45 +987,33 @@ function EntryDialog({
       if (editing) {
         const header = await updatePurchaseInvoice(editing.header.purchaseInvoiceId, {
           ...input,
+          post,
           reason: editReason.trim() || null,
         });
 
         onSaved(
           isHeldForApproval(header)
             ? t('approvals.heldNotice', { number: header.documentNumber })
-            : t('purchase.updatedNotice', { number: header.number }),
+            : post && editing.header.status !== PurchaseInvoiceStatus.posted
+              ? t('purchase.postedNotice', {
+                  number: header.number,
+                  total: moneyAlways(header.total),
+                })
+              : t('purchase.updatedNotice', { number: header.number }),
         );
         return;
       }
 
-      const header = await createPurchaseInvoice(input);
+      const header = await createPurchaseInvoice({ ...input, post });
 
-      if (post) {
-        try {
-          const posted = await postPurchaseInvoice(header.purchaseInvoiceId);
-          onSaved(
-            t('purchase.postedNotice', {
-              number: posted.number,
-              stock: posted.stockDocumentNumber,
-              total: moneyAlways(posted.total),
-            }),
-          );
-        } catch (failure) {
-          // The draft stands; the reason posting refused it is what puts it right.
-          // The window closes on it, so saving again cannot enter it twice.
-          const api = failure as ApiError;
-          onSaved(t('purchase.savedNotice', { number: header.number }));
-          onError(
-            t('purchase.savedNotPosted', {
+      onSaved(
+        post
+          ? t('purchase.postedNotice', {
               number: header.number,
-              reason: api.detail || api.code,
-            }),
-          );
-        }
-        return;
-      }
-
-      onSaved(t('purchase.savedNotice', { number: header.number }));
+              total: moneyAlways(header.total),
+            })
+          : t('purchase.savedNotice', { number: header.number }),
+      );
     } catch (failure) {
       const api = failure as ApiError;
       setFailure(api.detail || api.code);
@@ -1207,7 +1172,7 @@ function EntryDialog({
               return from the purchase it sends goods back against, or a scan. */}
           <InvoiceFields>
             <div
-              className="col-span-2 min-w-0"
+              className="invoice-party"
               data-party-field
               {...shortcutProps('customer')}
             >
@@ -1306,6 +1271,7 @@ function EntryDialog({
                 label={t('purchase.warehouse')}
                 required
                 error={errors['warehouseId']}
+                className="invoice-pick"
               >
                 <QuickAdd kind="warehouse" onCreated={(id) => set('warehouseId', id)}>
                   <SearchSelect
@@ -1313,7 +1279,8 @@ function EntryDialog({
                     onChange={(value) => set('warehouseId', value)}
                     options={(warehouses.data ?? []).map((warehouse) => ({
                       value: warehouse.id,
-                      label: `${warehouse.code} — ${warehouse.name}`,
+                      label: warehouse.name,
+                      detail: warehouse.code,
                       ...(warehouse.isDefault
                         ? { meta: t('settings.masterDefault') }
                         : {}),
@@ -1327,10 +1294,7 @@ function EntryDialog({
             )}
 
             {isReturn && (
-              <Field
-                label={t('purchase.againstInvoice')}
-                className="col-span-2 xl:col-span-1"
-              >
+              <Field label={t('purchase.againstInvoice')} className="invoice-pick">
                 <SearchSelect
                   value={draft.returnsInvoiceId}
                   onChange={(value) => set('returnsInvoiceId', value)}
@@ -1347,12 +1311,8 @@ function EntryDialog({
               </Field>
             )}
 
-            <div
-              className="col-span-2 min-w-0 md:col-end-[-1]"
-              {...shortcutProps('scan')}
-            >
+            <div className="invoice-scan" {...shortcutProps('scan')}>
               <BarcodeScan
-                asField
                 products={products.data ?? []}
                 onScan={(product) => {
                   // At the product's cost and its own tax rate, as choosing it in
@@ -1674,6 +1634,7 @@ function EntryDialog({
         }
         hints={
           <ShortcutHints
+            buying
             actions={[
               'customer',
               'scan',
@@ -1684,7 +1645,7 @@ function EntryDialog({
         }
         total={{ label: totalLabel, amount: moneyAlways(billTotal) }}
         secondary={
-          !editing && allowDrafts
+          allowDrafts
             ? [
                 {
                   label: t('purchase.saveDraft'),
@@ -1696,10 +1657,10 @@ function EntryDialog({
             : []
         }
         primary={
-          editing
+          editing?.header.status === PurchaseInvoiceStatus.posted
             ? {
                 label: busy ? t('common.saving') : t('common.save'),
-                onClick: () => void save(),
+                onClick: () => void save(true),
                 shortcut: 'save',
                 disabled: busy,
               }
@@ -1827,7 +1788,7 @@ function LineRow({
             options={productOptions}
             size="sm"
             label={t('purchase.product')}
-            placeholder={t('purchase.chooseProduct')}
+            placeholder={t('stock.choose')}
           />
         </td>
 
@@ -1935,15 +1896,32 @@ function LineRow({
             <div className="flex flex-wrap items-start gap-4">
               {needsBatch && (
                 <>
-                  <BatchNumberInput
-                    productId={line.productId}
-                    warehouseId={warehouseId}
-                    label={t('purchase.batch')}
-                    value={line.batchNumber}
-                    mustExist={isReturn}
-                    onChange={(value) => onChange({ batchNumber: value })}
-                    className="w-full sm:w-40"
-                  />
+                  {/* What goes back comes out of a batch on the shelf; what arrives is
+                      read off the carton. */}
+                  {isReturn ? (
+                    <Field label={t('purchase.batch')} className="w-full sm:w-56">
+                      <BatchPick
+                        productId={line.productId}
+                        warehouseId={warehouseId}
+                        value={line.batchNumber}
+                        byNumber
+                        pickOnly
+                        onChange={(value) =>
+                          // Units belong to a batch: those of another do not carry over.
+                          onChange({ batchNumber: value, serialNumbers: '' })
+                        }
+                      />
+                    </Field>
+                  ) : (
+                    <BatchNumberInput
+                      productId={line.productId}
+                      warehouseId={warehouseId}
+                      label={t('purchase.batch')}
+                      value={line.batchNumber}
+                      onChange={(value) => onChange({ batchNumber: value })}
+                      className="w-full sm:w-40"
+                    />
+                  )}
 
                   {/* An expiry belongs to a batch, and only a purchase can state one:
                       a return is sending back goods whose batch is already on file with

@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { IconCheck, IconInbox, IconTruck } from '@/components/icons';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
+import { PageHeading } from '@/components/PageHeading';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { productOption, stockByProduct } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
@@ -46,7 +48,6 @@ import {
   StockEntryWindow,
   trim,
 } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /**
  * Transfers between branches.
@@ -142,16 +143,18 @@ export function StockTransfersPage(): React.JSX.Element {
       key: 'status',
       header: t('stock.status'),
       value: (row) => t(transferStatusKey(row.status)),
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <TransferStatus status={row.status} />,
     },
     {
       key: 'lines',
+      yields: 3,
       header: t('stock.lines'),
       value: (row) => row.lineCount,
       numeric: true,
     },
     {
       key: 'requested',
+      yields: 4,
       header: t('transfers.requested'),
       value: (row) => row.requestedQuantity,
       numeric: true,
@@ -166,12 +169,14 @@ export function StockTransfersPage(): React.JSX.Element {
     },
     {
       key: 'dispatchNumber',
+      yields: 1,
       header: t('transfers.dispatchNumber'),
       value: (row) => row.dispatchNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'receiptNumber',
+      yields: 2,
       header: t('transfers.receiptNumber'),
       value: (row) => row.receiptNumber ?? '',
       hiddenByDefault: true,
@@ -191,7 +196,7 @@ export function StockTransfersPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -199,7 +204,7 @@ export function StockTransfersPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('stock.status')}>
@@ -207,7 +212,6 @@ export function StockTransfersPage(): React.JSX.Element {
           value={statusFilter === '' ? '' : String(statusFilter)}
           onChange={(next) => setStatusFilter(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('stock.status')}
           placeholder={t('transfers.allStatuses')}
           options={TRANSFER_STATUSES.map((status) => ({
@@ -221,7 +225,6 @@ export function StockTransfersPage(): React.JSX.Element {
           value={warehouseFilter}
           onChange={setWarehouseFilter}
           clearable
-          size="sm"
           label={t('stock.warehouse')}
           placeholder={t('stock.allWarehouses')}
           options={places.map((warehouse) => ({
@@ -378,6 +381,7 @@ function TransferView({
   if (query.isPending) {
     return (
       <section className="page" aria-busy="true">
+        <PageHeading title={t('nav.stockTransfers')} />
         <div className="skeleton h-7 w-64 rounded" />
         <ReportSkeleton rows={4} />
       </section>
@@ -406,10 +410,11 @@ function TransferView({
 
   return (
     <section className="page">
+      <PageHeading title={t('nav.stockTransfers')} />
       <header className="page-header sm:items-center">
         <div className="min-w-0">
           <h2 className="page-title flex flex-wrap items-center gap-2">
-            {summary.number} <StatusBadge status={status} />
+            {summary.number} <TransferStatus status={status} />
           </h2>
           <p className="text-xs text-ink-muted">
             {summary.date} · {summary.fromWarehouseName} → {summary.toWarehouseName}
@@ -552,7 +557,7 @@ function TransferView({
                     'cell-numeric',
                     open &&
                       line.availableAtSource < line.stockQuantity &&
-                      'text-amber-600',
+                      'text-amber-700 dark:text-amber-400',
                   )}
                 >
                   {trim(line.availableAtSource)} {line.stockUnitCode}
@@ -941,6 +946,11 @@ function RequestForm({
         }}
       />
 
+      <LinesHeading
+        title={t('invoice.items')}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => setLines((current) => [...current, blankLine()])}
+      />
       <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
         <table className="line-table">
           <thead className="bg-surface-2 text-[13px] text-ink-muted">
@@ -1007,15 +1017,7 @@ function RequestForm({
       {problem && <Alert tone="error">{problem}</Alert>}
 
       <div className="form-actions">
-        <button
-          {...shortcutProps('add-line')}
-          type="button"
-          onClick={() => setLines((current) => [...current, blankLine()])}
-          className="btn-secondary"
-        >
-          {t('stock.addLine')}
-        </button>
-        <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
+        <button type="button" onClick={onCancel} className="btn-secondary">
           {t('products.cancel')}
         </button>
         <button type="submit" disabled={busy} className="btn-primary">
@@ -1230,28 +1232,21 @@ function ReceiveForm({
   );
 }
 
-function StatusBadge({ status }: { readonly status: number }): React.JSX.Element {
+function TransferStatus({ status }: { readonly status: number }): React.JSX.Element {
   const { t } = useTranslation();
+  const tones: Readonly<Record<number, StatusTone>> = {
+    [StockTransferStatus.requested]: 'info',
+    [StockTransferStatus.approved]: 'warn',
+    [StockTransferStatus.dispatched]: 'brand',
+    [StockTransferStatus.received]: 'success',
+  };
 
   return (
-    <span
-      className={clsx(
-        'rounded px-2 py-0.5 text-xs font-medium',
-        status === StockTransferStatus.requested &&
-          'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-        status === StockTransferStatus.approved &&
-          'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-        status === StockTransferStatus.dispatched &&
-          'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
-        status === StockTransferStatus.received &&
-          'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-        (status === StockTransferStatus.rejected ||
-          status === StockTransferStatus.cancelled) &&
-          'bg-surface-3 text-ink-subtle',
-      )}
-    >
-      {t(transferStatusKey(status))}
-    </span>
+    <StatusBadge
+      tone={tones[status] ?? 'neutral'}
+      label={t(transferStatusKey(status))}
+      struck={status === StockTransferStatus.cancelled}
+    />
   );
 }
 

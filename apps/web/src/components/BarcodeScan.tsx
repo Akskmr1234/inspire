@@ -88,7 +88,6 @@ export function BarcodeScan({
   onScan,
   onScanUnits,
   disabled = false,
-  asField = false,
   className,
 }: {
   readonly products: readonly ProductSummary[];
@@ -106,8 +105,6 @@ export function BarcodeScan({
     units: readonly SerialNumberView[],
   ) => { readonly code: string; readonly added: number } | string;
   readonly disabled?: boolean;
-  /** As one field among the others - a caption over the box - not a strip. */
-  readonly asField?: boolean;
   readonly className?: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -175,66 +172,30 @@ export function BarcodeScan({
     }
   };
 
-  if (asField) {
-    return (
-      <ScanField
-        value={code}
-        onChange={setCode}
-        onScan={() => void scan()}
-        disabled={disabled}
-        label={t('invoice.scanLabel')}
-        placeholder={t('stock.barcodeScanPlaceholder')}
-        className={className}
-        notice={
-          notice && (
-            <span
-              role="status"
-              className={
-                notice.found
-                  ? 'font-medium text-brand-700 dark:text-brand-300'
-                  : 'font-medium text-red-700 dark:text-red-300'
-              }
-            >
-              {notice.text}
-            </span>
-          )
-        }
-      />
-    );
-  }
-
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50/60 p-2 dark:border-amber-500/50 dark:bg-amber-500/5">
-      <IconBarcode className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-      <input
-        type="text"
-        value={code}
-        disabled={disabled}
-        onChange={(event) => setCode(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            void scan();
-          }
-        }}
-        aria-label={t('stock.barcodeScanner')}
-        placeholder={t('stock.barcodeScanPlaceholder')}
-        enterKeyHint="go"
-        className="field-input field-barcode min-w-40 flex-1"
-      />
-      {notice && (
-        <span
-          role="status"
-          className={
-            notice.found
-              ? 'text-xs font-medium text-brand-700 dark:text-brand-300'
-              : 'text-xs font-medium text-red-700 dark:text-red-300'
-          }
-        >
-          {notice.text}
-        </span>
-      )}
-    </div>
+    <ScanField
+      value={code}
+      onChange={setCode}
+      onScan={() => void scan()}
+      disabled={disabled}
+      label={t('invoice.scanLabel')}
+      placeholder={t('stock.barcodeScanPlaceholder')}
+      className={className}
+      notice={
+        notice && (
+          <span
+            role="status"
+            className={
+              notice.found
+                ? 'font-medium text-brand-700 dark:text-brand-300'
+                : 'font-medium text-red-700 dark:text-red-300'
+            }
+          >
+            {notice.text}
+          </span>
+        )
+      }
+    />
   );
 }
 

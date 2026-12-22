@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import { request, type ApiError } from '@/lib/api';
 import { DateRangeControls, ReportFrame } from '@/components/ReportFrame';
 import {
@@ -55,7 +54,6 @@ function endOfYear(): string {
  */
 export function TrialBalancePage(): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
@@ -161,9 +159,6 @@ export function TrialBalancePage(): React.JSX.Element {
             toDate={range.to}
             isBalanced={data.isBalanced}
             grandTotals={grandTotals}
-            onVoucherClick={(vNum) => {
-              navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-            }}
           />
         );
       }}

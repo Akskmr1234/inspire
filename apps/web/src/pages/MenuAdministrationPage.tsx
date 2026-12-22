@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -7,7 +7,11 @@ import {
   createMenuItem,
   deleteMenuItem,
   fetchMenuAdmin,
-  moveMenuItem,
+  labelFor,
+  menuBranchAnswers,
+  menuItemAnswers,
+  menuItemsUnder,
+  placeMenuItem,
   setMenuItemVisibility,
   updateMenuItem,
   type MenuAdmin,
@@ -48,12 +52,7 @@ export function MenuAdministrationPage(): React.JSX.Element {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
 
   // Drag-and-drop state
-  const [draggedItem, setDraggedItem] = useState<{
-    id: string;
-    parentId: string | null;
-    sortOrder: number;
-    label: string;
-  } | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTargetInfo | null>(null);
 
   const query = useQuery<MenuAdmin, ApiError>({
@@ -94,32 +93,25 @@ export function MenuAdministrationPage(): React.JSX.Element {
     targetEntry: MenuAdminEntry,
     targetParentId: string | null,
   ): void => {
-    if (!draggedItem || !dragTarget || draggedItem.id === targetEntry.id) {
-      setDraggedItem(null);
-      setDragTarget(null);
-      return;
-    }
-
-    const { position } = dragTarget;
-    const sourceId = draggedItem.id;
-
-    run(async () => {
-      if (position === 'inside') {
-        const newOrder = (targetEntry.children.length + 1) * 10;
-        await moveMenuItem(sourceId, targetEntry.id, newOrder);
-      } else if (position === 'before') {
-        await moveMenuItem(
-          sourceId,
-          targetParentId,
-          Math.max(1, targetEntry.sortOrder - 1),
-        );
-      } else {
-        await moveMenuItem(sourceId, targetParentId, targetEntry.sortOrder + 1);
-      }
-    });
-
-    setDraggedItem(null);
+    setDraggedId(null);
     setDragTarget(null);
+
+    if (!draggedId || !dragTarget || draggedId === targetEntry.id) return;
+
+    const inside = dragTarget.position === 'inside';
+    const parentId = inside ? targetEntry.id : targetParentId;
+    const siblings = inside
+      ? targetEntry.children
+      : menuItemsUnder(query.data?.items ?? [], targetParentId);
+    const others = siblings.filter((entry) => entry.id !== draggedId);
+    const beside = others.findIndex((entry) => entry.id === targetEntry.id);
+    const at = inside
+      ? others.length
+      : dragTarget.position === 'before'
+        ? beside
+        : beside + 1;
+
+    run(() => placeMenuItem(draggedId, parentId, siblings, at));
   };
 
   const controls = (
@@ -154,11 +146,7 @@ export function MenuAdministrationPage(): React.JSX.Element {
               <span className="flex size-6 items-center justify-center rounded-md bg-accent/15 text-accent font-bold">
                 ⠿
               </span>
-              <span>
-                <strong>Drag & Drop to reorder:</strong> Grab any menu row using the{' '}
-                <strong className="text-ink">⠿ grip icon</strong> to move it up, down, or
-                into a heading.
-              </span>
+              <span>{t('menuAdmin.dragHint')}</span>
             </div>
 
             <div className="relative min-w-56">
@@ -167,7 +155,8 @@ export function MenuAdministrationPage(): React.JSX.Element {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search menu items…"
+                placeholder={t('menuAdmin.search')}
+                aria-label={t('menuAdmin.search')}
                 className="field-input-sm ps-8 w-full"
               />
             </div>
@@ -214,9 +203,9 @@ export function MenuAdministrationPage(): React.JSX.Element {
                     search={search.trim().toLowerCase()}
                     collapsedIds={collapsedIds}
                     toggleCollapse={toggleCollapse}
-                    draggedItem={draggedItem}
+                    draggedId={draggedId}
                     dragTarget={dragTarget}
-                    setDraggedItem={setDraggedItem}
+                    setDraggedId={setDraggedId}
                     setDragTarget={setDragTarget}
                     onDropOnItem={handleDropOnItem}
                     run={run}
@@ -244,9 +233,9 @@ function EntryRows({
   search,
   collapsedIds,
   toggleCollapse,
-  draggedItem,
+  draggedId,
   dragTarget,
-  setDraggedItem,
+  setDraggedId,
   setDragTarget,
   onDropOnItem,
   run,
@@ -260,67 +249,34 @@ function EntryRows({
   readonly search: string;
   readonly collapsedIds: ReadonlySet<string>;
   readonly toggleCollapse: (id: string) => void;
-  readonly draggedItem: {
-    id: string;
-    parentId: string | null;
-    sortOrder: number;
-    label: string;
-  } | null;
+  readonly draggedId: string | null;
   readonly dragTarget: DragTargetInfo | null;
-  readonly setDraggedItem: (
-    item: {
-      id: string;
-      parentId: string | null;
-      sortOrder: number;
-      label: string;
-    } | null,
-  ) => void;
+  readonly setDraggedId: (id: string | null) => void;
   readonly setDragTarget: (target: DragTargetInfo | null) => void;
   readonly onDropOnItem: (entry: MenuAdminEntry, parentId: string | null) => void;
   readonly run: (action: () => Promise<void>) => void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
+  const name = labelFor(entry, i18n.language);
   const isHeading = entry.route === null;
   const hasChildren = entry.children.length > 0;
-  const isCollapsed = collapsedIds.has(entry.id);
-  const isDraggingThis = draggedItem?.id === entry.id;
+  // A search opens what it finds: a match inside a closed heading would show nothing.
+  const isCollapsed = search === '' && collapsedIds.has(entry.id);
+  const isDraggingThis = draggedId === entry.id;
   const isTargetOfDrop = dragTarget?.id === entry.id;
 
-  const matchesSearch = useMemo(() => {
-    if (!search) return true;
-    const matchSelf =
-      entry.label.toLowerCase().includes(search) ||
-      entry.code.toLowerCase().includes(search) ||
-      (entry.route && entry.route.toLowerCase().includes(search));
-    const matchChildren = entry.children.some(
-      (c) =>
-        c.label.toLowerCase().includes(search) ||
-        c.code.toLowerCase().includes(search) ||
-        (c.route && c.route.toLowerCase().includes(search)),
-    );
-    return matchSelf || matchChildren;
-  }, [entry, search]);
-
-  if (!matchesSearch) {
+  if (search !== '' && !menuBranchAnswers(entry, search)) {
     return <Fragment />;
   }
 
-  const swapWith = (other: MenuAdminEntry): void =>
-    run(async () => {
-      await moveMenuItem(entry.id, parentId, other.sortOrder);
-      await moveMenuItem(other.id, parentId, entry.sortOrder);
-    });
+  const moveTo = (at: number): void =>
+    run(() => placeMenuItem(entry.id, parentId, siblings, at));
 
   const handleDragStart = (e: React.DragEvent): void => {
     e.dataTransfer.setData('text/plain', entry.id);
     e.dataTransfer.effectAllowed = 'move';
-    setDraggedItem({
-      id: entry.id,
-      parentId,
-      sortOrder: entry.sortOrder,
-      label: entry.label,
-    });
+    setDraggedId(entry.id);
   };
 
   const handleDragOver = (e: React.DragEvent): void => {
@@ -328,7 +284,7 @@ function EntryRows({
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
 
-    if (!draggedItem || draggedItem.id === entry.id) {
+    if (!draggedId || draggedId === entry.id) {
       return;
     }
 
@@ -378,18 +334,18 @@ function EntryRows({
   );
 
   const actions = (
-    <div className="flex flex-wrap gap-1 sm:justify-end">
+    <div className="flex flex-wrap gap-1 sm:justify-end xl:flex-nowrap">
       <ActionButton
         label="↑"
         title={t('menuAdmin.moveUp')}
         disabled={busy || index === 0}
-        onClick={() => swapWith(siblings[index - 1]!)}
+        onClick={() => moveTo(index - 1)}
       />
       <ActionButton
         label="↓"
         title={t('menuAdmin.moveDown')}
         disabled={busy || index === siblings.length - 1}
-        onClick={() => swapWith(siblings[index + 1]!)}
+        onClick={() => moveTo(index + 1)}
       />
       <ActionButton
         label={entry.isEnabled ? t('menuAdmin.hide') : t('menuAdmin.show')}
@@ -406,14 +362,18 @@ function EntryRows({
         title={t('menuAdmin.rename')}
         disabled={busy}
         onClick={() => {
-          const label = window.prompt(t('menuAdmin.renamePrompt'), entry.label);
+          const typed = window.prompt(t('menuAdmin.renamePrompt'), name)?.trim();
 
-          if (label && label.trim()) {
+          if (typed) {
+            // The name in the language on the screen: renamed in Arabic, an entry kept
+            // its Arabic name and quietly lost its English one.
+            const arabic = i18n.language === 'ar';
+
             run(async () => {
               await updateMenuItem(entry.id, {
-                label: label.trim(),
+                label: arabic ? entry.label : typed,
                 route: entry.route,
-                labelArabic: entry.labelArabic,
+                labelArabic: arabic ? typed : entry.labelArabic,
                 icon: entry.icon,
                 requiredPermission: entry.requiredPermission,
               });
@@ -426,11 +386,13 @@ function EntryRows({
         title={entry.isSystem ? t('menuAdmin.systemCannotDelete') : t('menuAdmin.delete')}
         disabled={busy || entry.isSystem}
         danger
-        onClick={() =>
+        onClick={() => {
+          if (!window.confirm(t('menuAdmin.deleteConfirm', { name }))) return;
+
           run(async () => {
             await deleteMenuItem(entry.id);
-          })
-        }
+          });
+        }}
       />
     </div>
   );
@@ -461,7 +423,7 @@ function EntryRows({
         {/* Drag Handle */}
         <td className="hidden w-10 px-2 py-2 text-center sm:table-cell">
           <div
-            title="Drag to reorder"
+            title={t('menuAdmin.drag')}
             className="flex items-center justify-center cursor-grab active:cursor-grabbing text-ink-muted hover:text-accent p-1 rounded transition"
           >
             <IconGrip className="size-4" />
@@ -479,7 +441,9 @@ function EntryRows({
                 type="button"
                 onClick={() => toggleCollapse(entry.id)}
                 className="p-0.5 text-ink-muted hover:text-ink transition"
-                title={isCollapsed ? 'Expand' : 'Collapse'}
+                title={t(isCollapsed ? 'menuAdmin.expand' : 'menuAdmin.collapse')}
+                aria-label={t(isCollapsed ? 'menuAdmin.expand' : 'menuAdmin.collapse')}
+                aria-expanded={!isCollapsed}
               >
                 <IconChevron
                   className={clsx(
@@ -498,7 +462,7 @@ function EntryRows({
                   !entry.isEnabled && 'line-through text-ink-muted',
                 )}
               >
-                {entry.label}
+                {name}
               </span>
               <span className="font-mono text-[11px] text-ink-subtle">{entry.code}</span>
               {entry.isSystem && (
@@ -538,12 +502,12 @@ function EntryRows({
             parentId={entry.id}
             depth={depth + 1}
             busy={busy}
-            search={search}
+            search={menuItemAnswers(entry, search) ? '' : search}
             collapsedIds={collapsedIds}
             toggleCollapse={toggleCollapse}
-            draggedItem={draggedItem}
+            draggedId={draggedId}
             dragTarget={dragTarget}
-            setDraggedItem={setDraggedItem}
+            setDraggedId={setDraggedId}
             setDragTarget={setDragTarget}
             onDropOnItem={onDropOnItem}
             run={run}
@@ -573,7 +537,7 @@ function ActionButton({
       disabled={disabled}
       onClick={onClick}
       className={clsx(
-        'rounded-md border px-2 py-1 text-xs font-medium transition duration-150 active:scale-95 disabled:pointer-events-none disabled:opacity-40',
+        'rounded-md border px-2 py-1 text-xs font-medium whitespace-nowrap transition duration-150 active:scale-95 disabled:pointer-events-none disabled:opacity-40',
         danger
           ? 'border-red-200 text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10'
           : 'border-line text-ink-muted hover:border-line-strong hover:bg-surface-3 hover:text-ink',
@@ -618,7 +582,7 @@ function AddEntryForm({
           value={code}
           onChange={(event) => setCode(event.target.value)}
           placeholder="custom.my-link"
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -627,7 +591,7 @@ function AddEntryForm({
         <input
           value={label}
           onChange={(event) => setLabel(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -637,11 +601,11 @@ function AddEntryForm({
           value={route}
           onChange={(event) => setRoute(event.target.value)}
           placeholder="/accounting/day-book"
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
-      <button type="submit" disabled={busy} className="btn-primary btn-sm">
+      <button type="submit" disabled={busy} className="btn-primary">
         {t('menuAdmin.add')}
       </button>
     </form>

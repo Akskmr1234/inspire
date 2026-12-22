@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -58,7 +58,6 @@ import {
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
 import { usePartyOption } from '@/lib/partyLabel';
 
 const STATUS_KEYS: Record<number, string> = {
@@ -175,12 +174,14 @@ export function RmasPage(): React.JSX.Element {
     { key: 'party', header: t('rma.party'), value: (row) => row.partyName },
     {
       key: 'invoice',
+      yields: 4,
       header: t('rma.invoice'),
       value: (row) => row.invoiceReference ?? '',
     },
-    { key: 'reason', header: t('rma.reason'), value: (row) => row.reason },
+    { key: 'reason', yields: 3, header: t('rma.reason'), value: (row) => row.reason },
     {
       key: 'quantity',
+      yields: 5,
       header: t('rma.quantity'),
       value: (row) => row.quantity,
       numeric: true,
@@ -200,13 +201,19 @@ export function RmasPage(): React.JSX.Element {
     },
     {
       key: 'condition',
+      yields: 2,
       header: t('rma.condition'),
       value: (row) =>
         row.condition
           ? t(`rma.conditions.${CONDITION_KEYS[row.condition] ?? 'good'}`)
           : '',
     },
-    { key: 'outcome', header: t('rma.outcome'), value: (row) => row.outcomeNumber ?? '' },
+    {
+      key: 'outcome',
+      yields: 1,
+      header: t('rma.outcome'),
+      value: (row) => row.outcomeNumber ?? '',
+    },
   ];
 
   const controls = (
@@ -217,7 +224,7 @@ export function RmasPage(): React.JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t('rma.searchHint')}
-          className="field-input-sm min-w-56"
+          className="field-input min-w-56"
         />
       </Labelled>
       <Labelled label={t('rma.direction')}>
@@ -225,7 +232,6 @@ export function RmasPage(): React.JSX.Element {
           value={direction === '' ? '' : String(direction)}
           onChange={(next) => setDirection(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('rma.direction')}
           placeholder={t('rma.bothDirections')}
           options={[
@@ -239,7 +245,6 @@ export function RmasPage(): React.JSX.Element {
           value={status === '' ? '' : String(status)}
           onChange={(next) => setStatus(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('rma.statusLabel')}
           placeholder={t('rma.allStatuses')}
           options={Object.entries(STATUS_KEYS).map(([value, key]) => ({
@@ -253,7 +258,7 @@ export function RmasPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -261,7 +266,7 @@ export function RmasPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
     </div>
@@ -275,6 +280,8 @@ export function RmasPage(): React.JSX.Element {
             {notice && <Alert tone="ok">{notice}</Alert>}
             <DataGrid
               gridKey="rmas"
+              // The box above looks through every return, this one only at these.
+              hideSearch
               rows={rows}
               columns={columns}
               rowKey={(row) => row.id}
@@ -680,6 +687,11 @@ function RmaForm({
           }}
         />
 
+        <LinesHeading
+          title={t('invoice.items')}
+          count={lines.filter((line) => line.productId).length}
+          onAdd={() => setLines((current) => [...current, blankLine()])}
+        />
         <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
           <table className="line-table">
             <thead className="bg-surface-2 text-[13px] text-ink-muted">
@@ -720,6 +732,10 @@ function RmaForm({
                           productId={line.productId}
                           warehouseId={godown}
                           value={line.batchId}
+                          // What a customer brings back may be the last of its batch,
+                          // or come to a warehouse that never held any of it.
+                          includeEmpty={fromCustomer}
+                          pickOnly
                           onChange={(batchId) => updateLine(line.key, { batchId })}
                         />
                       ) : null}
@@ -771,14 +787,6 @@ function RmaForm({
             </tbody>
           </table>
         </div>
-        <button
-          {...shortcutProps('add-line')}
-          type="button"
-          onClick={() => setLines((current) => [...current, blankLine()])}
-          className="btn-secondary"
-        >
-          {t('stock.addLine')}
-        </button>
       </fieldset>
 
       {rma && (
@@ -1363,7 +1371,11 @@ function Thumbnail({
       <figcaption className="flex items-center justify-between gap-1 text-xs text-ink-muted">
         <span className="truncate">{caption ?? ''}</span>
         {onRemove && (
-          <button type="button" onClick={() => void onRemove()} className="text-red-600">
+          <button
+            type="button"
+            onClick={() => void onRemove()}
+            className="text-red-600 dark:text-red-400"
+          >
             {t('rma.removePhoto')}
           </button>
         )}

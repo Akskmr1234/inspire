@@ -49,7 +49,22 @@ export const TYPE_NAME: Record<number, string> = {
   4: 'BankPayment',
   5: 'Journal',
   6: 'Contra',
+  7: 'OpeningBalance',
 };
+
+/**
+ * The `voucherTypes.<name>` key for a type as the server sends it - its number, or its
+ * name - or null for one this version does not know.
+ */
+export function voucherTypeKey(type: number | string | null | undefined): string | null {
+  if (type === null || type === undefined || type === '') {
+    return null;
+  }
+
+  const name = TYPE_NAME[Number(type)] ?? String(type);
+
+  return Object.values(TYPE_NAME).includes(name) ? `voucherTypes.${name}` : null;
+}
 
 /** The voucher statuses, keyed by wire value. */
 export const VoucherStatus = { draft: 1, posted: 2, cancelled: 3 } as const;
