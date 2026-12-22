@@ -29,8 +29,8 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="ProductId">The product sold.</param>
 /// <param name="BatchId">The batch it came out of, where the product is batched.</param>
 /// <param name="UnitId">The unit the quantity was entered in.</param>
-/// <param name="Quantity">How many, in that unit.</param>
-/// <param name="StockQuantity">The same, in the product's stock unit.</param>
+/// <param name="Quantity">How many were charged for, in that unit.</param>
+/// <param name="StockQuantity">Everything that moved, free units and all, in the stock unit.</param>
 /// <param name="Rate">What one went for.</param>
 /// <param name="Discount">What came off before tax.</param>
 /// <param name="Taxable">What the line comes to before tax.</param>
@@ -40,6 +40,7 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="SerialNumbers">The same units by their numbers, as a correction sends them back.</param>
 /// <param name="BatchNumber">The number of the batch it came out of, as the bill names it.</param>
 /// <param name="ExpiresOn">When that batch expires, where it does.</param>
+/// <param name="FreeQuantity">How many went with them for nothing, in the entered unit.</param>
 public sealed record SalesInvoiceLineDetail(
     int LineNumber,
     Guid ProductId,
@@ -55,7 +56,8 @@ public sealed record SalesInvoiceLineDetail(
     IReadOnlyList<Guid> SerialNumberIds,
     IReadOnlyList<string> SerialNumbers,
     string? BatchNumber = null,
-    DateOnly? ExpiresOn = null);
+    DateOnly? ExpiresOn = null,
+    decimal FreeQuantity = 0m);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to.</param>
@@ -246,7 +248,8 @@ public sealed class GetSalesInvoiceQueryHandler
                                 .OfType<string>(),
                         ],
                         BatchOf(line)?.Number,
-                        BatchOf(line)?.ExpiresOn)),
+                        BatchOf(line)?.ExpiresOn,
+                        line.FreeQuantity)),
             ],
             [
                 .. invoice.Charges.Select(charge =>

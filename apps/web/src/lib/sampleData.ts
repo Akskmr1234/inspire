@@ -15,6 +15,7 @@ import { createSalesInvoice, postSalesInvoice } from '@/lib/sales';
 import { createPurchaseInvoice, postPurchaseInvoice } from '@/lib/purchase';
 import { createSalesOrder, createPurchaseOrder } from '@/lib/orders';
 import { isMoneyAccount, listLedgers } from '@/lib/ledgers';
+import { today as currentDay } from '@/lib/dates';
 
 export interface SampleDataSummary {
   readonly salesInvoicesCreated: number;
@@ -77,7 +78,7 @@ const CATALOGUE = [
  * existing record with the same code is reused rather than duplicated.
  */
 export async function populateSampleTransactions(): Promise<SampleDataSummary> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const problems: string[] = [];
 
   // Runs one step, recording what the server said if it refused. Never throws:

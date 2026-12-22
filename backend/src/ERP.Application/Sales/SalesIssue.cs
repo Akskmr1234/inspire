@@ -106,7 +106,7 @@ internal static class SalesIssue
             Result<StockDocumentLine> added = document.AddLine(
                 product,
                 unit,
-                line.Quantity,
+                line.Quantity + line.FreeQuantity,
                 line.StockQuantity,
                 rate: costs?.GetValueOrDefault(line.ProductId) ?? 0m,
                 batch,

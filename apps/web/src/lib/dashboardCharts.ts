@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { localDay } from '@/lib/dates';
 
 /** One day's sales. */
 export interface DailySalesPoint {
@@ -89,14 +90,6 @@ export const fetchDashboardCharts = (range?: DateRange): Promise<DashboardCharts
 /** The periods the dashboard offers, in the order it offers them. */
 export const PERIODS = ['today', 'thisWeek', 'lastWeek', 'lastMonth', 'custom'] as const;
 export type Period = (typeof PERIODS)[number];
-
-/** A day as `yyyy-MM-dd` in the reader's own time zone: their today, not London's. */
-export function localDay(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${date.getFullYear()}-${month}-${day}`;
-}
 
 /**
  * The day a week starts on where the reader is, 1 for Monday to 7 for Sunday - as

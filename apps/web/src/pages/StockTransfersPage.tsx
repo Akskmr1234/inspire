@@ -40,6 +40,7 @@ import {
   type StockTransferInput,
   type StockTransferSummary,
 } from '@/lib/stockTransfers';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
 import {
   Alert,
@@ -48,6 +49,7 @@ import {
   StockEntryWindow,
   trim,
 } from '@/pages/StockOperationsPage';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * Transfers between branches.
@@ -67,7 +69,7 @@ export function StockTransfersPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -367,7 +369,7 @@ function TransferView({
   const { t } = useTranslation();
   const thumbnails = useProductThumbnails();
   const can = useSession((state) => state.can);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [dialog, setDialog] = useState<
     'edit' | 'approve' | 'reject' | 'cancel' | 'dispatch' | 'receive' | null
@@ -798,9 +800,7 @@ function RequestForm({
 }): React.JSX.Element {
   const { t } = useTranslation();
 
-  const [date, setDate] = useState(
-    initial?.summary.date ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = useState(initial?.summary.date ?? currentDay());
   const [fromId, setFromId] = useState(initial?.summary.fromWarehouseId ?? '');
   const [toId, setToId] = useState(
     initial?.summary.toWarehouseId ??
@@ -873,8 +873,19 @@ function RequestForm({
           return;
         }
 
-        if (entered.length === 0) {
+        if (!lines.some((line) => line.productId)) {
           setProblem(t('transfers.addAProduct'));
+          return;
+        }
+
+        const unfilled = lines[lineWithoutQuantity(lines)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', {
+              product: codeOf(products.data, unfilled.productId),
+            }),
+          );
           return;
         }
 

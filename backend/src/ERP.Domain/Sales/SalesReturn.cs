@@ -74,12 +74,13 @@ public sealed class SalesReturnLine : SalesInvoiceLine
         BatchId? batchId,
         UnitOfMeasureId unitId,
         decimal quantity,
+        decimal freeQuantity,
         decimal stockQuantity,
         decimal rate,
         decimal discount,
         TaxAssessment assessment,
         int lineNumber)
-        : base(id, tenantId, returnId, productId, batchId, unitId, quantity, stockQuantity, rate, discount, assessment, lineNumber, returned: true)
+        : base(id, tenantId, returnId, productId, batchId, unitId, quantity, freeQuantity, stockQuantity, rate, discount, assessment, lineNumber, returned: true)
     {
     }
 

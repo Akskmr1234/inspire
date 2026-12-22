@@ -32,6 +32,7 @@ import {
 } from '@/lib/transactionReports';
 import { useGodownsOn, useTaxOn } from '@/stores/settings';
 import { usePartyOption } from '@/lib/partyLabel';
+import { today } from '@/lib/dates';
 
 /** Sales over a period, by month, day, bill, item and more, with every filter the counter uses. */
 export function SalesReportPage(): React.JSX.Element {
@@ -83,10 +84,6 @@ const PROFIT_GROUPS: readonly TransactionGrouping[] = [
 function monthStart(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function TransactionReportScreen({

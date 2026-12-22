@@ -8,7 +8,8 @@ import { useCurrency } from '@/lib/currency';
 import { ViewSwitch } from '@/components/ViewSwitch';
 import { IconClock, IconReceipt } from '@/components/icons';
 import { request, type ApiError } from '@/lib/api';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, showsAsZero } from '@/lib/money';
+import { today } from '@/lib/dates';
 
 interface OutstandingBill {
   readonly billId: string;
@@ -61,10 +62,6 @@ interface AgingAnalysis {
 }
 
 type View = 'bills' | 'aging';
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 /**
  * What customers owe the firm, or what the firm owes suppliers, bill by bill or aged.
@@ -404,7 +401,7 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
 }
 
 function amount(value: number): string {
-  return Math.abs(value) < 0.005 ? '—' : moneyAlways(value);
+  return showsAsZero(value) ? '—' : moneyAlways(value);
 }
 
 function Total({

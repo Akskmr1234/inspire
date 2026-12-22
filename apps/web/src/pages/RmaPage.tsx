@@ -59,6 +59,9 @@ import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { moneyAlways } from '@/lib/money';
+import { today as todayIso } from '@/lib/dates';
 
 const STATUS_KEYS: Record<number, string> = {
   [RmaStatus.requested]: 'requested',
@@ -97,10 +100,6 @@ const CONDITION_KEYS: Record<number, string> = {
 interface Done {
   readonly message: string | null;
   readonly close: boolean;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function blank(value: string): string | null {
@@ -448,7 +447,7 @@ function RmaForm({
         return page.items.map((invoice) => ({
           value: invoice.salesInvoiceId,
           label: invoice.number,
-          detail: `${invoice.date} · ${invoice.total.toFixed(2)}`,
+          detail: `${invoice.date} · ${moneyAlways(invoice.total)}`,
         }));
       }
       const page: PagedResult<PurchaseInvoiceSummary> = await listPurchaseInvoices(
@@ -549,6 +548,13 @@ function RmaForm({
   });
 
   const submit = (then: RmaStep | null): void => {
+    const unfilled = lines[lineWithoutQuantity(lines)];
+    if (unfilled) {
+      setError(
+        t('stock.quantityMissing', { product: codeOf(stocked, unfilled.productId) }),
+      );
+      return;
+    }
     const entered = input();
     if (!partyId || !godown || !entered.reason || entered.lines.length === 0) {
       setError(t('rma.incomplete'));

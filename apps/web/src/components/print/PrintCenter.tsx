@@ -7,9 +7,11 @@ import {
   profileFor,
   templateFor,
   usePrintSetup,
+  withFirm,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { useFirmDetails } from '@/lib/myFirm';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { useSettings } from '@/stores/settings';
 import { PAPER, PrintedDocument } from '@/components/print/PrintedDocument';
@@ -39,7 +41,9 @@ export function PrintCenter({
   readonly onDone?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const { setup, loading } = usePrintSetup();
+  const { setup, loading: readingSetup } = usePrintSetup();
+  const { details: firm, loading: readingFirm } = useFirmDetails();
+  const loading = readingSetup || readingFirm;
   const gulfMode = useSettings((state) => state.gulfMode);
   const profile = profileFor(setup, document.type, document.mode);
 
@@ -177,7 +181,7 @@ export function PrintCenter({
         <FitToWidth>
           <PrintedDocument
             document={document}
-            template={firstTemplate}
+            template={withFirm(firstTemplate, firm)}
             bilingual={bilingual}
           />
         </FitToWidth>
@@ -191,7 +195,7 @@ export function PrintCenter({
               <PrintedDocument
                 key={index}
                 document={document}
-                template={run.template}
+                template={withFirm(run.template, firm)}
                 bilingual={bilingual}
                 copyLabel={
                   setup.copyLabels && run.copies > 1

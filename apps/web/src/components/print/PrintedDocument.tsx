@@ -221,11 +221,14 @@ export function PrintedDocument({
             {labelled('printing.number', <b>{document.number}</b>)}
           </div>
           <div className="font-mono">{labelled('printing.date', document.date)}</div>
-          {template.show.reference && document.reference && (
-            <div className="font-mono">
-              {labelled('printing.reference', document.reference)}
-            </div>
-          )}
+          {/* A sale with no reference of its own takes its number, which is above already. */}
+          {template.show.reference &&
+            document.reference &&
+            document.reference !== document.number && (
+              <div className="font-mono">
+                {labelled('printing.reference', document.reference)}
+              </div>
+            )}
         </div>
       </header>
 
@@ -348,7 +351,14 @@ export function PrintedDocument({
                     </div>
                   )}
                 </td>
-                <td className="py-1 text-end font-mono">{line.quantity}</td>
+                <td className="py-1 text-end font-mono">
+                  {line.quantity}
+                  {line.free ? (
+                    <div className="text-[0.85em]">
+                      {(bilingual ? en : t)('sales.plusFree', { quantity: line.free })}
+                    </div>
+                  ) : null}
+                </td>
                 {cols.unit && !roll && <td className="py-1 ps-1">{line.unit ?? ''}</td>}
                 {cols.rate && (
                   <td className="py-1 text-end font-mono">{moneyAlways(line.rate)}</td>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decimalsFor, money, moneyAlways } from '@/lib/money';
+import { currencyPlaces } from '@/lib/currencies';
+import { decimalsFor, lineAmounts, money, moneyAlways, roundMoney } from '@/lib/money';
 import { branchOf } from '@/lib/branch';
 
 /*
@@ -92,5 +93,43 @@ describe('writing a figure', () => {
   it('blanks a zero in a column, so the eye follows the figures that are there', () => {
     expect(money(0, 2)).toBe('');
     expect(money(12, 2)).toBe('12.00');
+  });
+});
+
+describe('rounding to the currency, as the books do', () => {
+  it('knows the currencies that are not kept to a hundredth', () => {
+    expect(currencyPlaces('QAR')).toBe(2);
+    expect(currencyPlaces('kwd')).toBe(3);
+    expect(currencyPlaces('JPY')).toBe(0);
+    // Until the firm has been read.
+    expect(currencyPlaces(undefined)).toBe(2);
+  });
+
+  it('rounds half away from zero, whichever side of it', () => {
+    expect(roundMoney(2.675, 2)).toBe(2.68);
+    expect(roundMoney(-2.675, 2)).toBe(-2.68);
+    expect(roundMoney(1.2345, 3)).toBe(1.235);
+    expect(roundMoney(0.1 + 0.2, 2)).toBe(0.3);
+    expect(Object.is(roundMoney(-0.001, 2), 0)).toBe(true);
+  });
+
+  it('rounds the line first, and then the tax on it', () => {
+    // 3 × 0.335 is 1.005: 1.01 with 0.05 of tax, not 1.005 with 0.05025.
+    expect(lineAmounts({ quantity: 3, rate: 0.335, taxPercent: 5 }, 2)).toEqual({
+      taxable: 1.01,
+      tax: 0.05,
+      total: 1.06,
+    });
+    expect(
+      lineAmounts({ quantity: 2, rate: 10, discount: 0.5, taxPercent: 5 }, 3),
+    ).toEqual({ taxable: 19.5, tax: 0.975, total: 20.475 });
+  });
+
+  it('makes nothing of a line that is not numbers yet', () => {
+    expect(lineAmounts({ quantity: Number.NaN, rate: 5, taxPercent: 5 }, 2)).toEqual({
+      taxable: 0,
+      tax: 0,
+      total: 0,
+    });
   });
 });

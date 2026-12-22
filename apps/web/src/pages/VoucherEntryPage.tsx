@@ -17,6 +17,7 @@ import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
 import { useIsNarrow } from '@/components/DataGrid';
 import { IconClose, IconPlus } from '@/components/icons';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { ApiError, request } from '@/lib/api';
 import { isHeldForApproval, type EditRequestSummary } from '@/lib/approvals';
 import {
@@ -41,6 +42,7 @@ import {
 import { useSettings } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
 import { ledgerLabel, type PartyDisplay } from '@/lib/partyLabel';
+import { today as currentDay } from '@/lib/dates';
 
 interface CreateVoucherResponse {
   readonly voucherId: string;
@@ -274,11 +276,10 @@ function JournalForm({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const narrow = useIsNarrow(CARDS_BELOW);
+  const { round: roundMoney } = useBookCurrency();
 
   const [type, setType] = useState<number>(existing?.type ?? VoucherType.journal);
-  const [date, setDate] = useState(
-    () => existing?.date ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = useState(() => existing?.date ?? currentDay());
   const [narration, setNarration] = useState(existing?.narration ?? '');
   const [referenceNumber, setReferenceNumber] = useState(existing?.referenceNumber ?? '');
   const [reason, setReason] = useState('');
@@ -303,10 +304,10 @@ function JournalForm({
       credit += parseAmount(line.credit);
     }
 
-    // Rounded to two places before comparing. Summing typed decimals in binary
+    // Rounded to the currency's places before comparing. Summing typed decimals in binary
     // floating point can leave a residue like 1e-13, which would report a
     // perfectly balanced voucher as unbalanced.
-    const difference = Math.round((debit - credit) * 100) / 100;
+    const difference = roundMoney(debit - credit);
 
     // Three states, not two: an untouched voucher has a difference of zero and is
     // not balanced, and saying "Difference 0.00" about it is neither true nor useful.
@@ -317,7 +318,7 @@ function JournalForm({
       isEmpty: debit === 0 && credit === 0,
       isBalanced: difference === 0 && debit > 0,
     };
-  }, [lines]);
+  }, [lines, roundMoney]);
 
   const entered = lines.filter(
     (line) => parseAmount(line.debit) > 0 || parseAmount(line.credit) > 0,
@@ -722,7 +723,7 @@ function AmountInput({
       inputMode="decimal"
       step="0.01"
       min="0"
-      placeholder="0.00"
+      placeholder={money(0)}
       className="field-input-sm w-full text-end font-mono tabular-nums"
       value={value}
       disabled={disabled}
@@ -1120,6 +1121,7 @@ function MoneyForm({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const narrow = useIsNarrow(CARDS_BELOW);
+  const { round: roundMoney } = useBookCurrency();
   const partyDisplay = useSettings((state) => state.partyDisplay);
   const defaultPaymentMode = useSettings((state) => state.defaultPaymentMode);
   const onlinePaymentTypes = useSettings((state) => state.onlinePaymentTypes);
@@ -1132,7 +1134,7 @@ function MoneyForm({
   // A receipt settles what customers owe; a payment what is owed to suppliers.
   const billType = direction === 'receipt' ? 1 : 2;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const [date, setDate] = useState(existing?.date ?? today);
   const [reference, setReference] = useState(existing?.referenceNumber ?? '');
   const [narration, setNarration] = useState(existing?.narration ?? '');
@@ -1327,7 +1329,7 @@ function MoneyForm({
       const moneyLine = {
         ledgerId: accountId,
         side: moneySide,
-        amount: Math.round(total * 100) / 100,
+        amount: roundMoney(total),
         // A correction that leaves the card details blank keeps the ones it had.
         narration:
           cardNote() ??
@@ -1409,7 +1411,7 @@ function MoneyForm({
           update(line.key, {
             allocations,
             ...(Object.keys(allocations).length > 0
-              ? { amount: sum > 0 ? String(Math.round(sum * 100) / 100) : '' }
+              ? { amount: sum > 0 ? String(roundMoney(sum)) : '' }
               : {}),
           });
         }}

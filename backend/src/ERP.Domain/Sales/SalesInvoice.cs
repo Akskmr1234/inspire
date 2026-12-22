@@ -604,13 +604,19 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// <summary>Adds a line to a draft invoice.</summary>
     /// <param name="product">The product sold.</param>
     /// <param name="unit">The unit the quantity is entered in.</param>
-    /// <param name="quantity">How much, in that unit.</param>
-    /// <param name="stockQuantity">The same quantity in the product's stock unit.</param>
+    /// <param name="quantity">How much is charged for, in that unit.</param>
+    /// <param name="stockQuantity">
+    /// Everything that moves, charged for and free, in the product's stock unit.
+    /// </param>
     /// <param name="rate">What one entered unit is sold at.</param>
     /// <param name="assessment">What the tax engine made of the line.</param>
     /// <param name="batch">The batch sold, where the product is batched.</param>
     /// <param name="serials">The units sold, where the product is serialised.</param>
     /// <param name="discount">What was taken off the line before tax.</param>
+    /// <param name="freeQuantity">
+    /// What goes with it for nothing, in the entered unit. A line may be free altogether:
+    /// one of these with every two of those.
+    /// </param>
     /// <returns>The line, or the reason it was refused.</returns>
     /// <remarks>
     /// The conversion and the tax both arrive computed, for the same reason: they belong
@@ -627,7 +633,8 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         TaxAssessment assessment,
         Batch? batch = null,
         IReadOnlyCollection<SerialNumber>? serials = null,
-        decimal discount = 0m)
+        decimal discount = 0m,
+        decimal freeQuantity = 0m)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(unit);
@@ -646,7 +653,13 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
                 "SalesInvoice.ProductNotInFirm", $"'{product.Code}' belongs to another firm."));
         }
 
-        if (quantity <= 0m || stockQuantity <= 0m)
+        if (freeQuantity < 0m)
+        {
+            return Result.Failure<SalesInvoiceLine>(Error.Validation(
+                "SalesInvoice.FreeQuantityNegative", "A free quantity cannot be negative."));
+        }
+
+        if (quantity < 0m || quantity + freeQuantity <= 0m || stockQuantity <= 0m)
         {
             return Result.Failure<SalesInvoiceLine>(Error.Validation(
                 "SalesInvoice.QuantityNotPositive",
@@ -711,10 +724,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         SalesInvoiceLine line = IsReturn
             ? new SalesReturnLine(
                 SalesInvoiceLineId.NewId(), TenantId, Id, product.Id, batch?.Id, unit.Id,
-                quantity, stockQuantity, rate, discount, assessment, _lines.Count + 1)
+                quantity, freeQuantity, stockQuantity, rate, discount, assessment, _lines.Count + 1)
             : new SaleLine(
                 SalesInvoiceLineId.NewId(), TenantId, Id, product.Id, batch?.Id, unit.Id,
-                quantity, stockQuantity, rate, discount, assessment, _lines.Count + 1);
+                quantity, freeQuantity, stockQuantity, rate, discount, assessment, _lines.Count + 1);
 
         foreach (SerialNumber serial in serials ?? [])
         {

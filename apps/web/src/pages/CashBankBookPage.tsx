@@ -12,6 +12,7 @@ import {
   type ReportColumn,
 } from '@/components/HierarchicalAccountsTable';
 import { buildCashBankBookHierarchy } from '@/lib/hierarchicalReports';
+import { today } from '@/lib/dates';
 
 interface BookLine {
   readonly date: string;
@@ -46,10 +47,6 @@ interface CashBankBook {
   readonly totalClosingBalance: number;
   readonly totalReceipts: number;
   readonly totalPayments: number;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function startOfMonth(): string {

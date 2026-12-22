@@ -1,5 +1,6 @@
 import type { EditRequestSummary } from '@/lib/approvals';
 import { request } from '@/lib/api';
+import { roundMoney } from '@/lib/money';
 
 /**
  * The sales documents of section 12.
@@ -88,7 +89,11 @@ export interface SalesInvoiceLineDetail {
   readonly productId: string;
   readonly batchId: string | null;
   readonly unitId: string;
+  /** What was charged for. */
   readonly quantity: number;
+  /** What went with it for nothing. */
+  readonly freeQuantity: number;
+  /** Everything that moved, in the stock unit. */
   readonly stockQuantity: number;
   readonly rate: number;
   readonly discount: number;
@@ -193,7 +198,10 @@ export interface PostSalesInvoiceResponse {
 /** One product on a document being entered. */
 export interface SalesLineInput {
   readonly productId: string;
+  /** What is charged for. */
   readonly quantity: number;
+  /** What goes with it for nothing; it leaves stock with the rest. */
+  readonly freeQuantity?: number;
   readonly rate: number;
   /**
    * The rate tax is charged at, supplied per line.
@@ -311,12 +319,12 @@ export interface SalesInvoiceInput {
  * away from zero, and then to the currency - the server's rule, so the screen's grand
  * total is the bill's.
  */
-export function roundTotal(total: number, unit: number): number {
+export function roundTotal(total: number, unit: number, places = 2): number {
   const units =
     unit > 0 ? Math.sign(total) * Math.round(Math.abs(total) / unit + 1e-9) : 0;
   const rounded = unit > 0 ? units * unit : total;
 
-  return Math.sign(rounded) * (Math.round(Math.abs(rounded) * 100 + 1e-9) / 100);
+  return roundMoney(rounded, places);
 }
 
 /** Where a customer stands, for the counter selling to them. */

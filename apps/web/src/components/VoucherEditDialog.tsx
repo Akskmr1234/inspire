@@ -1,3 +1,4 @@
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { isHeldForApproval, type EditRequestSummary } from '@/lib/approvals';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -120,6 +121,7 @@ function VoucherForm({
   readonly onSaved: (message: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { round: roundMoney } = useBookCurrency();
 
   const [date, setDate] = useState(voucher.date);
   const [reference, setReference] = useState(voucher.referenceNumber ?? '');
@@ -154,8 +156,8 @@ function VoucherForm({
       else credit += parse(line.amount);
     }
 
-    return { debit, credit, difference: Math.round((debit - credit) * 100) / 100 };
-  }, [lines]);
+    return { debit, credit, difference: roundMoney(debit - credit) };
+  }, [lines, roundMoney]);
 
   const usable = lines.filter((line) => line.ledgerId !== '' && parse(line.amount) > 0);
   const canSave = usable.length >= 2 && totals.difference === 0 && totals.debit > 0;

@@ -240,6 +240,8 @@ public sealed class SalesInvoiceLineConfiguration : IEntityTypeConfiguration<Sal
 
         builder.Property(line => line.Quantity)
             .HasPrecision(18, StockBalance.QuantityScale).IsRequired();
+        builder.Property(line => line.FreeQuantity)
+            .HasPrecision(18, StockBalance.QuantityScale).IsRequired();
         builder.Property(line => line.StockQuantity)
             .HasPrecision(18, StockBalance.QuantityScale).IsRequired();
 

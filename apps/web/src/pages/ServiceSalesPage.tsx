@@ -41,7 +41,8 @@ import {
   type JobCardSummary,
 } from '@/lib/jobCards';
 import { isCashOrBank, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
-import { moneyAlways as money } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
+import { lineAmounts, moneyAlways as money } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { postSalesInvoice, SalesPaymentMode, TaxMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
@@ -53,6 +54,8 @@ import {
 } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
 import { usePartyOption } from '@/lib/partyLabel';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today } from '@/lib/dates';
 
 const LIST = '/service/sales';
 
@@ -88,10 +91,6 @@ const STAGE_COLOUR: Record<string, string> = {
   delivered: 'bg-green-600 text-white',
   dead: 'bg-yellow-700 text-white',
 };
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 /**
  * Service sales: devices taken in for repair and billed on the same screen.
@@ -292,6 +291,7 @@ function ServiceSaleForm({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const settings = useSettings();
+  const { places: bookPlaces } = useBookCurrency();
   const godownsOn = useGodownsOn();
   const can = useSession((s) => s.can);
 
@@ -539,15 +539,18 @@ function ServiceSaleForm({
     let tax = 0;
 
     for (const line of lines) {
-      const amount = Number(line.quantity) * Number(line.rate);
+      const amounts = lineAmounts(
+        {
+          quantity: Number(line.quantity),
+          rate: Number(line.rate),
+          taxPercent: nonTax ? 0 : (productById.get(line.productId)?.taxPercentage ?? 0),
+        },
+        bookPlaces,
+      );
 
-      if (!Number.isFinite(amount) || amount <= 0) continue;
-      goods += amount;
-
-      if (!nonTax) {
-        const rate = productById.get(line.productId)?.taxPercentage ?? 0;
-        tax += Math.round(amount * rate) / 100;
-      }
+      if (amounts.taxable <= 0) continue;
+      goods += amounts.taxable;
+      tax += amounts.tax;
     }
 
     const shown = chargeRows(chargeSetup, nonTax, charges, ledgers.data ?? []);
@@ -561,7 +564,7 @@ function ServiceSaleForm({
     }, 0);
 
     return { goods, tax, extra, grand: goods + tax + extra, shown };
-  }, [lines, nonTax, productById, chargeSetup, charges, ledgers.data]);
+  }, [lines, nonTax, productById, chargeSetup, charges, ledgers.data, bookPlaces]);
 
   const setLine = (key: string, patch: Partial<LineDraft>): void =>
     setLines((current) =>
@@ -715,6 +718,17 @@ function ServiceSaleForm({
 
     if (bill && !account) {
       setProblem(t('serviceSales.billNeedsCustomer'));
+      return;
+    }
+
+    const unfilled = lines[lineWithoutQuantity(lines)];
+
+    if (unfilled) {
+      setProblem(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, unfilled.productId),
+        }),
+      );
       return;
     }
 
@@ -1147,7 +1161,10 @@ function ServiceSaleForm({
                 <tbody>
                   {lines.map((line) => {
                     const product = productById.get(line.productId);
-                    const amount = Number(line.quantity) * Number(line.rate);
+                    const { taxable: amount } = lineAmounts(
+                      { quantity: Number(line.quantity), rate: Number(line.rate) },
+                      bookPlaces,
+                    );
 
                     return (
                       <tr key={line.key} className="border-t border-line">

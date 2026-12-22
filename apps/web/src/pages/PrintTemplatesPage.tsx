@@ -9,16 +9,21 @@ import { Spinner } from '@/components/ReportFrame';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { PrintedDocument } from '@/components/print/PrintedDocument';
 import type { ApiError } from '@/lib/api';
+import { useFirmDetails } from '@/lib/myFirm';
 import {
   BUILT_IN_TEMPLATES,
+  hasOwnCompany,
   savePrintSetup,
   usePrintSetup,
+  withFirm,
   type PaperSize,
+  type PrintCompany,
   type PrintDocumentType,
   type PrintSetup,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { today } from '@/lib/dates';
 
 const PAPERS: readonly PaperSize[] = ['A4', 'A5', '80mm', '58mm'];
 
@@ -33,7 +38,7 @@ function sampleDocument(
     type,
     mode: 'tax',
     number: 'SL/2026/0042',
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     reference: 'PO-7781',
     narration: t('printing.sample.narration'),
     currency: 'QAR',
@@ -165,6 +170,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
   });
 
   const sample = useMemo(() => sampleDocument(sampleType, t), [sampleType, t]);
+  const { details: firm } = useFirmDetails();
 
   if (loading || !draft) {
     return (
@@ -302,7 +308,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
           </div>
         </div>
 
-        {selected && <TemplateForm template={selected} onChange={replace} />}
+        {selected && <TemplateForm template={selected} firm={firm} onChange={replace} />}
 
         {selected && (
           <div className="min-w-0 space-y-2">
@@ -333,7 +339,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
               <FitToWidth>
                 <PrintedDocument
                   document={sample}
-                  template={selected}
+                  template={withFirm(selected, firm)}
                   bilingual={gulfMode && setup.bilingual}
                 />
               </FitToWidth>
@@ -347,9 +353,12 @@ export function PrintTemplatesPage(): React.JSX.Element {
 
 function TemplateForm({
   template,
+  firm,
   onChange,
 }: {
   readonly template: PrintTemplate;
+  /** The firm's own details, which a layout takes until it is given others. */
+  readonly firm: PrintCompany;
   readonly onChange: (template: PrintTemplate) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -424,64 +433,81 @@ function TemplateForm({
 
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">{t('printing.company')}</legend>
-        {text(t('printing.companyName'), template.company.name, (value) =>
-          set('company', { ...template.company, name: value }),
+        {check(t('printing.companyFromFirm'), template.company.fromFirm, (fromFirm) =>
+          set('company', {
+            // With none typed yet, the firm's are there to be changed.
+            ...(fromFirm || hasOwnCompany(template.company) ? template.company : firm),
+            fromFirm,
+          }),
         )}
-        {text(t('printing.companyNameArabic'), template.company.nameArabic, (value) =>
-          set('company', { ...template.company, nameArabic: value }),
-        )}
-        {text(
-          t('printing.companyDetails'),
-          template.company.details,
-          (value) => set('company', { ...template.company, details: value }),
-          true,
-        )}
-        {text(t('printing.taxNumber'), template.company.taxNumber, (value) =>
-          set('company', { ...template.company, taxNumber: value }),
-        )}
-        <div className="field">
-          <span className="field-label">{t('printing.logo')}</span>
-          <div className="flex items-center gap-2">
-            {template.company.logo && (
-              <img
-                src={template.company.logo}
-                alt=""
-                className="max-h-10 rounded border border-line"
-              />
+        {template.company.fromFirm ? (
+          <p className="text-xs text-ink-muted">{t('printing.companyFromFirmHint')}</p>
+        ) : (
+          <>
+            {text(t('printing.companyName'), template.company.name, (value) =>
+              set('company', { ...template.company, name: value }),
             )}
-            <label className="btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500/40">
-              <IconUpload className="size-4" />
-              {template.company.logo ? t('themes.replaceLogo') : t('themes.uploadLogo')}
-              <input
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  // Cleared, so choosing the same picture again still counts.
-                  event.target.value = '';
-                  if (!file) return;
-                  setLogoError(null);
-                  shrinkLogo(file)
-                    .then((logo) => set('company', { ...template.company, logo }))
-                    .catch(() => setLogoError(t('printing.logoUnreadable')));
-                }}
-              />
-            </label>
-            {template.company.logo && (
-              <button
-                type="button"
-                onClick={() => set('company', { ...template.company, logo: '' })}
-                className="btn-ghost btn-xs"
-              >
-                {t('printing.removeLogo')}
-              </button>
+            {text(t('printing.companyNameArabic'), template.company.nameArabic, (value) =>
+              set('company', { ...template.company, nameArabic: value }),
             )}
-          </div>
-          {logoError && (
-            <span className="text-xs text-red-600 dark:text-red-400">{logoError}</span>
-          )}
-        </div>
+            {text(
+              t('printing.companyDetails'),
+              template.company.details,
+              (value) => set('company', { ...template.company, details: value }),
+              true,
+            )}
+            {text(t('printing.taxNumber'), template.company.taxNumber, (value) =>
+              set('company', { ...template.company, taxNumber: value }),
+            )}
+            <div className="field">
+              <span className="field-label">{t('printing.logo')}</span>
+              <div className="flex items-center gap-2">
+                {template.company.logo && (
+                  <img
+                    src={template.company.logo}
+                    alt=""
+                    className="max-h-10 rounded border border-line"
+                  />
+                )}
+                <label className="btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500/40">
+                  <IconUpload className="size-4" />
+                  {template.company.logo
+                    ? t('themes.replaceLogo')
+                    : t('themes.uploadLogo')}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      // Cleared, so choosing the same picture again still counts.
+                      event.target.value = '';
+                      if (!file) return;
+                      setLogoError(null);
+                      shrinkLogo(file)
+                        .then((logo) => set('company', { ...template.company, logo }))
+                        .catch(() => setLogoError(t('printing.logoUnreadable')));
+                    }}
+                  />
+                </label>
+                {template.company.logo && (
+                  <button
+                    type="button"
+                    onClick={() => set('company', { ...template.company, logo: '' })}
+                    className="btn-ghost btn-xs"
+                  >
+                    {t('printing.removeLogo')}
+                  </button>
+                )}
+              </div>
+              {logoError && (
+                <span className="text-xs text-red-600 dark:text-red-400">
+                  {logoError}
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </fieldset>
 
       <fieldset className="min-w-0 space-y-1">

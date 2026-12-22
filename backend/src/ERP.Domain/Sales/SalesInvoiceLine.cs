@@ -75,6 +75,7 @@ public abstract class SalesInvoiceLine : Entity<SalesInvoiceLineId>, ITenantScop
         BatchId? batchId,
         UnitOfMeasureId unitId,
         decimal quantity,
+        decimal freeQuantity,
         decimal stockQuantity,
         decimal rate,
         decimal discount,
@@ -89,6 +90,7 @@ public abstract class SalesInvoiceLine : Entity<SalesInvoiceLineId>, ITenantScop
         BatchId = batchId;
         UnitId = unitId;
         Quantity = quantity;
+        FreeQuantity = freeQuantity;
         StockQuantity = stockQuantity;
         Rate = rate;
         Discount = discount;
@@ -122,10 +124,15 @@ public abstract class SalesInvoiceLine : Entity<SalesInvoiceLineId>, ITenantScop
     /// <summary>Gets the unit the quantity was entered in.</summary>
     public UnitOfMeasureId UnitId { get; private set; }
 
-    /// <summary>Gets the quantity as entered.</summary>
+    /// <summary>Gets the quantity charged for, as entered.</summary>
     public decimal Quantity { get; private set; }
 
-    /// <summary>Gets the same quantity in the product's stock unit.</summary>
+    /// <summary>Gets what goes with it for nothing, in the same unit.</summary>
+    public decimal FreeQuantity { get; private set; }
+
+    /// <summary>
+    /// Gets everything that moves, charged for and free, in the product's stock unit.
+    /// </summary>
     public decimal StockQuantity { get; private set; }
 
     /// <summary>Gets the price of one entered unit.</summary>

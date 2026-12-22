@@ -11,6 +11,7 @@ import {
 } from '@/components/HierarchicalAccountsTable';
 import { buildBalanceSheetHierarchy } from '@/lib/hierarchicalReports';
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { today } from '@/lib/dates';
 
 interface StatementLine {
   readonly groupCode: string;
@@ -31,10 +32,6 @@ interface BalanceSheet {
   readonly retainedEarnings: number;
   readonly totalLiabilitiesAndEquity: number;
   readonly isBalanced: boolean;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /** The start of the year a date falls in: an account's postings open from there. */

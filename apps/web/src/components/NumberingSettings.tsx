@@ -9,6 +9,7 @@ import {
   type DocumentNumbering,
   type DocumentTypeName,
 } from '@/lib/numbering';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * The columns every row and the heading share from a laptop up, where the series read as
@@ -35,7 +36,7 @@ const CAPTION = 'mb-1 block text-[11px] text-ink-muted lg:sr-only';
  */
 export function NumberingSettings(): React.JSX.Element {
   const { t } = useTranslation();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const query = useQuery<readonly DocumentNumbering[], ApiError>({
     queryKey: ['numbering', 'list', today],

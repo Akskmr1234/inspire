@@ -93,6 +93,32 @@ public sealed class SalesInvoiceTests
     }
 
     [Fact]
+    public void Units_given_free_go_with_the_line_and_are_not_charged_for()
+    {
+        SalesInvoice invoice = Draft().Value;
+        UnitOfMeasure each = BaseUnit();
+
+        SalesInvoiceLine line = invoice
+            .AddLine(Stocked(each), each, 10m, 12m, 100m, Assessed(1_000m, 50m), freeQuantity: 2m)
+            .Value;
+
+        line.Quantity.ShouldBe(10m);
+        line.FreeQuantity.ShouldBe(2m);
+        line.StockQuantity.ShouldBe(12m);
+
+        // One of these free with every ten of those: a line with nothing to charge for.
+        invoice.AddLine(Stocked(each), each, 0m, 1m, 100m, Assessed(0m, 0m), freeQuantity: 1m)
+            .IsSuccess.ShouldBeTrue();
+
+        invoice.Total.Amount.ShouldBe(1_050m);
+
+        invoice.AddLine(Stocked(each), each, 1m, 1m, 100m, Assessed(100m, 0m), freeQuantity: -1m)
+            .Error.Code.ShouldBe("SalesInvoice.FreeQuantityNegative");
+        invoice.AddLine(Stocked(each), each, 0m, 0m, 100m, Assessed(0m, 0m))
+            .Error.Code.ShouldBe("SalesInvoice.QuantityNotPositive");
+    }
+
+    [Fact]
     public void A_negative_quantity_is_a_return_rather_than_a_sale()
     {
         SalesInvoice invoice = Draft().Value;

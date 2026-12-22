@@ -25,6 +25,7 @@ import {
   SerialPickerDialog,
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
+import { today } from '@/lib/dates';
 
 /** A row being typed: one dated quantity, in one warehouse, of one batch. */
 interface Row {
@@ -51,7 +52,6 @@ interface Entry {
   readonly serialNumbers: readonly string[];
 }
 
-const today = (): string => new Date().toISOString().slice(0, 10);
 const LATEST = '2099-12-31';
 
 const serialsOf = (typed: string): readonly string[] =>

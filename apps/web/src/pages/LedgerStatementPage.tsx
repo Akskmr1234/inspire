@@ -14,8 +14,9 @@ import {
   type LedgerStatementResponse,
   type LedgerSummary,
 } from '@/lib/ledgers';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, showsAsZero } from '@/lib/money';
 import { useLedgerLabel } from '@/lib/partyLabel';
+import { today } from '@/lib/dates';
 
 /** The voucher types, keyed by the wire value, for the `voucherTypes.<name>` lookup. */
 const TYPE_NAME: Record<number, string> = {
@@ -28,17 +29,13 @@ const TYPE_NAME: Record<number, string> = {
   7: 'OpeningBalance',
 };
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function startOfYear(): string {
   return `${new Date().getFullYear()}-01-01`;
 }
 
 /** A balance as an accountant reads it: the amount, and Dr or Cr for its side. */
 export function drCr(value: number, dr: string, cr: string): string {
-  if (Math.abs(value) < 0.005) return moneyAlways(0);
+  if (showsAsZero(value)) return moneyAlways(0);
   return `${moneyAlways(Math.abs(value))} ${value > 0 ? dr : cr}`;
 }
 

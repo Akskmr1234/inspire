@@ -61,6 +61,11 @@ export function moneyAlways(value: number, places = currentDecimals()): string {
   });
 }
 
+/** Whether a figure is nothing once written to the places shown. */
+export function showsAsZero(value: number, places = currentDecimals()): boolean {
+  return Math.abs(value) < 0.5 / 10 ** places;
+}
+
 /** The most places a unit cost is shown to: enough to tell two averages apart. */
 const COST_PLACES = 4;
 
@@ -107,4 +112,40 @@ export function useMoney(): {
     money: (value) => money(value, places),
     moneyAlways: (value) => moneyAlways(value, places),
   };
+}
+
+/** Rounds to a currency's own places, half away from zero, as the server's Money does. */
+export function roundMoney(value: number, places: number): number {
+  const scale = 10 ** places;
+  // Nudged first: 2.675 is held a hair under itself, and must still round up. The `|| 0`
+  // turns a negative nothing into nothing, which would otherwise read "-0.00".
+  return (Math.sign(value) * Math.round(Math.abs(value) * scale + 1e-9)) / scale || 0;
+}
+
+/** What one line of a bill comes to. */
+export interface LineAmounts {
+  readonly taxable: number;
+  readonly tax: number;
+  readonly total: number;
+}
+
+/**
+ * What one line of a bill comes to, rounded where the server rounds it: the line's value
+ * to the currency, and then the tax on that. Adding up unrounded lines put the screen a
+ * cent away from the saved bill.
+ */
+export function lineAmounts(
+  line: {
+    readonly quantity: number;
+    readonly rate: number;
+    readonly discount?: number;
+    readonly taxPercent?: number;
+  },
+  places: number,
+): LineAmounts {
+  const net = line.quantity * line.rate - (line.discount ?? 0);
+  const taxable = Number.isFinite(net) ? roundMoney(net, places) : 0;
+  const tax = roundMoney((taxable * (line.taxPercent ?? 0)) / 100, places);
+
+  return { taxable, tax, total: roundMoney(taxable + tax, places) };
 }

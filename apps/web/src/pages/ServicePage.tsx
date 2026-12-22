@@ -42,6 +42,8 @@ import { useSession } from '@/stores/session';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as todayIso } from '@/lib/dates';
 
 const STATUS_KEYS: Record<number, string> = {
   [JobCardStatus.received]: 'received',
@@ -73,10 +75,6 @@ function statusFromStages(stages: JobCardStages): number {
   if (stages.ready) return JobCardStatus.ready;
   if (stages.notReady) return JobCardStatus.notReady;
   return stages.processing ? JobCardStatus.processing : JobCardStatus.received;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function blank(value: string): string | null {
@@ -644,6 +642,15 @@ function JobCardForm({
     }
     if (!card && !draft.warehouseId) {
       setError(t('service.chooseGodown'));
+      return;
+    }
+    const unfilled = lines[lineWithoutQuantity(lines)];
+    if (unfilled) {
+      setError(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, unfilled.productId),
+        }),
+      );
       return;
     }
     setError(null);

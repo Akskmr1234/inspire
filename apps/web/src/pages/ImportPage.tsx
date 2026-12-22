@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { moneyAlways } from '@/lib/money';
 import { ApiError } from '@/lib/api';
 import {
@@ -23,6 +24,7 @@ import {
   type ImportBalancesResult,
   type ImportStepResult,
 } from '@/lib/importer';
+import { today } from '@/lib/dates';
 
 type Source = 'file' | 'database';
 type StepName = 'masters' | 'products' | 'balances' | 'stock';
@@ -247,7 +249,7 @@ function DatabaseSource({
   const [database, setDatabase] = useState('');
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
-  const [asAt, setAsAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [asAt, setAsAt] = useState(() => today());
 
   const read = useMutation<EasyRetailExport, ApiError>({
     mutationFn: () =>
@@ -345,7 +347,8 @@ function ImportRun({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const summary = summarise(data);
+  const { places: bookPlaces, round: roundMoney } = useBookCurrency();
+  const summary = summarise(data, bookPlaces);
   const [options, setOptions] = useState<Options>({
     products: true,
     balances: true,
@@ -368,7 +371,7 @@ function ImportRun({
   );
 
   const chosen = (step: StepName): boolean => step === 'masters' || options[step];
-  const difference = Math.round((summary.debit - summary.credit) * 100) / 100;
+  const difference = roundMoney(summary.debit - summary.credit);
 
   const run = async (): Promise<void> => {
     stopping.current = false;

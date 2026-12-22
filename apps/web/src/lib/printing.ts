@@ -32,6 +32,19 @@ export type PrintMode = 'tax' | 'nonTax';
 
 export const PRINT_MODES: readonly PrintMode[] = ['tax', 'nonTax'];
 
+/** Who a document is from, as its head names them. */
+export interface PrintCompany {
+  /** Takes the firm's own details, kept in Settings, over the ones typed here. */
+  readonly fromFirm: boolean;
+  readonly name: string;
+  readonly nameArabic: string;
+  /** Address, phone, email: one line each. */
+  readonly details: string;
+  readonly taxNumber: string;
+  /** A small image as a data URL, or empty for none. */
+  readonly logo: string;
+}
+
 /**
  * A layout somebody designed: what the firm's documents look like on paper.
  *
@@ -43,15 +56,7 @@ export interface PrintTemplate {
   readonly id: string;
   readonly name: string;
   readonly paper: PaperSize;
-  readonly company: {
-    readonly name: string;
-    readonly nameArabic: string;
-    /** Address, phone, email: one line each. */
-    readonly details: string;
-    readonly taxNumber: string;
-    /** A small image as a data URL, or empty for none. */
-    readonly logo: string;
-  };
+  readonly company: PrintCompany;
   /** Blank prints the document's own title: Tax invoice, Credit note, Receipt… */
   readonly title: string;
   readonly show: {
@@ -141,7 +146,14 @@ export interface PrintSetup {
   readonly bilingual: boolean;
 }
 
-const BLANK_COMPANY = { name: '', nameArabic: '', details: '', taxNumber: '', logo: '' };
+const BLANK_COMPANY: PrintCompany = {
+  fromFirm: true,
+  name: '',
+  nameArabic: '',
+  details: '',
+  taxNumber: '',
+  logo: '',
+};
 
 const FULL_SHOW: PrintTemplate['show'] = {
   arabicTitle: true,
@@ -295,6 +307,22 @@ export function parseSetup(raw: string | null | undefined): PrintSetup {
   }
 }
 
+/** Whether a layout has any company details typed into it. */
+export function hasOwnCompany(company: Partial<PrintCompany> | undefined): boolean {
+  return [
+    company?.name,
+    company?.nameArabic,
+    company?.details,
+    company?.taxNumber,
+    company?.logo,
+  ].some((part) => (part ?? '').trim() !== '');
+}
+
+/** A layout as it prints: with the firm's own details, where it takes them. */
+export function withFirm(template: PrintTemplate, firm: PrintCompany): PrintTemplate {
+  return template.company.fromFirm ? { ...template, company: firm } : template;
+}
+
 /** Fills in anything a template saved by an older version did not have. */
 function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
   const base = BUILT_IN_TEMPLATES[0]!;
@@ -302,7 +330,14 @@ function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
   return {
     ...base,
     ...template,
-    company: { ...base.company, ...template.company },
+    company: {
+      ...base.company,
+      ...template.company,
+      // Saved before this could be chosen: any details typed into it are what it prints.
+      fromFirm:
+        (template.company as Partial<PrintCompany> | undefined)?.fromFirm ??
+        !hasOwnCompany(template.company),
+    },
     show: { ...base.show, ...template.show },
     columns: { ...base.columns, ...template.columns },
     footer: { ...base.footer, ...template.footer },
@@ -362,6 +397,8 @@ export interface PrintGoodsLine {
   readonly expiresOn?: string | null;
   readonly serials: readonly string[];
   readonly quantity: number;
+  /** What goes with it for nothing. */
+  readonly free?: number;
   readonly unit: string | null;
   readonly rate: number;
   readonly discount: number;
@@ -578,6 +615,7 @@ export function printableSale(
         expiresOn: line.expiresOn,
         serials: line.serialNumbers ?? [],
         quantity: line.quantity,
+        free: line.freeQuantity,
         unit: product?.stockUnitCode ?? null,
         rate: line.rate,
         discount: line.discount,

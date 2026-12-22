@@ -95,6 +95,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '@/stores/session';
 import { shortcutProps } from '@/lib/shortcuts';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * Stock operations.
@@ -142,7 +144,7 @@ export function StockOperationsPage({
   const navigate = useNavigate();
   const godownsOn = useGodownsOn();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -650,7 +652,7 @@ export function StockEntry({
     return undefined;
   }, [type, partyId, customers.data, suppliers.data]);
 
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(currentDay());
   const [warehouseId, setWarehouseId] = useState(
     fixedWarehouseId ??
       warehouses.find((warehouse) => warehouse.isDefault)?.id ??
@@ -914,8 +916,24 @@ export function StockEntry({
           return;
         }
 
-        if (entered.length === 0) {
+        if (!lines.some((line) => line.productId)) {
           setProblem(t('transfers.addAProduct'));
+          return;
+        }
+
+        // A count may be nought and an adjustment below it, so only a blank one is missing.
+        const unfilled = lineWithoutQuantity(
+          lines,
+          (line) => line.quantity.trim() !== '',
+        );
+
+        if (unfilled >= 0) {
+          setProblem(
+            t('stock.quantityMissing', {
+              product: codeOf(products.data, lines[unfilled]?.productId),
+            }),
+          );
+          lineAttention.attend(unfilled, { focus: 'quantity' });
           return;
         }
 
@@ -942,9 +960,7 @@ export function StockEntry({
         if (unnumbered) {
           setProblem(
             t('stock.batchMissing', {
-              product:
-                products.data?.find((product) => product.id === unnumbered.productId)
-                  ?.code ?? '',
+              product: codeOf(products.data, unnumbered.productId),
             }),
           );
           return;

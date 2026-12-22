@@ -1,0 +1,107 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import '@/i18n';
+
+/*
+  A bill has to say who it is from. A layout started with no name on it, so a new firm's
+  bills had none until somebody typed the company into each of the four layouts.
+*/
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    currentFirmId: () => 'f1',
+    currentBranchId: () => 'b2',
+    request: vi.fn(async (path: string, options?: { method?: string }) => {
+      if (options?.method === 'PUT') return undefined;
+      if (path !== '/platform/firms/mine') return { value: null };
+      return [
+        {
+          firmId: 'f1',
+          code: 'MAIN',
+          name: 'Inspire Trading',
+          nameArabic: null,
+          baseCurrency: 'QAR',
+          taxRegistrationNumber: 'TRN-1',
+          isActive: true,
+          userCount: 1,
+          branches: [
+            { branchId: 'b1', address: 'Salwa Road', phone: null, email: null },
+            { branchId: 'b2', address: 'Marina Walk', phone: '4444 1111', email: null },
+          ],
+        },
+      ];
+    }),
+  };
+});
+
+const { request } = await import('@/lib/api');
+const { PrintTemplatesPage } = await import('@/pages/PrintTemplatesPage');
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  vi.mocked(request).mockClear();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PrintTemplatesPage />
+    </QueryClientProvider>,
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** What the layout prints, as it stands in the preview. */
+const printed = (): string =>
+  document.querySelector('.printed-document')?.textContent ?? '';
+
+it('heads a layout nobody has filled in with the firm and the branch in hand', async () => {
+  await waitFor(() => expect(printed()).toContain('Inspire Trading'));
+
+  expect(printed()).toContain('Marina Walk');
+  expect(printed()).toContain('4444 1111');
+  expect(printed()).toContain('TRN-1');
+  expect(screen.queryByLabelText('Company name')).toBeNull();
+});
+
+it('starts a layout’s own details from the firm’s, and saves them', async () => {
+  await waitFor(() => expect(printed()).toContain('Inspire Trading'));
+
+  fireEvent.click(screen.getByLabelText('Use the firm’s own details'));
+  const name = screen.getByLabelText<HTMLInputElement>('Company name');
+  expect(name.value).toBe('Inspire Trading');
+  fireEvent.change(name, { target: { value: 'Inspire Retail' } });
+
+  expect(printed()).toContain('Inspire Retail');
+  expect(printed()).toContain('Marina Walk');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      '/settings/printing',
+      expect.objectContaining({ method: 'PUT' }),
+    ),
+  );
+  const sent = vi
+    .mocked(request)
+    .mock.calls.find(([, options]) => options?.method === 'PUT');
+  const saved = JSON.parse((sent![1]!.body as { value: string }).value) as {
+    templates: { company: { name: string; fromFirm: boolean } }[];
+  };
+  expect(saved.templates[0]!.company).toMatchObject({
+    fromFirm: false,
+    name: 'Inspire Retail',
+  });
+  expect(saved.templates[1]!.company.fromFirm).toBe(true);
+});

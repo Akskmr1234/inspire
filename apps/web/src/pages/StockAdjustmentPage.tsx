@@ -32,6 +32,7 @@ import {
 } from '@/lib/stock';
 import { useSession } from '@/stores/session';
 import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
+import { today as currentDay } from '@/lib/dates';
 
 /** How many rows the count grid draws at once. A shop's whole master would be thousands. */
 const PAGE = 200;
@@ -105,7 +106,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbnails = useProductThumbnails();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const [date, setDate] = useState(today);
   const [warehouseId, setWarehouseId] = useState('');
   const [reason, setReason] = useState('');

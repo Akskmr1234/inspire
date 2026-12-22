@@ -19,13 +19,10 @@ import {
   type VoucherListLine,
 } from '@/lib/vouchers';
 import { useSession } from '@/stores/session';
+import { today } from '@/lib/dates';
 
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
 const STATUS_TONES: Record<number, StatusTone> = { 1: 'warn', 2: 'success', 3: 'danger' };
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function startOfMonth(): string {
   const now = new Date();

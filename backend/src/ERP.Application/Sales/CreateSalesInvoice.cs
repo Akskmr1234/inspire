@@ -7,7 +7,7 @@ namespace ERP.Application.Sales;
 
 /// <summary>One product on an invoice being entered.</summary>
 /// <param name="ProductId">The product sold.</param>
-/// <param name="Quantity">How many, in the unit named.</param>
+/// <param name="Quantity">How many are charged for, in the unit named.</param>
 /// <param name="Rate">What one of them goes for.</param>
 /// <param name="TaxPercentage">
 /// The rate tax is charged at. Supplied per line rather than read from the product master,
@@ -18,6 +18,10 @@ namespace ERP.Application.Sales;
 /// <param name="BatchId">The batch sold, where the product is batched.</param>
 /// <param name="BatchNumber">The same batch by its number, for a caller that has not got its id.</param>
 /// <param name="SerialNumbers">The units sold, where the product is serialised.</param>
+/// <param name="FreeQuantity">
+/// How many go with them for nothing, in the same unit. They leave stock with the rest,
+/// and a line may be free altogether.
+/// </param>
 public sealed record SalesInvoiceLineInput(
     Guid ProductId,
     decimal Quantity,
@@ -27,7 +31,8 @@ public sealed record SalesInvoiceLineInput(
     decimal Discount = 0m,
     Guid? BatchId = null,
     string? BatchNumber = null,
-    IReadOnlyList<string>? SerialNumbers = null);
+    IReadOnlyList<string>? SerialNumbers = null,
+    decimal FreeQuantity = 0m);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to, from the firm's charge matrix.</param>
@@ -207,8 +212,12 @@ public sealed class CreateSalesInvoiceCommandValidator
                 .WithMessage("Each line must name a product.");
 
             line.RuleFor(l => l.Quantity)
-                .GreaterThan(0m)
+                .Must((l, quantity) => quantity >= 0m && quantity + l.FreeQuantity > 0m)
                 .WithMessage("A sales line must be for a positive quantity.");
+
+            line.RuleFor(l => l.FreeQuantity)
+                .GreaterThanOrEqualTo(0m)
+                .WithMessage("A free quantity cannot be negative.");
 
             line.RuleFor(l => l.Rate)
                 .GreaterThanOrEqualTo(0m)

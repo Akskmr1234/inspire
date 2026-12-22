@@ -16,6 +16,7 @@ import {
   StockDocumentType,
   type StockHistoryRow,
 } from '@/lib/stock';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * The history of stock corrections, line by line: what the system held before, what
@@ -34,7 +35,7 @@ export function StockHistoryTable({
   const { t } = useTranslation();
   const godownsOn = useGodownsOn();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
   const [warehouseId, setWarehouseId] = useState('');

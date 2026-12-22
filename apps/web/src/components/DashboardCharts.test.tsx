@@ -23,7 +23,8 @@ vi.mock('@/lib/api', async () => {
 
 const { DashboardCharts } = await import('@/components/DashboardCharts');
 const { request } = await import('@/lib/api');
-const { localDay, rangeOf } = await import('@/lib/dashboardCharts');
+const { rangeOf } = await import('@/lib/dashboardCharts');
+const { localDay } = await import('@/lib/dates');
 
 /** The paths the charts were asked for, in order. */
 const asked = (): string[] =>

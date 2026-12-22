@@ -451,7 +451,7 @@ function SupplierForm({
             value={draft.openingBalance}
             onChange={(value) => set('openingBalance', value)}
             error={errors['openingBalance']}
-            placeholder="0.00"
+            placeholder={moneyAlways(0)}
           />
         )}
       </div>

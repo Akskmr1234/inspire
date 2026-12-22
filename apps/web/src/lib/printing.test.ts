@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { parseSetup, printableSale, type TotalKey } from '@/lib/printing';
+import {
+  parseSetup,
+  printableSale,
+  templateFor,
+  withFirm,
+  type PrintCompany,
+  type TotalKey,
+} from '@/lib/printing';
 import type { CustomerSummary } from '@/lib/customers';
 import type { SalesInvoiceDetail } from '@/lib/sales';
 
@@ -138,5 +145,47 @@ describe('who a printed sale is made out to', () => {
 
     expect(printed.party?.name).toBe('Rashid Trading');
     expect(printed.party?.lines).toEqual(['Street 4, Doha', '5551 0000']);
+  });
+});
+
+describe('who a document is from', () => {
+  const firm: PrintCompany = {
+    fromFirm: true,
+    name: 'Inspire Trading',
+    nameArabic: '',
+    details: 'Salwa Road\n4444 1111',
+    taxNumber: 'TRN-1',
+    logo: '',
+  };
+  const head = (saved: unknown): PrintCompany =>
+    withFirm(
+      templateFor(
+        parseSetup(saved === undefined ? null : JSON.stringify({ templates: [saved] })),
+        'a4',
+      ),
+      firm,
+    ).company;
+
+  it('is the firm itself until a layout is given details of its own', () => {
+    expect(head(undefined).name).toBe('Inspire Trading');
+    // As an earlier release saved a layout nobody had filled in.
+    expect(
+      head({
+        id: 'a4',
+        company: { name: '', nameArabic: '', details: '', taxNumber: '', logo: '' },
+      }),
+    ).toEqual(firm);
+  });
+
+  it('is whatever a layout says of its own, and nothing it leaves out', () => {
+    expect(head({ id: 'a4', company: { name: 'Inspire Retail' } })).toMatchObject({
+      name: 'Inspire Retail',
+      details: '',
+      taxNumber: '',
+    });
+  });
+
+  it('is nobody on a layout for paper with a letterhead', () => {
+    expect(head({ id: 'a4', company: { fromFirm: false } }).name).toBe('');
   });
 });

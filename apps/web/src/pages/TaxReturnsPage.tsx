@@ -15,6 +15,7 @@ import {
   type OutputTaxReport,
   type TaxSummaryReport,
 } from '@/lib/taxReturns';
+import { today } from '@/lib/dates';
 
 /** Which of the three §7.3 reports is on screen. */
 type View = 'summary' | 'output' | 'input' | 'byDate' | 'byRate';
@@ -23,10 +24,6 @@ function monthStart(): string {
   const now = new Date();
 
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /**

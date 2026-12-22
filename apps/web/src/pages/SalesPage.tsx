@@ -95,6 +95,7 @@ import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/invento
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { TouchProductGrid } from '@/components/product/TouchProductGrid';
 import { isSellable, shareAmount, shareOut, type BatchShare } from '@/lib/batches';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useProductThumbnails } from '@/lib/photos';
 import {
   fetchProductBatches,
@@ -138,7 +139,7 @@ import {
   PurchaseDocumentKind,
 } from '@/lib/purchase';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
-import { moneyAlways } from '@/lib/money';
+import { lineAmounts, moneyAlways } from '@/lib/money';
 import { shortcutFor, shortcutProps } from '@/lib/shortcuts';
 import { ShortcutHints } from '@/components/ShortcutHints';
 import {
@@ -149,6 +150,8 @@ import {
   type HeldSale,
 } from '@/lib/heldSales';
 import { MENU_CHOSEN_EVENT } from '@/lib/shell';
+import { useBookCurrency } from '@/lib/bookCurrency';
+import { daysAgo, today as currentDay } from '@/lib/dates';
 
 const PAGE_SIZE = 25;
 
@@ -177,9 +180,9 @@ interface PickRequest {
   readonly nonce: number;
 }
 
-/** Rounds to the currency's two places, half away from zero, as the server's Money does. */
-function roundMoney(value: number): number {
-  return (Math.sign(value) * Math.round(Math.abs(value) * 100 + 1e-9)) / 100;
+/** A rate with its tax in it, as its box shows it: to the currency's places, at least two. */
+function inclusiveText(rate: number, taxPercent: number, places: number): string {
+  return (rate * (1 + taxPercent / 100)).toFixed(Math.max(places, 2));
 }
 
 /**
@@ -232,8 +235,18 @@ const emptyLine: DraftLine = {
   serialNumbers: [],
 };
 
+/** Every unit a line moves: those charged for, and those that go with them for nothing. */
+function unitsOf(line: Pick<DraftLine, 'quantity' | 'freeQuantity'>): number {
+  return (Number(line.quantity) || 0) + (Number(line.freeQuantity) || 0);
+}
+
+/** A quantity as its box holds it, without the tail a subtraction can leave. */
+function trimmed(quantity: number): string {
+  return String(Math.round(quantity * 1_000_000) / 1_000_000);
+}
+
 /** A saved line as the entry screen holds it, for a correction to start from. */
-function linesFrom(line: SalesInvoiceLineDetail): DraftLine {
+function linesFrom(line: SalesInvoiceLineDetail, places: number): DraftLine {
   // The rate the line was taxed at: its heads added up, CGST and SGST making the GST
   // rate between them; worked back from the amounts where it carried no heads.
   const headRate = line.components.reduce((sum, head) => sum + head.percentage, 0);
@@ -248,8 +261,9 @@ function linesFrom(line: SalesInvoiceLineDetail): DraftLine {
     ...emptyLine,
     productId: line.productId,
     quantity: String(line.quantity),
+    freeQuantity: String(line.freeQuantity ?? 0),
     rate: String(line.rate),
-    inclusiveRate: (line.rate * (1 + taxRate / 100)).toFixed(2),
+    inclusiveRate: inclusiveText(line.rate, taxRate, places),
     taxPercentage: String(taxRate),
     discount: String(line.discount),
     batchNumber: line.batchNumber ?? '',
@@ -280,7 +294,7 @@ export function SalesPage({
   const queryClient = useQueryClient();
 
   const isSalesReturn = isReturn(kind);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -824,6 +838,7 @@ function EntryDialog({
   const { t } = useTranslation();
   const partyOption = usePartyOption();
   const settings = useSettings();
+  const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const taxOn = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
@@ -850,7 +865,7 @@ function EntryDialog({
   const holdable = settings.allowHold !== false && !editing;
   const heldCount = useHeldSales(initialKind).length;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   // Where a held bill was left, it opens again.
   const start = held?.draft;
 
@@ -921,7 +936,10 @@ function EntryDialog({
   );
   const reverseCalc = settings.enableReverseCalculation ?? false;
   const autoBatch = settings.enableAutoBatch ?? true;
-  const enableFreeQty = settings.enableFreeQuantity ?? true;
+  // A document that already gives units free shows them, whatever the setting now says.
+  const enableFreeQty =
+    (settings.enableFreeQuantity ?? true) ||
+    (editing?.lines.some((line) => line.freeQuantity > 0) ?? false);
   const enableDiscount = settings.enableItemDiscount ?? true;
 
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -1026,7 +1044,7 @@ function EntryDialog({
     start
       ? start.lines
       : editing
-        ? editing.lines.map((line) => linesFrom(line))
+        ? editing.lines.map((line) => linesFrom(line, bookPlaces))
         : [
             {
               ...emptyLine,
@@ -1350,7 +1368,7 @@ function EntryDialog({
     for (const line of lines) {
       if (line.productId) {
         const current = counts.get(line.productId) ?? 0;
-        counts.set(line.productId, current + (Number(line.quantity) || 0));
+        counts.set(line.productId, current + unitsOf(line));
       }
     }
     return counts;
@@ -1451,13 +1469,21 @@ function EntryDialog({
       // Each line is taxed on its value rounded to the currency, and its tax rounded
       // the same way, as the server does; summing unrounded figures put the screen a
       // cent away from the saved invoice.
-      const net = roundMoney(lineQty * lineRate - lineDisc);
+      const { taxable: net, tax: onLine } = lineAmounts(
+        {
+          quantity: lineQty,
+          rate: lineRate,
+          discount: lineDisc,
+          taxPercent: lineTaxPct,
+        },
+        bookPlaces,
+      );
 
-      if (Number.isFinite(net) && net > 0) {
+      if (net > 0) {
         gross += lineQty * lineRate;
         discount += lineDisc;
         taxed += net;
-        tax += roundMoney((net * lineTaxPct) / 100);
+        tax += onLine;
       }
     }
 
@@ -1473,7 +1499,7 @@ function EntryDialog({
       taxable,
       total: taxable + tax,
     };
-  }, [lines, enableDiscount]);
+  }, [lines, enableDiscount, bookPlaces]);
 
   // Rounded as the server rounds it - to the firm's unit, then to the currency - with
   // what rounding moved it by set out as the round off.
@@ -1481,7 +1507,7 @@ function EntryDialog({
     const raw = totals.total + additionalLedgersTotal;
     return Number.isFinite(raw) ? Math.max(0, raw) : 0;
   }, [totals.total, additionalLedgersTotal]);
-  const grandTotal = roundTotal(unrounded, roundTo);
+  const grandTotal = roundTotal(unrounded, roundTo, bookPlaces);
   const roundOff = roundMoney(grandTotal - unrounded);
 
   // What the customer is paying now, or being refunded on a return. Blank is the whole
@@ -1522,7 +1548,7 @@ function EntryDialog({
         ? Math.max(0, editing.header.total - editing.amountReceived)
         : 0;
     const after = (account.data?.outstanding ?? 0) - ownOutstanding + unpaid;
-    return after > limit + 0.004 ? after - limit : 0;
+    return roundMoney(after - limit) > 0 ? after - limit : 0;
   }, [account.data, kind, grandTotal, effectivePaid, editing, creditRule]);
 
   // Cash handed over beyond the bill comes back as change: the amount paid is the one
@@ -1597,10 +1623,8 @@ function EntryDialog({
           key: 'deliveryNote',
           label: t('references.deliveryNote'),
           list: async () => {
-            const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 3600 * 1000)
-              .toISOString()
-              .slice(0, 10);
-            const today = new Date().toISOString().slice(0, 10);
+            const thirtyDaysAgo = daysAgo(30);
+            const today = currentDay();
             const docs = await listStockDocuments(
               thirtyDaysAgo,
               today,
@@ -1654,7 +1678,7 @@ function EntryDialog({
             productId: line.productId,
             quantity: String(line.quantity),
             rate: String(rate),
-            inclusiveRate: (rate * (1 + tax / 100)).toFixed(2),
+            inclusiveRate: inclusiveText(rate, tax, bookPlaces),
             taxPercentage: String(tax),
           };
         }),
@@ -1679,7 +1703,7 @@ function EntryDialog({
             productId: line.productId,
             quantity: String(line.quantity),
             rate: String(rate),
-            inclusiveRate: (rate * (1 + tax / 100)).toFixed(2),
+            inclusiveRate: inclusiveText(rate, tax, bookPlaces),
             taxPercentage: String(tax),
             batchNumber: line.batchNumber ?? '',
             expiresOn: line.expiresOn ?? '',
@@ -1705,7 +1729,7 @@ function EntryDialog({
           productId: line.productId,
           quantity: String(quantity),
           rate: String(line.rate),
-          inclusiveRate: (line.rate * (1 + tax / 100)).toFixed(2),
+          inclusiveRate: inclusiveText(line.rate, tax, bookPlaces),
           taxPercentage: String(tax),
           discount: String(line.discount),
         };
@@ -1749,17 +1773,21 @@ function EntryDialog({
       previous.flatMap((line, at) => {
         if (at !== index) return [line];
 
-        const discounts = shareAmount(
-          Number(line.discount) || 0,
-          shares.map((share) => share.quantity),
-        );
+        // What is charged for is taken first, and what is left over is the free units.
+        let toCharge = Number(line.quantity) || 0;
+        const charged = shares.map((share) => {
+          const part = Math.min(toCharge, share.quantity);
+          toCharge -= part;
+          return part;
+        });
+        const discounts = shareAmount(Number(line.discount) || 0, charged);
 
         return shares.map((share, part) => ({
           ...line,
           batchNumber: share.batchNumber,
           expiresOn: share.expiresOn,
-          quantity: String(share.quantity),
-          freeQuantity: part === 0 ? (line.freeQuantity ?? '0') : '0',
+          quantity: trimmed(charged[part] ?? 0),
+          freeQuantity: trimmed(share.quantity - (charged[part] ?? 0)),
           discount: String(discounts[part] ?? 0),
           serialNumbers: share.serialNumbers,
         }));
@@ -1776,7 +1804,7 @@ function EntryDialog({
   ): void => {
     const defaultTax = lineTaxRate(taxMode, found, settings.defaultTaxRate);
     const baseRate = masterRate(found, rateType);
-    const incRate = (baseRate * (1 + defaultTax / 100)).toFixed(2);
+    const incRate = inclusiveText(baseRate, defaultTax, bookPlaces);
 
     // A unit out of another batch cannot join a line that takes this one.
     const existingIndex = lines.findIndex(
@@ -1796,7 +1824,8 @@ function EntryDialog({
         ? [...existing.serialNumbers, serial]
         : existing.serialNumbers;
       const counted = Number(existing.quantity || '0');
-      const nextQty = serial && serialNumbers.length <= counted ? counted : counted + 1;
+      const nextQty =
+        serial && serialNumbers.length <= unitsOf(existing) ? counted : counted + 1;
 
       change(existingIndex, {
         quantity: String(nextQty),
@@ -1918,7 +1947,7 @@ function EntryDialog({
         } else if (!reverseCalc && l.rate) {
           const r = Number(l.rate);
           if (Number.isFinite(r) && r > 0) {
-            updated.inclusiveRate = (r * (1 + newTaxPct / 100)).toFixed(2);
+            updated.inclusiveRate = inclusiveText(r, newTaxPct, bookPlaces);
           }
         }
         return updated;
@@ -1938,7 +1967,7 @@ function EntryDialog({
         return {
           ...l,
           rate: String(baseRate),
-          inclusiveRate: (baseRate * (1 + taxPct / 100)).toFixed(2),
+          inclusiveRate: inclusiveText(baseRate, taxPct, bookPlaces),
         };
       }),
     );
@@ -1972,9 +2001,7 @@ function EntryDialog({
         required(values.customerId, t('sales.customerRequired')) ?? namedCustomerProblem,
       warehouseId: required(values.warehouseId, t('sales.warehouseRequired')),
       onlineType: onlineTypeProblem,
-      lines: lines.some((line) => line.productId && Number(line.quantity) > 0)
-        ? null
-        : t('sales.linesRequired'),
+      lines: lines.some((line) => line.productId) ? null : t('sales.linesRequired'),
     }),
   );
 
@@ -1983,7 +2010,13 @@ function EntryDialog({
       lines.map((line) =>
         collect({
           quantity: line.productId
-            ? numeric(line.quantity, t('sales.quantityInvalid'), { min: 0.000001 })
+            ? numeric(line.quantity, t('sales.quantityInvalid'), {
+                // A line may be free altogether: one of these with every two of those.
+                min: Number(line.freeQuantity) > 0 ? 0 : 0.000001,
+              })
+            : null,
+          freeQuantity: line.productId
+            ? numeric(line.freeQuantity ?? '', t('sales.freeQuantityInvalid'), { min: 0 })
             : null,
           rate: line.productId
             ? numeric(line.rate, t('sales.rateInvalid'), { min: 0 })
@@ -2010,6 +2043,18 @@ function EntryDialog({
       return;
     }
 
+    const unfilled = lineWithoutQuantity(lines, (line) => unitsOf(line) > 0);
+
+    if (unfilled >= 0) {
+      setFailure(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, lines[unfilled]?.productId),
+        }),
+      );
+      lineAttention.attend(unfilled, { focus: 'quantity' });
+      return;
+    }
+
     // What was paid with the sale, or handed back with the return. In full is sent as such,
     // so the server takes the figure from its own rounded total rather than this screen's
     // arithmetic.
@@ -2030,10 +2075,11 @@ function EntryDialog({
 
     try {
       const payload: readonly SalesLineInput[] = lines
-        .filter((line) => line.productId && Number(line.quantity) > 0)
+        .filter((line) => line.productId)
         .map((line) => ({
           productId: line.productId,
           quantity: Number(line.quantity),
+          freeQuantity: Number(line.freeQuantity || 0),
           rate: Number(line.rate || 0),
           taxPercentage: Number(line.taxPercentage || 0),
           discount: enableDiscount ? Number(line.discount || 0) : 0,
@@ -2956,15 +3002,13 @@ function EntryDialog({
               {isReturn(kind) ? (
                 <ValueField
                   label={t('sales.thisReturn')}
-                  value={
-                    grandTotal > 0.004 ? `−${moneyAlways(grandTotal)}` : moneyAlways(0)
-                  }
+                  value={grandTotal > 0 ? `−${moneyAlways(grandTotal)}` : moneyAlways(0)}
                 />
               ) : (
                 <ValueField
                   label={t('sales.billDue')}
                   value={moneyAlways(Math.max(0, grandTotal - effectivePaid))}
-                  tone={grandTotal - effectivePaid > 0.004 ? 'due' : 'strong'}
+                  tone={roundMoney(grandTotal - effectivePaid) > 0 ? 'due' : 'strong'}
                 />
               )}
               <ValueField
@@ -2976,7 +3020,7 @@ function EntryDialog({
               <ValueField
                 label={t('invoice.newBalance')}
                 value={moneyAlways(balanceAfter)}
-                tone={balanceAfter > 0.004 ? 'due' : 'strong'}
+                tone={roundMoney(balanceAfter) > 0 ? 'due' : 'strong'}
               />
             </div>
             {overLimitBy > 0 && (
@@ -3028,7 +3072,7 @@ function EntryDialog({
                 : [],
               subtotal: true,
               // Shown where the firm rounds, or where rounding moved anything at all.
-              ...(roundTo > 0 || Math.abs(roundOff) > 0.004 ? { roundOff } : {}),
+              ...(roundTo > 0 || roundOff !== 0 ? { roundOff } : {}),
             }}
           />
         </InvoiceFooter>
@@ -3183,11 +3227,20 @@ function LineRow({
   const { t } = useTranslation();
 
   const product = products.find((candidate) => candidate.id === line.productId);
-  const net =
-    Number(line.quantity) * Number(line.rate) -
-    (enableDiscount ? Number(line.discount || 0) : 0);
+  const { places: bookPlaces } = useBookCurrency();
+  const discount = enableDiscount ? Number(line.discount || 0) : 0;
+  const net = Number(line.quantity) * Number(line.rate) - discount;
+  const amounts = lineAmounts(
+    {
+      quantity: Number(line.quantity),
+      rate: Number(line.rate),
+      discount,
+      taxPercent: Number(line.taxPercentage || 0),
+    },
+    bookPlaces,
+  );
 
-  const wanted = Number(line.quantity);
+  const wanted = unitsOf(line);
   const needsBatch = product?.tracksBatches === true;
   const serialsOn = useSerialNumbersEnabled();
   // Offered where the firm has switched serial numbers on and the product is tracked
@@ -3372,7 +3425,7 @@ function LineRow({
       // rate anybody chose for this one.
       const defaultTax =
         productTax && chosen.taxPercentage != null ? chosen.taxPercentage : modeRate;
-      const incRate = (baseRate * (1 + defaultTax / 100)).toFixed(2);
+      const incRate = inclusiveText(baseRate, defaultTax, bookPlaces);
       onChange({
         productId: value,
         rate: String(baseRate),
@@ -3439,6 +3492,7 @@ function LineRow({
             label={t('sales.freeQuantity')}
             concealed={!line.productId}
             value={line.freeQuantity ?? '0'}
+            error={errors['freeQuantity']}
             onChange={(value) => onChange({ freeQuantity: value })}
           />
         )}
@@ -3482,7 +3536,7 @@ function LineRow({
               const r = Number(val);
               const taxPct = Number(line.taxPercentage || 0);
               const inc =
-                Number.isFinite(r) && r > 0 ? (r * (1 + taxPct / 100)).toFixed(2) : '';
+                Number.isFinite(r) && r > 0 ? inclusiveText(r, taxPct, bookPlaces) : '';
               onChange({ rate: val, inclusiveRate: inc });
             }}
           />
@@ -3509,24 +3563,18 @@ function LineRow({
             data-label={t('sales.taxAmount')}
             className="px-2 py-1 text-end tabular-nums text-ink-muted"
           >
-            {Number.isFinite(net)
-              ? moneyAlways(roundMoney((net * Number(line.taxPercentage || 0)) / 100))
-              : '—'}
+            {Number.isFinite(net) ? moneyAlways(amounts.tax) : '—'}
           </td>
         )}
         <td data-label={t('sales.net')} className="px-2 py-1 text-end tabular-nums">
-          {Number.isFinite(net) ? moneyAlways(net) : '—'}
+          {Number.isFinite(net) ? moneyAlways(amounts.taxable) : '—'}
         </td>
         {shows('lineTotal') && (
           <td
             data-label={t('sales.lineTotal')}
             className="px-2 py-1 text-end font-semibold tabular-nums"
           >
-            {Number.isFinite(net)
-              ? moneyAlways(
-                  net + roundMoney((net * Number(line.taxPercentage || 0)) / 100),
-                )
-              : '—'}
+            {Number.isFinite(net) ? moneyAlways(amounts.total) : '—'}
           </td>
         )}
         <td className="px-2 py-1 text-end">
@@ -3626,8 +3674,13 @@ function LineRow({
           quantity={wanted}
           batchNumber={needsBatch ? line.batchNumber : ''}
           onClose={() => setPickerOpen(false)}
-          onDone={(serialNumbers, quantity) => {
-            onChange({ serialNumbers, quantity: String(quantity) });
+          onDone={(serialNumbers, units) => {
+            const free = Math.min(Number(line.freeQuantity) || 0, units);
+            onChange({
+              serialNumbers,
+              quantity: trimmed(units - free),
+              freeQuantity: trimmed(free),
+            });
             setPickerOpen(false);
           }}
         />
@@ -3896,6 +3949,11 @@ function DocumentDialog({
                             className="px-2 py-1 text-end tabular-nums"
                           >
                             {line.quantity}
+                            {line.freeQuantity > 0 && (
+                              <span className="block text-xs text-ink-muted">
+                                {t('sales.plusFree', { quantity: line.freeQuantity })}
+                              </span>
+                            )}
                           </td>
                           <td
                             data-label={t('sales.rate')}

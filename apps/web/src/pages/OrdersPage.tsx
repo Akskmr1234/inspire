@@ -104,8 +104,11 @@ import {
 } from '@/stores/settings';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
-import { moneyAlways } from '@/lib/money';
+import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { shortcutProps } from '@/lib/shortcuts';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * Purchase orders and sales orders.
@@ -183,10 +186,17 @@ function emptyLine(taxRate: number): DraftLine {
   };
 }
 
-function lineNet(line: DraftLine): number {
-  const net = Number(line.quantity) * Number(line.rate) - Number(line.discount || 0);
-
-  return Number.isFinite(net) ? net : 0;
+/** What a line comes to, before tax and with it, as the server will save it. */
+function amountsOf(line: DraftLine, taxOn: boolean, places: number): LineAmounts {
+  return lineAmounts(
+    {
+      quantity: Number(line.quantity),
+      rate: Number(line.rate),
+      discount: Number(line.discount || 0),
+      taxPercent: taxOn ? Number(line.taxPercentage || 0) : 0,
+    },
+    places,
+  );
 }
 
 /** Orders placed with suppliers. */
@@ -232,7 +242,7 @@ function OrdersPage({
   const queryClient = useQueryClient();
   const pageSize = useSettings((state) => state.pageSize);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -592,6 +602,7 @@ function OrderEntryDialog({
   const partyOption = usePartyOption();
   const words = useOrderWords(quotation);
   const { taxRates, defaultTaxRate, preferredWarehouseId } = useSettings();
+  const { places: bookPlaces } = useBookCurrency();
   const taxOn = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
@@ -601,7 +612,7 @@ function OrderEntryDialog({
     taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax,
   );
   const [draft, setDraft] = useState<OrderHeaderDraft>({
-    date: new Date().toISOString().slice(0, 10),
+    date: currentDay(),
     expectedOn: '',
     partyId: '',
     warehouseId: '',
@@ -753,18 +764,20 @@ function OrderEntryDialog({
     let gross = 0;
     let discount = 0;
     let tax = 0;
+    let taxed = 0;
 
     for (const line of lines) {
-      const net = lineNet(line);
+      const { taxable: net, tax: onLine } = amountsOf(line, taxOn, bookPlaces);
 
       if (net > 0) {
+        taxed += net;
         // Gross and discount are carried separately rather than recovered from the
         // net, because a bill has to show what the goods were priced at as well as
         // what is being charged for them — and on a line whose discount exceeds its
         // value, which is skipped below, subtracting back would invent a figure.
         gross += Number(line.quantity) * Number(line.rate);
         discount += Number(line.discount || 0);
-        tax += taxOn ? (net * Number(line.taxPercentage || 0)) / 100 : 0;
+        tax += onLine;
       }
     }
 
@@ -772,12 +785,10 @@ function OrderEntryDialog({
       gross: Number.isFinite(gross) ? gross : 0,
       discount: Number.isFinite(discount) ? discount : 0,
       tax,
-      // The taxable value, which is what the net comes to. Kept under its tax name
-      // as well, because that is what the API and the tax return call it.
-      taxable:
-        (Number.isFinite(gross) ? gross : 0) - (Number.isFinite(discount) ? discount : 0),
+      // The lines as taxed, each rounded as the server rounds it: what the bill saves.
+      taxable: taxed,
     };
-  }, [lines, taxOn]);
+  }, [lines, taxOn, bookPlaces]);
 
   const { errors, submit } = useValidation<OrderHeaderDraft>((values) =>
     collect({
@@ -791,9 +802,7 @@ function OrderEntryDialog({
         values.expectedOn !== '' && values.expectedOn < values.date
           ? t('orders.expectedBeforeDate')
           : null,
-      lines: lines.some((line) => line.productId && Number(line.quantity) > 0)
-        ? null
-        : t('orders.linesRequired'),
+      lines: lines.some((line) => line.productId) ? null : t('orders.linesRequired'),
     }),
   );
 
@@ -822,11 +831,23 @@ function OrderEntryDialog({
       return;
     }
 
+    const unfilled = lineWithoutQuantity(lines);
+
+    if (unfilled >= 0) {
+      setFailure(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, lines[unfilled]?.productId),
+        }),
+      );
+      lineAttention.attend(unfilled, { focus: 'quantity' });
+      return;
+    }
+
     setBusy(true);
 
     try {
       const payload: readonly OrderLineInput[] = lines
-        .filter((line) => line.productId && Number(line.quantity) > 0)
+        .filter((line) => line.productId)
         .map((line) => ({
           productId: line.productId,
           quantity: Number(line.quantity),
@@ -935,7 +956,7 @@ function OrderEntryDialog({
 
   const documentTitle = kind === 'purchase' ? t('orders.newPurchase') : words('newSales');
   const chargesAmount = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
-  const orderTotal = totals.gross - totals.discount + totals.tax + chargesAmount;
+  const orderTotal = totals.taxable + totals.tax + chargesAmount;
   const itemCount = lines.filter((line) => line.productId !== '').length;
   // What the lines add up to, column by column, for the row of totals under them.
   const lineSums = lines.reduce(
@@ -1275,7 +1296,7 @@ function OrderEntryDialog({
                         data-label={t('orders.net')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {moneyAlways(lineNet(line))}
+                        {moneyAlways(amountsOf(line, taxOn, bookPlaces).taxable)}
                       </td>
 
                       {columns.shows('lineTotal') && (
@@ -1283,10 +1304,7 @@ function OrderEntryDialog({
                           data-label={t('sales.lineTotal')}
                           className="px-2 py-1 text-end font-semibold tabular-nums"
                         >
-                          {moneyAlways(
-                            lineNet(line) *
-                              (1 + (taxOn ? Number(line.taxPercentage || 0) : 0) / 100),
-                          )}
+                          {moneyAlways(amountsOf(line, taxOn, bookPlaces).total)}
                         </td>
                       )}
 

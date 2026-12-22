@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { currentFirmId, currentUserId, getStoredTenantCode } from '@/lib/api';
+import { localDay } from '@/lib/dates';
 
 /**
  * Bills put on hold: a sale set aside part-way through - the customer has gone back for
@@ -50,14 +51,6 @@ function storageKey(): string {
     .toLowerCase();
 }
 
-/** A day as the counter's own clock has it: yyyy-mm-dd. */
-function dayOf(at: Date): string {
-  const month = String(at.getMonth() + 1).padStart(2, '0');
-  const day = String(at.getDate()).padStart(2, '0');
-
-  return `${at.getFullYear()}-${month}-${day}`;
-}
-
 function isHeldSale(value: unknown): value is HeldSale {
   if (typeof value !== 'object' || value === null) return false;
   const entry = value as Record<string, unknown>;
@@ -90,10 +83,10 @@ function readRaw(key: string): string | null {
 
 /** Today's held bills, newest first. */
 function todays(entries: readonly HeldSale[]): readonly HeldSale[] {
-  const today = dayOf(new Date());
+  const today = localDay(new Date());
 
   return entries
-    .filter((entry) => dayOf(new Date(entry.heldAt)) === today)
+    .filter((entry) => localDay(new Date(entry.heldAt)) === today)
     .sort((a, b) => b.heldAt.localeCompare(a.heldAt));
 }
 
@@ -155,7 +148,7 @@ let cached: {
 function snapshot(): readonly HeldSale[] {
   const key = storageKey();
   const raw = readRaw(key);
-  const day = dayOf(new Date());
+  const day = localDay(new Date());
 
   if (cached?.key !== key || cached.raw !== raw || cached.day !== day) {
     cached = { key, raw, day, entries: todays(parse(raw)) };

@@ -10,10 +10,7 @@ import {
   type PostDatedCheques,
 } from '@/lib/cheques';
 import { SearchSelect } from '@/components/SearchSelect';
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { today } from '@/lib/dates';
 
 /**
  * The post-dated cheque report: what is still in hand and has not yet fallen due.

@@ -6,6 +6,7 @@ import { SearchSelect } from '@/components/SearchSelect';
 import { IconClose } from '@/components/icons';
 import { chargeRows, offeredCharges, type ChargeSetup } from '@/lib/charges';
 import type { LedgerSummary } from '@/lib/ledgers';
+import { moneyAlways } from '@/lib/money';
 import { useSession } from '@/stores/session';
 
 /**
@@ -99,7 +100,7 @@ export function AdditionalLedgerList({
             min="0"
             step="any"
             inputMode="decimal"
-            placeholder="0.00"
+            placeholder={moneyAlways(0)}
             aria-label={row.label}
             value={amountOf(row.ledgerId)}
             disabled={disabled}

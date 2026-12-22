@@ -81,5 +81,7 @@ describe('sharing a quantity out over batches', () => {
   it('divides a discount without losing any of it', () => {
     expect(shareAmount(10, [1, 1, 1])).toEqual([3.33, 3.33, 3.34]);
     expect(shareAmount(0, [2, 3])).toEqual([0, 0]);
+    // The part that is only free units takes none, and loses none.
+    expect(shareAmount(10, [2, 1, 0])).toEqual([6.67, 3.33, 0]);
   });
 });

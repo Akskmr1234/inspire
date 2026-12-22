@@ -421,7 +421,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             // four kilograms of something stocked in litres is not a quantity anything
             // can arrive at.
             Result<decimal> stockQuantity = UnitOfMeasure.Convert(
-                input.Quantity, entryUnit, stockUnit);
+                input.Quantity + input.FreeQuantity, entryUnit, stockUnit);
 
             if (stockQuantity.IsFailure)
             {
@@ -459,7 +459,8 @@ public sealed class CreateSalesInvoiceCommandHandler
                 assessment,
                 batch,
                 units,
-                input.Discount);
+                input.Discount,
+                input.FreeQuantity);
 
             if (added.IsFailure)
             {

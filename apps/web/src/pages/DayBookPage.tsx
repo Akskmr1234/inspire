@@ -15,6 +15,7 @@ import {
 } from '@/components/HierarchicalAccountsTable';
 import { buildDayBookHierarchy } from '@/lib/hierarchicalReports';
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { today } from '@/lib/dates';
 
 interface DayBookLine {
   readonly ledgerId: string;
@@ -54,10 +55,6 @@ const VOUCHER_TYPES = [
   'Journal',
   'Contra',
 ] as const;
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function startOfMonth(): string {
   const now = new Date();

@@ -42,6 +42,7 @@ import {
 } from '@/lib/stock';
 import { moneyAlways, unitCost } from '@/lib/money';
 import { SearchSelect } from '@/components/SearchSelect';
+import { today as currentDay } from '@/lib/dates';
 
 /**
  * The stock valuation.
@@ -246,7 +247,7 @@ export function ExpiryReportPage(): React.JSX.Element {
   const thumbnails = useProductThumbnails();
   const shown = useGodownColumns(batchColumns(t, thumbnails, true));
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [asOn, setAsOn] = useState(today);
   const [withinDays, setWithinDays] = useState<number | ''>('');
@@ -457,7 +458,7 @@ function SellingRateCell({ row }: { readonly row: BatchStockRow }): React.JSX.El
 export function BatchProfitPage(): React.JSX.Element {
   const { t } = useTranslation();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [productId, setProductId] = useState('');
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
@@ -631,7 +632,7 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
   const [params] = useSearchParams();
   const thumbnails = useProductThumbnails();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   // Opened from another report, the product and the period come with it.
   const [productId, setProductId] = useState(params.get('productId') ?? '');
@@ -790,7 +791,7 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
 export function ItemMovementPage(): React.JSX.Element {
   const { t } = useTranslation();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
@@ -1178,7 +1179,7 @@ export function StockSummaryPage(): React.JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);

@@ -8,6 +8,7 @@ import { listPurchaseOrders, listSalesOrders } from '@/lib/orders';
 import { fetchStockValuation } from '@/lib/stock';
 import { fetchPostDatedCheques } from '@/lib/cheques';
 import { IconBell } from '@/components/icons';
+import { daysAgo, today as currentDay } from '@/lib/dates';
 
 /**
  * What is waiting to be done, on the screen everybody opens first.
@@ -42,10 +43,8 @@ const STALE = 2 * 60 * 1000;
 export function NeedsAttention(): React.JSX.Element | null {
   const { t } = useTranslation();
 
-  const today = new Date().toISOString().slice(0, 10);
-  const monthsAgo = new Date(Date.now() - 180 * 24 * 3600 * 1000)
-    .toISOString()
-    .slice(0, 10);
+  const today = currentDay();
+  const monthsAgo = daysAgo(180);
 
   const results = useQueries({
     queries: [

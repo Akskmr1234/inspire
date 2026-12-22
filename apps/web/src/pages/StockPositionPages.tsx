@@ -29,8 +29,7 @@ import {
   type StockPositionFilters,
   type StockPositionReport,
 } from '@/lib/stockPosition';
-
-const today = (): string => new Date().toISOString().slice(0, 10);
+import { today } from '@/lib/dates';
 
 const isDimension = (key: string): key is PositionDimension =>
   [

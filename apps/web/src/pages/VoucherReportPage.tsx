@@ -9,6 +9,7 @@ import { request, type ApiError } from '@/lib/api';
 import { SearchSelect } from '@/components/SearchSelect';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
 import { KIND_PATH, kindOf } from '@/lib/vouchers';
+import { today } from '@/lib/dates';
 
 /** The voucher statuses, keyed by the wire value the API serialises them as. */
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
@@ -68,10 +69,6 @@ interface VoucherReport {
   /** Keyed by the status's wire value as a string, e.g. `{ "2": 5, "3": 1 }`. */
   readonly countByStatus: Readonly<Record<string, number>>;
   readonly currencies: readonly string[];
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function startOfMonth(): string {

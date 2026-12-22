@@ -71,16 +71,20 @@ export function shareOut({
 
 /**
  * Divides a line's discount between the lines it became, in proportion to what each
- * takes, with whatever rounding leaves over on the last.
+ * charges for, with whatever rounding leaves over on the last of those. A line that only
+ * carries free units takes none of it.
  */
 export function shareAmount(amount: number, parts: readonly number[]): readonly number[] {
   const whole = parts.reduce((sum, part) => sum + part, 0);
+  const last = parts.findLastIndex((part) => part > 0);
   let left = amount;
 
   return parts.map((part, index) => {
+    if (part <= 0) return 0;
+
     const share =
-      index === parts.length - 1
-        ? Math.round(left * 100) / 100
+      index === last
+        ? Math.round(left * 10_000) / 10_000
         : Math.round(((amount * part) / whole) * 100) / 100;
     left -= share;
     return share;

@@ -110,8 +110,11 @@ import {
 } from '@/lib/purchase';
 import { getPurchaseOrder, listPurchaseOrders } from '@/lib/orders';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
-import { moneyAlways } from '@/lib/money';
+import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { shortcutProps } from '@/lib/shortcuts';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as currentDay } from '@/lib/dates';
 
 /** A line as the screen holds it, before it is worth sending. */
 interface DraftLine {
@@ -183,11 +186,17 @@ function splitSerials(entered: string): readonly string[] {
     .filter((number) => number !== '');
 }
 
-/** What a line comes to before tax. */
-function lineNet(line: DraftLine): number {
-  const net = Number(line.quantity) * Number(line.rate) - Number(line.discount || 0);
-
-  return Number.isFinite(net) ? net : 0;
+/** What a line comes to, before tax and with it, as the server will save it. */
+function amountsOf(line: DraftLine, taxOn: boolean, places: number): LineAmounts {
+  return lineAmounts(
+    {
+      quantity: Number(line.quantity),
+      rate: Number(line.rate),
+      discount: Number(line.discount || 0),
+      taxPercent: taxOn ? Number(line.taxPercentage || 0) : 0,
+    },
+    places,
+  );
 }
 
 /**
@@ -221,7 +230,7 @@ export function PurchasePage({
 
   const isReturn = isPurchaseReturn(kind);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -532,6 +541,7 @@ function EntryDialog({
   const partyOption = usePartyOption();
   const { taxRates, defaultTaxRate, preferredWarehouseId, allowSaveDraft } =
     useSettings();
+  const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const taxOn = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
@@ -542,7 +552,7 @@ function EntryDialog({
     ((allowSaveDraft !== false && !directSave) || editing !== undefined);
 
   const isReturn = isPurchaseReturn(kind);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   // A firm that charges no tax enters every purchase without it.
   const [mode, setMode] = useState<number>(
@@ -734,18 +744,20 @@ function EntryDialog({
     let gross = 0;
     let discount = 0;
     let tax = 0;
+    let taxed = 0;
 
     for (const line of lines) {
-      const net = lineNet(line);
+      const { taxable: net, tax: onLine } = amountsOf(line, taxOn, bookPlaces);
 
       if (net > 0) {
+        taxed += net;
         // Gross and discount are carried separately rather than recovered from the
         // net, because a bill has to show what the goods were priced at as well as
         // what is being charged for them — and on a line whose discount exceeds its
         // value, which is skipped below, subtracting back would invent a figure.
         gross += Number(line.quantity) * Number(line.rate);
         discount += Number(line.discount || 0);
-        tax += taxOn ? (net * Number(line.taxPercentage || 0)) / 100 : 0;
+        tax += onLine;
       }
     }
 
@@ -753,17 +765,15 @@ function EntryDialog({
       gross: Number.isFinite(gross) ? gross : 0,
       discount: Number.isFinite(discount) ? discount : 0,
       tax,
-      // The taxable value, which is what the net comes to. Kept under its tax name
-      // as well, because that is what the API and the tax return call it.
-      taxable:
-        (Number.isFinite(gross) ? gross : 0) - (Number.isFinite(discount) ? discount : 0),
+      // The lines as taxed, each rounded as the server rounds it: what the bill saves.
+      taxable: taxed,
     };
-  }, [lines, taxOn]);
+  }, [lines, taxOn, bookPlaces]);
 
   const chargesTotal = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
 
   // The payment: which accounts it can come out of, the one it does, and how much.
-  const payable = totals.taxable + totals.tax + chargesTotal;
+  const payable = roundMoney(totals.taxable + totals.tax + chargesTotal);
   const throughBank =
     paymentMode === PurchasePaymentMode.online ||
     paymentMode === PurchasePaymentMode.card;
@@ -866,9 +876,7 @@ function EntryDialog({
         values.supplierInvoiceDate !== '' && values.supplierInvoiceNumber.trim() === ''
           ? t('purchase.invoiceDateNeedsNumber')
           : null,
-      lines: lines.some((line) => line.productId && Number(line.quantity) > 0)
-        ? null
-        : t('purchase.linesRequired'),
+      lines: lines.some((line) => line.productId) ? null : t('purchase.linesRequired'),
     }),
   );
 
@@ -899,6 +907,18 @@ function EntryDialog({
       return;
     }
 
+    const unfilled = lineWithoutQuantity(lines);
+
+    if (unfilled >= 0) {
+      setFailure(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, lines[unfilled]?.productId),
+        }),
+      );
+      lineAttention.attend(unfilled, { focus: 'quantity' });
+      return;
+    }
+
     // A batch the server will not number for itself, asked for while the carton is here.
     const unnumbered = lines.find(
       (line) =>
@@ -911,7 +931,7 @@ function EntryDialog({
     if (unnumbered) {
       setFailure(
         t('stock.batchMissing', {
-          product: products.data?.find((p) => p.id === unnumbered.productId)?.code ?? '',
+          product: codeOf(products.data, unnumbered.productId),
         }),
       );
       return;
@@ -931,7 +951,7 @@ function EntryDialog({
 
     try {
       const payload: readonly PurchaseLineInput[] = lines
-        .filter((line) => line.productId && Number(line.quantity) > 0)
+        .filter((line) => line.productId)
         .map((line) => ({
           productId: line.productId,
           quantity: Number(line.quantity),
@@ -975,7 +995,7 @@ function EntryDialog({
           ? { paymentMode: PurchasePaymentMode.credit }
           : {
               paymentMode,
-              amountPaid: paidInFull ? 0 : Math.round(effectivePaid * 100) / 100,
+              amountPaid: paidInFull ? 0 : roundMoney(effectivePaid),
               paidInFull,
               paidFromLedgerId:
                 paidInFull || effectivePaid > 0 ? paidFromId || null : null,
@@ -1584,7 +1604,7 @@ function EntryDialog({
                 <ValueField
                   label={t('purchase.billDue')}
                   value={moneyAlways(Math.max(0, payable - effectivePaid))}
-                  tone={payable - effectivePaid > 0.004 ? 'due' : 'strong'}
+                  tone={roundMoney(payable - effectivePaid) > 0 ? 'due' : 'strong'}
                 />
                 {throughBank && (
                   <ValueField
@@ -1740,8 +1760,9 @@ function LineRow({
 
   const taxOn = useTaxOn();
   const product = products.find((candidate) => candidate.id === line.productId);
-  const net = lineNet(line);
-  const tax = (net * Number(line.taxPercentage || 0)) / 100;
+  const { places: bookPlaces } = useBookCurrency();
+  // The tax the line would carry, whether or not the bill charges it.
+  const { taxable: net, tax } = amountsOf(line, true, bookPlaces);
 
   const wanted = Number(line.quantity);
   const needsBatch = product?.tracksBatches === true;

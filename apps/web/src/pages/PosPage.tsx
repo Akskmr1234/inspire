@@ -21,7 +21,8 @@ import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { discardHeldSale, holdSale, takeHeldSale, useHeldSales } from '@/lib/heldSales';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
-import { moneyAlways } from '@/lib/money';
+import { lineAmounts, moneyAlways } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { fetchProductThumbnails } from '@/lib/photos';
 import {
   closePosDay,
@@ -54,6 +55,7 @@ import {
 } from '@/lib/stock';
 import { useSession } from '@/stores/session';
 import { useSettings, useTaxOn } from '@/stores/settings';
+import { today as currentDay } from '@/lib/dates';
 
 /** A line on the bill at the counter. */
 interface PosLine {
@@ -98,6 +100,7 @@ export function PosPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const settings = useSettings();
   const taxOn = useTaxOn();
+  const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const can = useSession((state) => state.can);
   const who = useSession((state) => state.displayName);
 
@@ -175,7 +178,7 @@ export function PosPage(): React.JSX.Element {
     '';
 
   const shift = status.data?.shift ?? null;
-  const today = status.data?.today ?? new Date().toISOString().slice(0, 10);
+  const today = status.data?.today ?? currentDay();
 
   // The bill's figures, worked out as the sales window does: rate less discount, then tax.
   const totals = useMemo(() => {
@@ -183,13 +186,21 @@ export function PosPage(): React.JSX.Element {
     let taxable = 0;
     let tax = 0;
     for (const line of lines) {
-      const net = Math.max(0, line.quantity * line.rate - line.discount);
+      const amounts = lineAmounts(
+        {
+          quantity: line.quantity,
+          rate: line.rate,
+          discount: Math.min(line.discount, line.quantity * line.rate),
+          taxPercent: line.taxPercentage,
+        },
+        bookPlaces,
+      );
       items += line.quantity;
-      taxable += net;
-      tax += (net * line.taxPercentage) / 100;
+      taxable += amounts.taxable;
+      tax += amounts.tax;
     }
-    return { items, taxable, tax, total: Math.round((taxable + tax) * 100) / 100 };
-  }, [lines]);
+    return { items, taxable, tax, total: roundMoney(taxable + tax) };
+  }, [lines, bookPlaces, roundMoney]);
 
   const tenderedAmount = Number(tendered) || 0;
   const change =
@@ -729,9 +740,15 @@ export function PosPage(): React.JSX.Element {
               )}
               {lines.map((line) => {
                 const product = productsById.get(line.productId);
-                const lineTotal =
-                  Math.max(0, line.quantity * line.rate - line.discount) *
-                  (1 + line.taxPercentage / 100);
+                const { total: lineTotal } = lineAmounts(
+                  {
+                    quantity: line.quantity,
+                    rate: line.rate,
+                    discount: Math.min(line.discount, line.quantity * line.rate),
+                    taxPercent: line.taxPercentage,
+                  },
+                  bookPlaces,
+                );
                 const batched = product?.tracksBatches === true;
                 const serialised = serialsOn && product?.tracksSerialNumbers === true;
                 return (

@@ -6,12 +6,12 @@ import {
   firstDayOfWeek,
   formatKey,
   keyDate,
-  localDay,
   niceStep,
   niceTicks,
   rangeOf,
   sharesOf,
 } from '@/lib/dashboardCharts';
+import { localDay } from '@/lib/dates';
 import { barPath } from '@/components/charts/ChartParts';
 import { arcPath } from '@/components/charts/DoughnutChart';
 

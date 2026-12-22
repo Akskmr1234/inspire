@@ -49,6 +49,7 @@ import {
   type StockLineInput,
   type StockValuationReport,
 } from '@/lib/stock';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
 import { useGodownsOn } from '@/stores/settings';
 import {
@@ -57,6 +58,7 @@ import {
   trim,
   type StockEntryProps,
 } from '@/pages/StockOperationsPage';
+import { today } from '@/lib/dates';
 
 /** Every stocked product of the firm, for the pickers. */
 function useStockedProducts(): readonly ProductSummary[] {
@@ -341,6 +343,15 @@ function BomForm({
             remarks: line.remarks.trim() || null,
           }));
 
+        const unfilled = lines[lineWithoutQuantity(lines)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', { product: codeOf(products, unfilled.productId) }),
+          );
+          return;
+        }
+
         if (!productId || !(Number(output) > 0) || components.length === 0) {
           setProblem(t('boms.incomplete'));
           return;
@@ -584,7 +595,7 @@ function ProductionEntry({
   const products = useStockedProducts();
   const godownsOn = useGodownsOn();
 
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(today());
   const [warehouseId, setWarehouseId] = useState(
     warehouses.find((warehouse) => warehouse.isDefault)?.id ?? warehouses[0]?.id ?? '',
   );
@@ -681,6 +692,16 @@ function ProductionEntry({
         const outputs = toLines(made, 1);
         const inputs = toLines(used, -1);
 
+        const unfilled =
+          made[lineWithoutQuantity(made)] ?? used[lineWithoutQuantity(used)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', { product: codeOf(products, unfilled.productId) }),
+          );
+          return;
+        }
+
         if (!warehouseId || outputs.length === 0 || inputs.length === 0) {
           setProblem(t('production.incomplete'));
           return;
@@ -699,9 +720,7 @@ function ProductionEntry({
         if (unnumbered) {
           setProblem(
             t('stock.batchMissing', {
-              product:
-                products.find((product) => product.id === unnumbered.productId)?.code ??
-                '',
+              product: codeOf(products, unnumbered.productId),
             }),
           );
           return;
