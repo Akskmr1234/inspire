@@ -1,5 +1,6 @@
 using ERP.Application;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Application.Platform.Dashboards;
 using ERP.Application.Platform.Grids;
 using ERP.Application.Platform.Settings;
@@ -143,6 +144,14 @@ public sealed class VoucherRepository : IVoucherRepository
                 .Select(cheque => "cheque " + cheque.ChequeNumber)
                 .FirstOrDefaultAsync(cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<VoucherOrigin?> FindOriginAsync(
+        VoucherId id,
+        CancellationToken cancellationToken = default) =>
+        (await VoucherOrigins.ReadAsync(
+            _context, _context.Vouchers.Where(voucher => voucher.Id == id), cancellationToken))
+        .GetValueOrDefault(id);
 }
 
 /// <summary>The EF Core ledger repository.</summary>

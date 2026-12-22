@@ -95,7 +95,9 @@ export function VoucherEditDialog({
     >
       {(voucher.isPending || ledgers.isPending) && <Spinner />}
       {voucher.isError && (
-        <p className="alert-error">{voucher.error.detail || voucher.error.code}</p>
+        <p role="alert" className="alert-error">
+          {voucher.error.detail || voucher.error.code}
+        </p>
       )}
       {voucher.data && ledgers.data && (
         <VoucherForm
@@ -361,7 +363,9 @@ function VoucherForm({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">
@@ -424,7 +428,9 @@ export function VoucherCancelDialog({
         />
       </label>
       {cancel.isError && (
-        <p className="alert-error">{cancel.error.detail || cancel.error.code}</p>
+        <p role="alert" className="alert-error">
+          {cancel.error.detail || cancel.error.code}
+        </p>
       )}
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
@@ -462,7 +468,9 @@ export function VoucherPrintDialog({
     <Modal title={voucher.data?.number ?? '…'} size="fullscreen" onClose={onClose}>
       {(voucher.isPending || ledgers.isPending) && <Spinner />}
       {voucher.isError && (
-        <p className="alert-error">{voucher.error.detail || voucher.error.code}</p>
+        <p role="alert" className="alert-error">
+          {voucher.error.detail || voucher.error.code}
+        </p>
       )}
       {voucher.data && ledgers.data && (
         <PrintCenter

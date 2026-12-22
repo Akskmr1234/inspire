@@ -125,6 +125,32 @@ public sealed class SalesOrdersController : ApiControllerBase
             : Problem(result.Error);
     }
 
+    /// <summary>Corrects a draft, keeping its number.</summary>
+    /// <param name="id">The order.</param>
+    /// <param name="request">The order as it should be, in full.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The draft as it now stands.</returns>
+    /// <response code="200">The corrected draft.</response>
+    /// <response code="400">The order was refused, and the reason says why.</response>
+    /// <response code="404">No such order in the selected firm.</response>
+    /// <response code="422">The order is confirmed or closed, and can no longer be changed.</response>
+    [HttpPut("{id:guid}")]
+    [RequiresPermission("sales", "order", "edit")]
+    [ProducesResponseType(typeof(SalesOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateAsync(
+        Guid id,
+        [FromBody] CreateSalesOrderCommand request,
+        CancellationToken cancellationToken)
+    {
+        Result<SalesOrderResponse> result = await _sender.Send(
+            new UpdateSalesOrderCommand(id, request), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
     /// <summary>Confirms a draft, so invoices may be raised from it.</summary>
     /// <param name="id">The order.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

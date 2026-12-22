@@ -15,6 +15,7 @@ import {
 } from '@/components/Form';
 import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
+import { VoucherView } from '@/components/VoucherView';
 import { useIsNarrow } from '@/components/DataGrid';
 import { IconClose, IconPlus } from '@/components/icons';
 import { useBookCurrency } from '@/lib/bookCurrency';
@@ -31,6 +32,7 @@ import { moneyAlways as money } from '@/lib/money';
 import { isKnownPaymentMode, PAYMENT_MODES } from '@/lib/paymentModes';
 import {
   getVoucher,
+  isOpenToChange,
   KIND_PATH,
   TYPE_NAME,
   VoucherStatus,
@@ -113,12 +115,38 @@ function EditGate({
     <section className="page">
       <PageHeading title={title} />
       {query.isError ? (
-        <p className="alert-error">{query.error.detail || query.error.code}</p>
+        <p role="alert" className="alert-error">
+          {query.error.detail || query.error.code}
+        </p>
       ) : (
         <p className="flex items-center gap-2 text-sm text-ink-muted">
           <Spinner /> {t('common.loading')}
         </p>
       )}
+    </section>
+  );
+}
+
+/**
+ * A voucher that is not to be changed here - cancelled, or an invoice's own entry in the
+ * books - opened by its address: shown to be read, with the list behind it.
+ */
+function ReadVoucher({
+  voucher,
+  kind,
+}: {
+  readonly voucher: VoucherDetail;
+  readonly kind: VoucherKind;
+}): React.JSX.Element {
+  const navigate = useNavigate();
+
+  return (
+    <section className="page">
+      <PageHeading title={voucher.number} />
+      <VoucherView
+        voucherId={voucher.voucherId}
+        onClose={() => void navigate(KIND_PATH[kind])}
+      />
     </section>
   );
 }
@@ -248,6 +276,10 @@ export function VoucherEntryPage(): React.JSX.Element {
 
   if (voucherId !== undefined && !existing.data) {
     return <EditGate title={t('vouchers.entryTitle')} query={existing} />;
+  }
+
+  if (existing.data && !isOpenToChange(existing.data)) {
+    return <ReadVoucher voucher={existing.data} kind="journal" />;
   }
 
   return <JournalForm key={voucherId ?? 'new'} existing={existing.data ?? null} />;
@@ -721,7 +753,8 @@ function AmountInput({
       aria-label={label}
       type="number"
       inputMode="decimal"
-      step="0.01"
+      // Not hundredths: the browser would refuse the third decimal of a dinar.
+      step="any"
       min="0"
       placeholder={money(0)}
       className="field-input-sm w-full text-end font-mono tabular-nums"
@@ -892,6 +925,7 @@ function PendingBills({
   readonly onChange: (allocations: Readonly<Record<string, string>>) => void;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
+  const narrow = useIsNarrow(CARDS_BELOW);
   const bills = useQuery<readonly OpenBill[], ApiError>({
     queryKey: ['open-bills', ledgerId, billType],
     queryFn: () =>
@@ -918,11 +952,89 @@ function PendingBills({
     onChange(next);
   };
 
+  const tick = (bill: OpenBill): React.JSX.Element => (
+    <input
+      type="checkbox"
+      aria-label={t('vouchers.settleBill', { number: bill.billNumber })}
+      checked={allocations[bill.billId] !== undefined}
+      onChange={(event) =>
+        set(bill.billId, event.target.checked ? String(bill.outstandingAmount) : null)
+      }
+    />
+  );
+
+  const share = (bill: OpenBill, className: string): React.JSX.Element | null =>
+    allocations[bill.billId] === undefined ? null : (
+      <input
+        inputMode="decimal"
+        aria-label={t('vouchers.billAllocated')}
+        value={allocations[bill.billId]}
+        onChange={(event) => {
+          const value = event.target.value.replace(/[^\d.]/g, '');
+          set(
+            bill.billId,
+            parseAmount(value) > bill.outstandingAmount
+              ? String(bill.outstandingAmount)
+              : value,
+          );
+        }}
+        className={clsx('field-input-sm text-end font-mono tabular-nums', className)}
+      />
+    );
+
+  const due = (bill: OpenBill): React.JSX.Element => (
+    <span className={clsx(bill.daysOverdue > 0 && 'text-red-600 dark:text-red-400')}>
+      {bill.dueDate}
+      {bill.daysOverdue > 0 ? ` (${bill.daysOverdue}d)` : ''}
+    </span>
+  );
+
+  const heading = (
+    <p className="text-xs font-semibold text-ink-muted">
+      {t('vouchers.pendingBills', { count: rows.length, total: money(outstanding) })}
+    </p>
+  );
+
+  // Six columns do not fit a phone: what a bill is owed, and what goes to it, ended up
+  // out of sight past the dates. There each bill is a block with both in view.
+  if (narrow) {
+    return (
+      <div className="space-y-1 rounded-lg border border-line bg-surface-2/40 p-2">
+        {heading}
+        <ul className="divide-y divide-line/60 text-xs">
+          {rows.map((bill) => (
+            <li key={bill.billId} className="flex items-start gap-2 py-2">
+              {fillable && tick(bill)}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="font-mono text-sm">{bill.billNumber}</span>
+                  <span className="font-mono text-sm font-semibold tabular-nums">
+                    {money(bill.outstandingAmount)}
+                  </span>
+                </div>
+                <p className="flex flex-wrap gap-x-3 text-ink-muted">
+                  <span>{bill.billDate}</span>
+                  <span>
+                    {t('vouchers.billDue')} {due(bill)}
+                  </span>
+                </p>
+                {allocations[bill.billId] !== undefined && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-ink-muted">{t('vouchers.billAllocated')}</span>
+                    {share(bill, 'w-32')}
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1 rounded-lg border border-line bg-surface-2/40 p-2">
-      <p className="text-xs font-semibold text-ink-muted">
-        {t('vouchers.pendingBills', { count: rows.length, total: money(outstanding) })}
-      </p>
+      {heading}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="text-ink-muted">
@@ -948,63 +1060,20 @@ function PendingBills({
             </tr>
           </thead>
           <tbody>
-            {rows.map((bill) => {
-              const ticked = allocations[bill.billId] !== undefined;
-              return (
-                <tr key={bill.billId} className="border-t border-line/60">
-                  {fillable && (
-                    <td className="px-2 py-1">
-                      <input
-                        type="checkbox"
-                        aria-label={t('vouchers.settleBill', { number: bill.billNumber })}
-                        checked={ticked}
-                        onChange={(event) =>
-                          set(
-                            bill.billId,
-                            event.target.checked ? String(bill.outstandingAmount) : null,
-                          )
-                        }
-                      />
-                    </td>
-                  )}
-                  <td className="px-2 py-1 font-mono">{bill.billNumber}</td>
-                  <td className="px-2 py-1">{bill.billDate}</td>
-                  <td
-                    className={clsx(
-                      'px-2 py-1',
-                      bill.daysOverdue > 0 && 'text-red-600 dark:text-red-400',
-                    )}
-                  >
-                    {bill.dueDate}
-                    {bill.daysOverdue > 0 ? ` (${bill.daysOverdue}d)` : ''}
-                  </td>
-                  <td className="px-2 py-1 text-end font-mono tabular-nums">
-                    {money(bill.outstandingAmount)}
-                  </td>
-                  {fillable && (
-                    <td className="px-2 py-1 text-end">
-                      {ticked && (
-                        <input
-                          inputMode="decimal"
-                          aria-label={t('vouchers.billAllocated')}
-                          value={allocations[bill.billId] ?? ''}
-                          onChange={(event) => {
-                            const value = event.target.value.replace(/[^\d.]/g, '');
-                            set(
-                              bill.billId,
-                              parseAmount(value) > bill.outstandingAmount
-                                ? String(bill.outstandingAmount)
-                                : value,
-                            );
-                          }}
-                          className="field-input-sm w-28 text-end font-mono tabular-nums"
-                        />
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
+            {rows.map((bill) => (
+              <tr key={bill.billId} className="border-t border-line/60">
+                {fillable && <td className="px-2 py-1">{tick(bill)}</td>}
+                <td className="px-2 py-1 font-mono">{bill.billNumber}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{bill.billDate}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{due(bill)}</td>
+                <td className="px-2 py-1 text-end font-mono tabular-nums">
+                  {money(bill.outstandingAmount)}
+                </td>
+                {fillable && (
+                  <td className="px-2 py-1 text-end">{share(bill, 'ms-auto w-28')}</td>
+                )}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -1087,6 +1156,10 @@ function MoneyEntry({
 
   if (voucherId !== undefined && !existing.data) {
     return <EditGate title={title} query={existing} />;
+  }
+
+  if (existing.data && !isOpenToChange(existing.data)) {
+    return <ReadVoucher voucher={existing.data} kind={direction} />;
   }
 
   const voucher = existing.data ?? null;
@@ -1289,16 +1362,21 @@ function MoneyForm({
 
       const partyLines = entered.map((line) => {
         const amount = parseAmount(line.amount);
-        const settled = Object.entries(line.allocations)
-          .map(([billId, value]) => ({ billId, amount: parseAmount(value) }))
-          .filter((allocation) => allocation.amount > 0);
+        // Where the bills are offered, what is ticked is all this settles, even if that is
+        // nothing. Where they are not, nothing is said, and a corrected voucher goes on
+        // settling what it had.
+        const settled = offersBills(line)
+          ? Object.entries(line.allocations)
+              .map(([billId, value]) => ({ billId, amount: parseAmount(value) }))
+              .filter((allocation) => allocation.amount > 0)
+          : null;
         return {
           ledgerId: line.ledgerId,
           side: partySide,
           amount,
           narration: line.narration.trim() || null,
           // The bills ticked against this line, settled by what was set against each.
-          ...(settled.length > 0
+          ...(settled !== null
             ? {
                 billReferences: settled.map((allocation) => ({
                   kind: 2,
@@ -1388,9 +1466,15 @@ function MoneyForm({
       label={t('vouchers.amount')}
       value={line.amount}
       onChange={(amount) => update(line.key, { amount })}
-      disabled={Object.keys(line.allocations).length > 0}
+      disabled={offersBills(line) && Object.keys(line.allocations).length > 0}
     />
   );
+
+  /** Whether the line's bills can be ticked: a bill-wise party, and the settings allow it. */
+  const offersBills = (line: MoneyLine): boolean =>
+    billWise &&
+    fillBills &&
+    all.some((ledger) => ledger.ledgerId === line.ledgerId && ledger.isBillWise);
 
   /** The party's open bills, where the party is kept bill-wise and the setting shows them. */
   const billsControl = (line: MoneyLine): React.JSX.Element | null => {

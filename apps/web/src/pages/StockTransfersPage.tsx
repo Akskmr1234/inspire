@@ -946,6 +946,7 @@ function RequestForm({
       </div>
 
       <BarcodeScan
+        goodsOnly
         products={products.data ?? []}
         onScan={(product) => {
           const next = addScanned(lines, product, () => ({
@@ -989,6 +990,7 @@ function RequestForm({
                 </td>
                 <td data-label={t('transfers.quantityWanted')} className="px-2 py-1">
                   <input
+                    aria-label={t('transfers.quantityWanted')}
                     type="number"
                     step="any"
                     min="0"
@@ -1001,6 +1003,7 @@ function RequestForm({
                 </td>
                 <td data-label={t('stock.remarks')} className="px-2 py-1">
                   <input
+                    aria-label={t('stock.remarks')}
                     value={line.remarks}
                     onChange={(event) =>
                       update(line.key, { remarks: event.target.value })

@@ -1416,7 +1416,11 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
           />
         )}
 
-        {failure && <p className="alert-error">{failure.detail || failure.code}</p>}
+        {failure && (
+          <p role="alert" className="alert-error">
+            {failure.detail || failure.code}
+          </p>
+        )}
 
         {setup === undefined ? (
           <p className="text-xs text-ink-muted">{t('common.loading')}</p>

@@ -1,4 +1,5 @@
 using ERP.Application.Accounting.Reports;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
 using ERP.Domain.Accounting;
@@ -65,6 +66,14 @@ public interface IVoucherRepository
     /// sale would stand with no entry in the books behind it.
     /// </remarks>
     Task<string?> FindRaisingDocumentAsync(
+        VoucherId id,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the transaction behind a voucher, so a screen can lead back to it.</summary>
+    /// <param name="id">The voucher.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The transaction, or null where somebody entered the voucher by hand.</returns>
+    Task<VoucherOrigin?> FindOriginAsync(
         VoucherId id,
         CancellationToken cancellationToken = default);
 }

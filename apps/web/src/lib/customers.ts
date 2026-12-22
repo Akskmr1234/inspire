@@ -58,6 +58,8 @@ export interface CustomerSummary {
   readonly taxDetails: CustomerTaxDetails;
   readonly currency: string;
   readonly openingBalance: number;
+  /** An `EntrySide`: debit where they owed it, credit where they had paid in advance. */
+  readonly openingSide?: number;
   readonly isActive: boolean;
   readonly profile: CustomerProfile;
   /** The firm's Primary customer: the default a sale starts with, kept off the master list. */
@@ -73,6 +75,7 @@ export interface CustomerInput {
   readonly terms?: Partial<CustomerTerms>;
   readonly taxDetails?: Partial<CustomerTaxDetails>;
   readonly openingBalance?: number;
+  readonly openingSide?: number;
   readonly profile?: CustomerProfile;
 }
 

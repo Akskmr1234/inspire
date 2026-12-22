@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -12,10 +13,14 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { money, moneyAlways } from '@/lib/money';
 import {
   getVoucher,
+  isOpenToChange,
+  originPlace,
   VoucherStatus,
   voucherTypeKey,
   type VoucherDetail,
+  type VoucherOrigin,
 } from '@/lib/vouchers';
+import { useSession } from '@/stores/session';
 
 const STATUS: Record<number, { readonly key: string; readonly tone: StatusTone }> = {
   [VoucherStatus.draft]: { key: 'voucherStatus.Draft', tone: 'warn' },
@@ -73,6 +78,37 @@ export function VoucherLink({
 
       {open && <VoucherView voucherId={voucherId} onClose={() => setOpen(false)} />}
     </span>
+  );
+}
+
+/**
+ * What a voucher refers to: the reference typed on it, and the document that wrote it,
+ * which opens on its own screen for somebody who may see it there.
+ */
+export function VoucherReference({
+  reference,
+  origin,
+}: {
+  readonly reference: string | null;
+  readonly origin: VoucherOrigin | null | undefined;
+}): React.JSX.Element {
+  const can = useSession((state) => state.can);
+  const place = origin ? originPlace(origin) : null;
+  const typed = reference && reference !== origin?.number ? reference : null;
+
+  return (
+    <>
+      {typed}
+      {typed && origin && ' · '}
+      {origin &&
+        (place && can(place.permission) ? (
+          <Link to={place.to} className="cell-link">
+            {origin.number}
+          </Link>
+        ) : (
+          origin.number
+        ))}
+    </>
   );
 }
 
@@ -142,7 +178,13 @@ export function VoucherView({
                 />
               )}
             </Fact>
-            <Fact label={t('reports.reference')}>{data.referenceNumber || '—'}</Fact>
+            <Fact label={t('reports.reference')}>
+              {data.referenceNumber || data.origin ? (
+                <VoucherReference reference={data.referenceNumber} origin={data.origin} />
+              ) : (
+                '—'
+              )}
+            </Fact>
             <Fact label={t('reports.amount')}>
               <span className="font-mono font-semibold tabular-nums">
                 {moneyAlways(total)} {named.label(data.currency)}
@@ -154,6 +196,14 @@ export function VoucherView({
               </Fact>
             )}
           </dl>
+
+          {data.origin &&
+            data.status !== VoucherStatus.cancelled &&
+            !isOpenToChange(data) && (
+              <p className="alert-info text-sm">
+                {t('vouchers.writtenBy', { document: data.origin.number })}
+              </p>
+            )}
 
           <div className="table-wrap">
             <table className="table min-w-[34rem]">

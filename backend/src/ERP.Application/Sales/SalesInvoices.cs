@@ -26,7 +26,10 @@ public sealed record PostSalesInvoiceCommand(Guid SalesInvoiceId, int? CreditDay
 /// <summary>What posting an invoice produced.</summary>
 /// <param name="SalesInvoiceId">The invoice.</param>
 /// <param name="Number">Its number.</param>
-/// <param name="StockDocumentId">The stock document the goods moved on.</param>
+/// <param name="StockDocumentId">
+/// The stock document the goods moved on. Absent where the sale is of services alone, which
+/// have no goods to move.
+/// </param>
 /// <param name="StockDocumentNumber">That document's own number.</param>
 /// <param name="BillId">
 /// The bill the customer now owes. Absent on a return, which credits a debt rather than
@@ -46,8 +49,8 @@ public sealed record PostSalesInvoiceCommand(Guid SalesInvoiceId, int? CreditDay
 public sealed record PostSalesInvoiceResponse(
     Guid SalesInvoiceId,
     string Number,
-    Guid StockDocumentId,
-    string StockDocumentNumber,
+    Guid? StockDocumentId,
+    string? StockDocumentNumber,
     Guid? BillId,
     Guid? JournalVoucherId,
     decimal Total);

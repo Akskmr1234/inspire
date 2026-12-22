@@ -61,7 +61,9 @@ export function BranchSettings(): React.JSX.Element {
 
         {notice && <p className="alert-success">{notice}</p>}
         {firms.isError && (
-          <p className="alert-error">{firms.error.detail || firms.error.code}</p>
+          <p role="alert" className="alert-error">
+            {firms.error.detail || firms.error.code}
+          </p>
         )}
 
         {firms.isPending ? (
@@ -297,7 +299,9 @@ function BranchDialog({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">

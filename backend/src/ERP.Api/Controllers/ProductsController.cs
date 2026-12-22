@@ -123,7 +123,9 @@ public sealed class ProductsController : ApiControllerBase
                 request.ShortDescription,
                 request.ItemName,
                 request.TaxSlabId,
-                request.Rates),
+                request.Rates,
+                request.TracksBatches,
+                request.TracksSerialNumbers),
             cancellationToken);
 
         return result.IsSuccess
@@ -507,6 +509,8 @@ public sealed class ProductsController : ApiControllerBase
 /// <param name="ItemName">The manufacturer's own name for it.</param>
 /// <param name="TaxSlabId">The tax rate it carries, if any.</param>
 /// <param name="Rates">The costing method and rates it starts with, if given.</param>
+/// <param name="TracksBatches">Whether its stock is kept batch by batch, from the first of it.</param>
+/// <param name="TracksSerialNumbers">Whether its units carry their own numbers.</param>
 public sealed record CreateProductRequest(
     [property: JsonRequired] string Description,
     [property: JsonRequired] Guid CategoryId,
@@ -520,7 +524,9 @@ public sealed record CreateProductRequest(
     string? ShortDescription = null,
     string? ItemName = null,
     Guid? TaxSlabId = null,
-    ProductStartingRates? Rates = null);
+    ProductStartingRates? Rates = null,
+    bool TracksBatches = false,
+    bool TracksSerialNumbers = false);
 
 /// <summary>Changing a product's descriptive fields.</summary>
 /// <param name="Description">What it is called on a document.</param>

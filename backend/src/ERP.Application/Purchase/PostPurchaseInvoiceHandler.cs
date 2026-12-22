@@ -194,10 +194,10 @@ public sealed class PostPurchaseInvoiceCommandHandler
             return Result.Failure<PostPurchaseInvoiceResponse>(received.Error);
         }
 
-        StockDocument receipt = received.Value.Document;
+        StockDocument? receipt = received.Value.Document;
 
         Result<Voucher> journalled = await JournalAsync(
-            invoice, loaded.Value, branchId, received.Value.HeldAt, cancellationToken);
+            invoice, loaded.Value, branchId, received.Value, cancellationToken);
 
         if (journalled.IsFailure)
         {
@@ -221,7 +221,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
         }
 
         Result recorded = invoice.RecordPosting(
-            receipt.Id, billed.Value?.Id, journalled.Value.Id);
+            receipt?.Id, billed.Value?.Id, journalled.Value.Id);
 
         if (recorded.IsFailure)
         {
@@ -243,8 +243,8 @@ public sealed class PostPurchaseInvoiceCommandHandler
         return Result.Success(new PostPurchaseInvoiceResponse(
             invoice.Id.Value,
             invoice.Number,
-            receipt.Id.Value,
-            receipt.Number,
+            receipt?.Id.Value,
+            receipt?.Number,
             billed.Value?.Id.Value,
             journalled.Value.Id.Value,
             invoice.Total.Amount));
@@ -330,7 +330,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
             invoice.SupplierLedgerId,
             invoice.Lines
                 .Where(line => products.TryGetValue(line.ProductId, out Product? product)
-                    && product.ItemType == ItemType.Stock)
+                    && product.IsStocked)
                 .Select(line => (line.ProductId, line.StockQuantity)),
             products,
             billedBy);
@@ -374,10 +374,12 @@ public sealed class PostPurchaseInvoiceCommandHandler
         decimal heldAt = note!.Lines.Sum(
             line => Money.Of(line.StockQuantity * line.Rate, invoice.Currency).Amount);
 
-        return Result.Success(new Goods(note, heldAt));
+        return Result.Success(new Goods(
+            note, heldAt, PurchaseReceipt.Expensed(invoice, products)));
     }
 
     /// <summary>Raises the receipt that puts the goods on the shelf, and posts it.</summary>
+    /// <returns>The receipt, or no document where nothing on the bill is kept in stock.</returns>
     /// <remarks>
     /// Numbered from a series of its own so a stock ledger distinguishes goods that came
     /// from a supplier from goods that came back from a department. Its journal -
@@ -391,7 +393,27 @@ public sealed class PostPurchaseInvoiceCommandHandler
         BranchId branchId,
         CancellationToken cancellationToken)
     {
-        CreateStockDocumentCommand movement = PurchaseReceipt.Describe(invoice);
+        IReadOnlyDictionary<ProductId, Product> products = await _products.GetManyAsync(
+            [.. invoice.Lines.Select(line => line.ProductId).Distinct()], cancellationToken);
+
+        FirmPolicies policies = _policies is null
+            ? FirmPolicies.Default
+            : await _policies.GetAsync(firmId, cancellationToken);
+
+        IReadOnlyList<PurchaseInvoiceLine> kept = PurchaseReceipt.Received(invoice, products);
+        decimal expensed = PurchaseReceipt.Expensed(invoice, products);
+
+        // Labour and consumables are written off as they are bought: there is nothing to put
+        // on a shelf, and no receipt to number.
+        if (kept.Count == 0)
+        {
+            PurchaseReceipt.ApplyLastPurchaseRates(
+                invoice, products, policies.PurchasesUpdateProductRates);
+
+            return Result.Success(new Goods(null, null, expensed));
+        }
+
+        CreateStockDocumentCommand movement = PurchaseReceipt.Describe(invoice, products);
 
         Result<StockContext> stock = await StockLoader.LoadAsync(
             movement, firmId, _firms, _financialYears, _masters, _products, cancellationToken);
@@ -409,10 +431,6 @@ public sealed class PostPurchaseInvoiceCommandHandler
             return Result.Failure<Goods>(number.Error);
         }
 
-        FirmPolicies policies = _policies is null
-            ? FirmPolicies.Default
-            : await _policies.GetAsync(firmId, cancellationToken);
-
         Result<StockAssembly> built = await StockLoader.BuildAsync(
             movement, invoice.TenantId, firmId, number.Value, stock.Value, _batches, _serials,
             cancellationToken, policies.NumbersBatches);
@@ -426,8 +444,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
 
         // The receipt was built from the bill's lines in their own order, so the two match
         // line for line, and a batch the receipt numbered is the one the bill now names.
-        invoice.NameBatches(invoice.Lines
-            .OrderBy(line => line.LineNumber)
+        invoice.NameBatches(kept
             .Zip(document.Lines.OrderBy(line => line.LineNumber))
             .Where(pair => pair.Second.BatchId is not null)
             .ToDictionary(
@@ -457,7 +474,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
         // Products costed at their last purchase rate take this one's - and every product
         // does, where the firm has purchases update the product rates.
         PurchaseReceipt.ApplyLastPurchaseRates(
-            invoice, stock.Value.Products, policies.PurchasesUpdateProductRates);
+            invoice, products, policies.PurchasesUpdateProductRates);
 
         Result journalled = await _stockJournal.RaiseAsync(
             document, applied.Value, context.Firm, branchId, _currentUser.UserId,
@@ -476,7 +493,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
             ? -applied.Value.Sum(movement => movement.Value.Amount)
             : null;
 
-        return Result.Success(new Goods(document, heldAt));
+        return Result.Success(new Goods(document, heldAt, expensed));
     }
 
     /// <summary>Raises and posts the journal the purchase owes the nominal ledger.</summary>
@@ -484,7 +501,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
         PurchaseInvoice invoice,
         Context context,
         BranchId branchId,
-        decimal? heldAt,
+        Goods goods,
         CancellationToken cancellationToken)
     {
         Result<string> number = await JournalNumbering.ReserveAsync(
@@ -498,7 +515,7 @@ public sealed class PostPurchaseInvoiceCommandHandler
 
         Result<Voucher> raised = PurchaseJournal.Raise(
             invoice, context.Accounts, context.TaxAccounts, context.Firm, context.Year,
-            number.Value, heldAt);
+            number.Value, goods.HeldAt, goods.Expensed);
 
         if (raised.IsFailure)
         {
@@ -767,7 +784,10 @@ public sealed class PostPurchaseInvoiceCommandHandler
         TaxAccountMap TaxAccounts);
 
     /// <summary>The document that moved the goods, and what the clearing account holds them at.</summary>
-    /// <param name="Document">The receipt, the return, or the note billed.</param>
+    /// <param name="Document">
+    /// The receipt, the return, or the note billed; null where nothing bought is kept in stock.
+    /// </param>
     /// <param name="HeldAt">Its value there, or null where that is what the purchase bills.</param>
-    private sealed record Goods(StockDocument Document, decimal? HeldAt);
+    /// <param name="Expensed">What the purchase bills for things that are never in stock.</param>
+    private sealed record Goods(StockDocument? Document, decimal? HeldAt, decimal Expensed);
 }

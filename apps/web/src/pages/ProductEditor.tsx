@@ -14,6 +14,7 @@ import type { ApiError } from '@/lib/api';
 import {
   addProductBarcode,
   getProduct,
+  ItemType,
   removeProductBarcode,
   saveProductTab,
   setProductFlag,
@@ -396,14 +397,31 @@ function EditorBody({
     it is simply not to be reordered — so it is amber rather than filed with the
     withdrawn ones in grey, exactly as the list draws it.
   */
-  const status = product.isActive ? (
-    product.isDiscontinued ? (
-      <StatusBadge tone="warn" label={t('products.discontinued')} />
-    ) : (
-      <StatusBadge tone="success" label={t('masters.active')} />
-    )
-  ) : (
-    <StatusBadge tone="neutral" label={t('masters.withdrawn')} struck />
+  const stocked = product.itemType === ItemType.stock;
+  const status = (
+    <span className="inline-flex items-center gap-1.5">
+      {/* What kind of item it is can't be changed once it exists, so it is said here
+          rather than asked for among the fields. */}
+      {!stocked && (
+        <StatusBadge
+          tone="info"
+          label={
+            product.itemType === ItemType.service
+              ? t('products.itemService')
+              : t('products.itemNonStock')
+          }
+        />
+      )}
+      {product.isActive ? (
+        product.isDiscontinued ? (
+          <StatusBadge tone="warn" label={t('products.discontinued')} />
+        ) : (
+          <StatusBadge tone="success" label={t('masters.active')} />
+        )
+      ) : (
+        <StatusBadge tone="neutral" label={t('masters.withdrawn')} struck />
+      )}
+    </span>
   );
 
   const editing = tab === 'description' || tab === 'details';
@@ -479,9 +497,11 @@ function EditorBody({
         <Tab active={tab === 'barcodes'} onClick={() => setTab('barcodes')}>
           {t('products.tabBarcodes')} ({product.barcodes.length})
         </Tab>
-        <Tab active={tab === 'openingStock'} onClick={() => setTab('openingStock')}>
-          {t('products.tabOpeningStock')}
-        </Tab>
+        {stocked && (
+          <Tab active={tab === 'openingStock'} onClick={() => setTab('openingStock')}>
+            {t('products.tabOpeningStock')}
+          </Tab>
+        )}
         <Tab active={tab === 'photos'} onClick={() => setTab('photos')}>
           {t('photos.title')}
         </Tab>
@@ -505,6 +525,7 @@ function EditorBody({
               <DetailsFields
                 form={form}
                 set={set}
+                stocked={stocked}
                 deviceAttributes={enableDeviceAttributes}
               />
             )}
@@ -517,9 +538,11 @@ function EditorBody({
           <BarcodesTab product={product} run={run} busy={action.isPending} />
         </div>
 
-        <div hidden={tab !== 'openingStock'}>
-          <OpeningStockTab product={product} units={units} />
-        </div>
+        {stocked && (
+          <div hidden={tab !== 'openingStock'}>
+            <OpeningStockTab product={product} units={units} />
+          </div>
+        )}
 
         {tab === 'photos' && (
           <PhotoSlots
@@ -769,10 +792,13 @@ function DescriptionFields({
 function DetailsFields({
   form,
   set,
+  stocked,
   deviceAttributes,
 }: {
   readonly form: ProductForm;
   readonly set: (patch: Partial<ProductForm>) => void;
+  /** Whether it is kept on a shelf: a service is neither reordered nor tracked. */
+  readonly stocked: boolean;
   readonly deviceAttributes: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -813,43 +839,45 @@ function DetailsFields({
         </Section>
       )}
 
-      <Section title={t('products.orderLevels')}>
-        <NumberField
-          label={t('products.minimumLevel')}
-          value={form.minimumLevel}
-          onChange={(value) => set({ minimumLevel: value })}
-        />
-        <NumberField
-          label={t('products.reorderLevel')}
-          value={form.reorderLevel}
-          onChange={(value) => set({ reorderLevel: value })}
-        />
-        <NumberField
-          label={t('products.maximumLevel')}
-          value={form.maximumLevel}
-          onChange={(value) => set({ maximumLevel: value })}
-        />
-
-        <Field label={t('products.movement')}>
-          <SearchSelect
-            value={form.movement}
-            onChange={(value) => set({ movement: value })}
-            label={t('products.movement')}
-            options={[
-              { value: '0', label: t('products.movementUnclassified') },
-              { value: '1', label: t('products.movementFast') },
-              { value: '2', label: t('products.movementNormal') },
-              { value: '3', label: t('products.movementSlow') },
-              { value: '4', label: t('products.movementDead') },
-            ]}
+      {stocked && (
+        <Section title={t('products.orderLevels')}>
+          <NumberField
+            label={t('products.minimumLevel')}
+            value={form.minimumLevel}
+            onChange={(value) => set({ minimumLevel: value })}
           />
-        </Field>
-      </Section>
+          <NumberField
+            label={t('products.reorderLevel')}
+            value={form.reorderLevel}
+            onChange={(value) => set({ reorderLevel: value })}
+          />
+          <NumberField
+            label={t('products.maximumLevel')}
+            value={form.maximumLevel}
+            onChange={(value) => set({ maximumLevel: value })}
+          />
+
+          <Field label={t('products.movement')}>
+            <SearchSelect
+              value={form.movement}
+              onChange={(value) => set({ movement: value })}
+              label={t('products.movement')}
+              options={[
+                { value: '0', label: t('products.movementUnclassified') },
+                { value: '1', label: t('products.movementFast') },
+                { value: '2', label: t('products.movementNormal') },
+                { value: '3', label: t('products.movementSlow') },
+                { value: '4', label: t('products.movementDead') },
+              ]}
+            />
+          </Field>
+        </Section>
+      )}
 
       <Section title={t('products.tracking')}>
         {/* A product already on batches keeps the box with batch management off, so it
             can still be seen to be, and taken off them once its stock is gone. */}
-        {(batchRules.managed || wasBatched) && (
+        {stocked && (batchRules.managed || wasBatched) && (
           <Check
             label={t('products.tracksBatches')}
             checked={form.tracksBatches}
@@ -859,7 +887,7 @@ function DetailsFields({
         {/* Both at once is allowed and normal: a handset arrives in a batch and still
             carries its own IMEI. Offered only where the firm has switched serial
             numbers on in Settings. */}
-        {serialsOn && (
+        {stocked && serialsOn && (
           <Check
             label={t('products.tracksSerialNumbers')}
             checked={form.tracksSerialNumbers}

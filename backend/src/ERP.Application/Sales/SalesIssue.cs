@@ -77,6 +77,13 @@ internal static class SalesIssue
                     $"A product on line {line.LineNumber} no longer exists."));
             }
 
+            // Labour, a delivery fee, a consumable written off when it was bought: sold like
+            // anything else, and never on a shelf to be taken off.
+            if (!product.IsStocked)
+            {
+                continue;
+            }
+
             if (!units.TryGetValue(line.UnitId, out UnitOfMeasure? unit))
             {
                 return Result.Failure<StockDocument>(Error.NotFound(

@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Domain.Accounting;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
@@ -46,7 +47,10 @@ public sealed record GetVoucherReportQuery(
 /// <param name="Type">The kind of voucher.</param>
 /// <param name="Status">Where it stands: draft, posted, or cancelled.</param>
 /// <param name="ReferenceNumber">The related reference, if any.</param>
-/// <param name="Narration">The voucher narration.</param>
+/// <param name="Narration">
+/// The voucher narration, or its first line's where the voucher itself has none: the journal
+/// behind an invoice says which invoice on its lines.
+/// </param>
 /// <param name="Currency">The currency the voucher was entered in.</param>
 /// <param name="ExchangeRate">The rate that converted it to the base currency.</param>
 /// <param name="DocumentAmount">
@@ -56,6 +60,7 @@ public sealed record GetVoucherReportQuery(
 /// <param name="BaseAmount">The same value converted to the firm's base currency.</param>
 /// <param name="DebitLedgers">The ledgers debited, by name, in line order.</param>
 /// <param name="CreditLedgers">The ledgers credited, by name, in line order.</param>
+/// <param name="Origin">The transaction that wrote it, or null where it was entered by hand.</param>
 public sealed record VoucherReportLine(
     Guid VoucherId,
     DateOnly Date,
@@ -69,7 +74,8 @@ public sealed record VoucherReportLine(
     decimal DocumentAmount,
     decimal BaseAmount,
     string? DebitLedgers = null,
-    string? CreditLedgers = null);
+    string? CreditLedgers = null,
+    VoucherOrigin? Origin = null);
 
 /// <summary>The voucher report.</summary>
 /// <param name="From">The first date included.</param>

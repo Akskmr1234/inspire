@@ -29,6 +29,13 @@ vi.mock('@/lib/api', async () => {
           { ...row, batchId: 'late', batchNumber: 'LATE', daysToExpiry: 90, quantity: 5 },
         ];
       }
+      if (path.startsWith('/inventory/products?') || path === '/inventory/products') {
+        const [paper] = fixtureFor(path) as readonly object[];
+        return [
+          paper,
+          { ...paper, id: 'fit', code: 'FIT', description: 'Fitting', itemType: 2 },
+        ];
+      }
       const fixture = fixtureFor(path);
       if (fixture === undefined) {
         throw new actual.ApiError(404, 'Test.NoFixture', `No fixture for ${path}`);
@@ -127,6 +134,19 @@ it('starts goods coming in at what they last cost', async () => {
   await waitFor(() =>
     expect((within(row).getByLabelText('Rate') as HTMLInputElement).value).toBe('42.5'),
   );
+});
+
+it('moves goods and not services, and says so to a scanner', async () => {
+  const user = userEvent.setup();
+  enter(StockDocumentType.materialIssue);
+
+  await user.click(await screen.findByRole('combobox', { name: 'Product' }));
+  expect(await screen.findByRole('option', { name: /P-0001/ })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: /FIT/ })).toBeNull();
+  await user.keyboard('{Escape}');
+
+  await user.type(screen.getByPlaceholderText(/scan/i), 'FIT{Enter}');
+  expect(await screen.findByText('FIT is not a stock item')).toBeTruthy();
 });
 
 it('asks why goods are written off before it lets them go', async () => {

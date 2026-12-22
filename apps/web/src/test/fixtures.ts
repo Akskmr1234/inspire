@@ -114,22 +114,31 @@ const batchRow = {
   daysToExpiry: 715,
 };
 
+/** Matches `ProductSummary`. */
 const product = {
   id: 'p1',
   code: 'P-0001',
   description: 'A4 copier paper',
   descriptionArabic: null,
+  itemType: 1,
+  categoryId: 'm1',
   categoryName: 'Stationery',
   brandName: 'Acme',
   stockUnitCode: 'BOX',
+  currency: 'AED',
   cost: 42.5,
   retailRate: 61,
+  wholesaleRate: 55,
+  maximumRetailPrice: 65,
   reorderLevel: 40,
   barcodeCount: 2,
+  taxPercentage: null,
+  stockQuantity: 340,
   tracksBatches: true,
   tracksSerialNumbers: false,
   isActive: true,
   isDiscontinued: false,
+  hideInPos: false,
 };
 
 const master = { id: 'm1', code: 'M-1', name: 'A master record', isActive: true };

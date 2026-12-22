@@ -237,6 +237,12 @@ internal sealed class SalesPostingFixture
             .Returns(call => Raised
                 .Where(bill => call.Arg<IEnumerable<BillId>>()!.Contains(bill.Id))
                 .ToDictionary(bill => bill.Id));
+        Bills
+            .FindAllocatedByAsync(Arg.Any<VoucherId>(), Arg.Any<CancellationToken>())
+            .Returns(call => Raised
+                .Where(bill => bill.Allocations.Any(
+                    allocation => allocation.VoucherId == call.Arg<VoucherId>()))
+                .ToList());
 
         Vouchers = Substitute.For<IVoucherRepository>();
         Vouchers.When(v => v.Add(Arg.Any<Voucher>()))
@@ -300,8 +306,8 @@ internal sealed class SalesPostingFixture
 
         _canceller = new CancelSalesInvoiceCommandHandler(
             Invoices, Orders, Documents, StockLedger, Products, Batches, Serials, Balances,
-            BatchBalances, AccountMaps, Numbering, FinancialYears, Bills, Vouchers, Firms,
-            tenant, clock, UnitOfWork);
+            BatchBalances, AccountMaps, Numbering, FinancialYears, Bills, Vouchers,
+            Substitute.For<IChequeRepository>(), Firms, tenant, clock, UnitOfWork);
     }
 
     /// <summary>Gets the firm every posting lands in.</summary>

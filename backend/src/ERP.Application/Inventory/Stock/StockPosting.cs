@@ -147,7 +147,7 @@ internal sealed class StockPoster
 
                 _ => Result.Failure(Error.Validation(
                     "StockDocument.UnknownType",
-                    $"'{document.Type}' cannot be posted.")),
+                    $"A {document.Type.InWords()} cannot be posted.")),
             };
 
             if (applied.IsFailure)

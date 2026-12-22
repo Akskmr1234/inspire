@@ -200,7 +200,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         // An invoice against a delivery note bills goods that have already left: the note
         // is its issue, and nothing moves again.
-        Result<StockDocument> issued = invoice.DeliveryNoteId is { } noteId
+        Result<StockDocument?> issued = invoice.DeliveryNoteId is { } noteId
             ? await DeliveredAsync(invoice, noteId, loaded.Value, cancellationToken)
             : await IssueAsync(
                 invoice, loaded.Value, branchId, policies.AllowsNegativeStock, cancellationToken);
@@ -246,7 +246,7 @@ public sealed class PostSalesInvoiceCommandHandler
         }
 
         Result recorded = invoice.RecordPosting(
-            issued.Value.Id, billed.Value?.Id, journal?.Id);
+            issued.Value?.Id, billed.Value?.Id, journal?.Id);
 
         if (recorded.IsFailure)
         {
@@ -268,8 +268,8 @@ public sealed class PostSalesInvoiceCommandHandler
         return Result.Success(new PostSalesInvoiceResponse(
             invoice.Id.Value,
             invoice.Number,
-            issued.Value.Id.Value,
-            issued.Value.Number,
+            issued.Value?.Id.Value,
+            issued.Value?.Number,
             billed.Value?.Id.Value,
             journal?.Id.Value,
             invoice.Total.Amount));
@@ -387,7 +387,7 @@ public sealed class PostSalesInvoiceCommandHandler
     }
 
     /// <summary>Finds the delivery note an invoice bills, and checks it describes the same goods.</summary>
-    private async Task<Result<StockDocument>> DeliveredAsync(
+    private async Task<Result<StockDocument?>> DeliveredAsync(
         SalesInvoice invoice,
         StockDocumentId noteId,
         Context context,
@@ -404,36 +404,44 @@ public sealed class PostSalesInvoiceCommandHandler
             invoice.CustomerLedgerId,
             invoice.Lines
                 .Where(line => context.Products.TryGetValue(line.ProductId, out Product? product)
-                    && product.ItemType == ItemType.Stock)
+                    && product.IsStocked)
                 .Select(line => (line.ProductId, line.StockQuantity)),
             context.Products,
             billedBy);
 
         return checkedNote.IsFailure
-            ? Result.Failure<StockDocument>(checkedNote.Error)
-            : Result.Success(note!);
+            ? Result.Failure<StockDocument?>(checkedNote.Error)
+            : Result.Success(note);
     }
 
     /// <summary>Raises the issue that takes the goods off the shelf, and posts it.</summary>
+    /// <returns>The issue, or null where the invoice is for services alone.</returns>
     /// <remarks>
     /// Numbered from a series of its own so a stock ledger distinguishes goods that went
     /// to a customer from goods that went to a department. Its journal - inventory
     /// credited, cost of goods sold debited - is raised by the same poster every other
     /// stock document uses, which is why this handler never mentions the cost of a sale.
     /// </remarks>
-    private async Task<Result<StockDocument>> IssueAsync(
+    private async Task<Result<StockDocument?>> IssueAsync(
         SalesInvoice invoice,
         Context context,
         BranchId branchId,
         bool allowNegative,
         CancellationToken cancellationToken)
     {
+        // Nothing leaves the shelf for a bill of labour, so it takes no issue number either.
+        if (invoice.Lines.All(line =>
+            context.Products.TryGetValue(line.ProductId, out Product? product) && !product.IsStocked))
+        {
+            return Result.Success<StockDocument?>(null);
+        }
+
         Result<string> number = await ReserveIssueNumberAsync(
             invoice, branchId, context.Year, cancellationToken);
 
         if (number.IsFailure)
         {
-            return Result.Failure<StockDocument>(number.Error);
+            return Result.Failure<StockDocument?>(number.Error);
         }
 
         Result<IReadOnlyDictionary<ProductId, decimal>> costs = await ReturnCostsAsync(
@@ -441,7 +449,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (costs.IsFailure)
         {
-            return Result.Failure<StockDocument>(costs.Error);
+            return Result.Failure<StockDocument?>(costs.Error);
         }
 
         Result<StockDocument> built = SalesIssue.Build(
@@ -450,7 +458,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (built.IsFailure)
         {
-            return built;
+            return Result.Failure<StockDocument?>(built.Error);
         }
 
         StockDocument document = built.Value;
@@ -459,7 +467,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (posted.IsFailure)
         {
-            return Result.Failure<StockDocument>(posted.Error);
+            return Result.Failure<StockDocument?>(posted.Error);
         }
 
         Result<IReadOnlyList<StockLedgerEntry>> applied = await _poster.ApplyAsync(
@@ -468,7 +476,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (applied.IsFailure)
         {
-            return Result.Failure<StockDocument>(applied.Error);
+            return Result.Failure<StockDocument?>(applied.Error);
         }
 
         Result journalled = await _stockJournal.RaiseAsync(
@@ -477,12 +485,12 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (journalled.IsFailure)
         {
-            return Result.Failure<StockDocument>(journalled.Error);
+            return Result.Failure<StockDocument?>(journalled.Error);
         }
 
         _documents.Add(document);
 
-        return Result.Success(document);
+        return Result.Success<StockDocument?>(document);
     }
 
     /// <summary>Raises and posts the journal the sale owes the nominal ledger.</summary>

@@ -613,7 +613,11 @@ function Detail<TReport>({
   // No `t` here any more: the waiting state is a skeleton shaped like the listing
   // rather than the word "Loading", so there is nothing left to translate.
   if (query.error) {
-    return <p className="alert-error">{query.error.detail || query.error.code}</p>;
+    return (
+      <p role="alert" className="alert-error">
+        {query.error.detail || query.error.code}
+      </p>
+    );
   }
 
   if (query.isLoading || !query.data) {

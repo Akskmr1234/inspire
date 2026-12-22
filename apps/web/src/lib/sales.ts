@@ -1,5 +1,6 @@
 import type { EditRequestSummary } from '@/lib/approvals';
 import { request } from '@/lib/api';
+import { LedgerKind, type LedgerSummary } from '@/lib/ledgers';
 import { roundMoney } from '@/lib/money';
 
 /**
@@ -23,6 +24,34 @@ export const SalesPaymentMode = { credit: 1, cash: 2, online: 3, card: 4 } as co
 /** Whether a sale's payment lands in a bank - online or by card - rather than the drawer. */
 export function paidThroughBank(mode: number): boolean {
   return mode === SalesPaymentMode.online || mode === SalesPaymentMode.card;
+}
+
+/**
+ * The account money paid at the counter goes into where nobody chose one: the bank its
+ * online payment type settles into, else the firm's default for the way it was paid, else
+ * the first there is. Null for a credit sale, and where the firm has no such account.
+ */
+export function counterAccount(
+  mode: number,
+  ledgers: readonly LedgerSummary[],
+  preferred: {
+    readonly online?: string | null | undefined;
+    readonly bank: string;
+    readonly cash: string;
+  },
+): string | null {
+  if (mode === SalesPaymentMode.credit) return null;
+
+  const throughBank = paidThroughBank(mode);
+  const accounts = ledgers.filter(
+    (ledger) => ledger.kind === (throughBank ? LedgerKind.bank : LedgerKind.cash),
+  );
+  const named = [
+    mode === SalesPaymentMode.online ? preferred.online : null,
+    throughBank ? preferred.bank : preferred.cash,
+  ].find((id) => accounts.some((ledger) => ledger.ledgerId === id));
+
+  return named ?? accounts[0]?.ledgerId ?? null;
 }
 
 /** How a document treats tax. */
@@ -192,8 +221,9 @@ export interface SalesInvoiceDetail {
 export interface PostSalesInvoiceResponse {
   readonly salesInvoiceId: string;
   readonly number: string;
-  readonly stockDocumentId: string;
-  readonly stockDocumentNumber: string;
+  /** Absent where the sale is of services alone, which take nothing off a shelf. */
+  readonly stockDocumentId: string | null;
+  readonly stockDocumentNumber: string | null;
   readonly billId: string | null;
   /** Absent on a sale at no value, which raises no journal. */
   readonly journalVoucherId: string | null;

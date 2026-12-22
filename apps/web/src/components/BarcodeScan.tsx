@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@/components/Form';
 import { IconBarcode } from '@/components/icons';
-import { listProducts, type ProductSummary } from '@/lib/products';
+import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import { findSerial, type SerialNumberView } from '@/lib/stock';
 
 /**
@@ -87,6 +87,7 @@ export function BarcodeScan({
   products,
   onScan,
   onScanUnits,
+  goodsOnly = false,
   disabled = false,
   className,
 }: {
@@ -104,6 +105,8 @@ export function BarcodeScan({
   readonly onScanUnits?: (
     units: readonly SerialNumberView[],
   ) => { readonly code: string; readonly added: number } | string;
+  /** Whether the document moves stock, which a service or a non-stock item has none of. */
+  readonly goodsOnly?: boolean;
   readonly disabled?: boolean;
   readonly className?: string;
 }): React.JSX.Element {
@@ -159,7 +162,9 @@ export function BarcodeScan({
 
     const product = await findScanned(scanned, products);
 
-    if (product) {
+    if (product && goodsOnly && product.itemType !== ItemType.stock) {
+      say(t('adjustment.notCountable', { code: product.code }), false);
+    } else if (product) {
       const added = latest.current(product);
 
       if (typeof added === 'string') {

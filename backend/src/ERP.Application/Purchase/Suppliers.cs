@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Domain.Accounting;
 using FluentValidation;
 
 namespace ERP.Application.Purchase;
@@ -47,6 +48,9 @@ public sealed record SupplierTaxDetails(
 /// The group they report under. Omit to use the firm's seeded creditors group.
 /// </param>
 /// <param name="OpeningBalance">What was already owed to them when the system was taken on.</param>
+/// <param name="OpeningSide">
+/// Debit where the firm had paid them in advance instead. Omit where it owed them.
+/// </param>
 /// <remarks>
 /// A supplier is a sub-ledger, as a customer is and for the same reasons: a purchase is
 /// billed by a ledger, a payment settles against one, and the creditors report sums them.
@@ -59,7 +63,8 @@ public sealed record CreateSupplierCommand(
     SupplierTerms? Terms = null,
     SupplierTaxDetails? TaxDetails = null,
     Guid? AccountGroupId = null,
-    decimal OpeningBalance = 0m) : ICommand<SupplierResponse>, ITransactional, INamesMaster
+    decimal OpeningBalance = 0m,
+    EntrySide? OpeningSide = null) : ICommand<SupplierResponse>, ITransactional, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => NamedMaster.Ledger;
@@ -78,6 +83,10 @@ public sealed record CreateSupplierCommand(
 /// <param name="Contact">How to reach them.</param>
 /// <param name="Terms">What the firm owes on.</param>
 /// <param name="TaxDetails">Their registration.</param>
+/// <param name="OpeningBalance">
+/// What was owed when the books were taken on, corrected. Omit to leave it as it is.
+/// </param>
+/// <param name="OpeningSide">Which side it is on, corrected. Omit to leave it as it is.</param>
 /// <remarks>
 /// The code is not among these, for the reason a customer's is not: it is what a firm's
 /// own records and any imported history refer to a supplier by.
@@ -88,7 +97,9 @@ public sealed record UpdateSupplierCommand(
     string? NameArabic = null,
     SupplierContact? Contact = null,
     SupplierTerms? Terms = null,
-    SupplierTaxDetails? TaxDetails = null) : ICommand<SupplierResponse>, ITransactional, INamesMaster
+    SupplierTaxDetails? TaxDetails = null,
+    decimal? OpeningBalance = null,
+    EntrySide? OpeningSide = null) : ICommand<SupplierResponse>, ITransactional, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => NamedMaster.Ledger;
@@ -128,6 +139,7 @@ public sealed record GetSupplierQuery(Guid SupplierId) : IQuery<SupplierResponse
 /// <param name="OpeningBalance">What was owed when the system was taken on.</param>
 /// <param name="IsActive">Whether they may be bought from.</param>
 /// <param name="IsPrimary">Whether this is the firm's Primary supplier.</param>
+/// <param name="OpeningSide">Credit where it was owed to them, debit where they had been paid in advance.</param>
 public sealed record SupplierResponse(
     Guid SupplierId,
     string Code,
@@ -139,7 +151,8 @@ public sealed record SupplierResponse(
     string Currency,
     decimal OpeningBalance,
     bool IsActive,
-    bool IsPrimary = false);
+    bool IsPrimary = false,
+    EntrySide OpeningSide = EntrySide.Credit);
 
 /// <summary>Validates <see cref="CreateSupplierCommand"/>.</summary>
 public sealed class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCommand>
@@ -158,8 +171,10 @@ public sealed class CreateSupplierCommandValidator : AbstractValidator<CreateSup
         RuleFor(c => c.OpeningBalance)
             .GreaterThanOrEqualTo(0m)
             .WithMessage(
-                "An opening balance is entered as a positive amount. A supplier the firm "
-                + "is in credit with is a receivable, not a negative payable.");
+                "An opening balance is entered as a positive amount. One paid to a supplier "
+                + "in advance is entered on the debit side.");
+
+        RuleFor(c => c.OpeningSide).IsInEnum();
 
         Include(new SupplierDetailsValidator<CreateSupplierCommand>(
             c => c.Contact, c => c.Terms, c => c.TaxDetails));
@@ -180,6 +195,13 @@ public sealed class UpdateSupplierCommandValidator : AbstractValidator<UpdateSup
 
         Include(new SupplierDetailsValidator<UpdateSupplierCommand>(
             c => c.Contact, c => c.Terms, c => c.TaxDetails));
+
+        RuleFor(c => c.OpeningBalance!.Value)
+            .GreaterThanOrEqualTo(0m)
+            .When(c => c.OpeningBalance is not null)
+            .WithMessage("An opening balance is entered as a positive amount.");
+
+        RuleFor(c => c.OpeningSide).IsInEnum();
     }
 }
 

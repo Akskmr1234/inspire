@@ -37,7 +37,7 @@ export function ArabicNameField({
   readonly error?: string | undefined;
   readonly required?: boolean;
 }): React.JSX.Element | null {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { autoTranslateArabic, translationApiKey, gulfMode } = useSettings();
 
   const [busy, setBusy] = useState(false);
@@ -111,7 +111,13 @@ export function ArabicNameField({
             touched.current = true;
             onChange(event.target.value);
           }}
-          className={clsx('field-input rounded-e-none', error && 'field-invalid')}
+          // The box reads right to left whichever way the page does, and it is the page
+          // that puts the button at one end of it or the other.
+          className={clsx(
+            'field-input',
+            i18n.dir() === 'rtl' ? 'rounded-e-none' : 'rounded-s-none',
+            error && 'field-invalid',
+          )}
         />
 
         {/*

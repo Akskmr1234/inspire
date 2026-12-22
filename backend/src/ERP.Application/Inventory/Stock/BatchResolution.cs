@@ -191,8 +191,8 @@ internal static class BatchResolver
                 ? Open(document, product, tenantId, number, null, line, byNumber, batches)
                 : Result.Failure<Batch?>(Error.NotFound(
                     "Batch.NotFound",
-                    $"'{product.Code}' has no batch '{number}'. A {document.Type} moves "
-                    + "goods that are already in stock, so it cannot open one."));
+                    $"'{product.Code}' has no batch '{number}'. This {document.Type.InWords()} "
+                    + "moves goods that are already in stock, so it cannot open one."));
         }
 
         // Nothing named at all. Only a document bringing goods in from outside may

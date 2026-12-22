@@ -58,7 +58,7 @@ import type { ApiError } from '@/lib/api';
 import { isSellable } from '@/lib/batches';
 import { useDirectSave, useGodownsOn, useSettings } from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
-import { listProducts, type ProductSummary } from '@/lib/products';
+import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import {
   cancelStockDocument,
   fetchStockValuation,
@@ -101,7 +101,7 @@ import {
   openSalesOrders,
   type AgreedLine,
 } from '@/lib/loadFrom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSession } from '@/stores/session';
 import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
@@ -161,7 +161,16 @@ export function StockOperationsPage({
   const [typeFilter, setTypeFilter] = useState<number | ''>(lockedType ?? '');
   const [warehouseFilter, setWarehouseFilter] = useState('');
   const [entering, setEntering] = useState(false);
-  const [viewing, setViewing] = useState<string | null>(null);
+  // Opened on one document by the voucher it wrote, and the parameter dropped so a refresh
+  // lands on the list.
+  const [params, setParams] = useSearchParams();
+  const [viewing, setViewing] = useState<string | null>(params.get('open'));
+
+  useEffect(() => {
+    if (params.has('open')) {
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -707,11 +716,14 @@ export function StockEntry({
     return [];
   }, [type, t]);
 
-  /** What an order still has to move: owed, and not on a note already. */
-  const leftToMove = (
+  /**
+   * What an order still has to move: owed, and not on a note already. A service on it is
+   * left for the bill, which is the only document that carries one.
+   */
+  const leftToMove = async (
     order: SalesOrderDetail | PurchaseOrderDetail,
     allMoved: string,
-  ): readonly AgreedLine[] => {
+  ): Promise<readonly AgreedLine[]> => {
     const { number, status } = order.header;
 
     // The note is billed at what the order agreed, and only a confirmed one has agreed it.
@@ -723,13 +735,23 @@ export function StockEntry({
 
     if (left.length === 0) throw new Error(t(allMoved, { number }));
 
-    return left;
+    const known = products.data ?? (await products.refetch()).data ?? [];
+    const kept = new Set(
+      known
+        .filter((product) => product.itemType === ItemType.stock)
+        .map((product) => product.id),
+    );
+    const goods = left.filter((line) => kept.has(line.productId));
+
+    if (goods.length === 0) throw new Error(t('references.noGoodsLeft', { number }));
+
+    return goods;
   };
 
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'salesOrder') {
       const order = await getSalesOrder(id);
-      const left = leftToMove(order, 'references.allGone');
+      const left = await leftToMove(order, 'references.allGone');
 
       setPartyId(order.customerLedgerId);
       setWarehouseId(order.warehouseId);
@@ -744,7 +766,7 @@ export function StockEntry({
     }
     if (sourceKey === 'purchaseOrder') {
       const order = await getPurchaseOrder(id);
-      const left = leftToMove(order, 'references.allArrived');
+      const left = await leftToMove(order, 'references.allArrived');
 
       setPartyId(order.supplierLedgerId);
       setWarehouseId(order.warehouseId);
@@ -768,7 +790,8 @@ export function StockEntry({
     lineAttention.attend('last', { focus: true });
   };
 
-  // Every stocked product of the firm, fetched once.
+  // Every product of the firm, fetched once; only what is kept in stock can be moved, so
+  // that is all that is offered.
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', '', '', false],
     queryFn: () => listProducts('', '', false),
@@ -785,9 +808,11 @@ export function StockEntry({
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
-      (products.data ?? []).map((product) =>
-        productOption(product, onHand.get(product.id) ?? 0, thumbnails),
-      ),
+      (products.data ?? [])
+        .filter((product) => product.itemType === ItemType.stock)
+        .map((product) =>
+          productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+        ),
     [products.data, onHand, thumbnails],
   );
 
@@ -1148,7 +1173,7 @@ export function StockEntry({
             )}
 
             <div className="invoice-scan" {...shortcutProps('scan')}>
-              <BarcodeScan products={products.data ?? []} onScan={scanned} />
+              <BarcodeScan goodsOnly products={products.data ?? []} onScan={scanned} />
             </div>
           </InvoiceFields>
         </InvoiceCard>
@@ -1273,6 +1298,7 @@ export function StockEntry({
                     {columns.shows('remarks') && (
                       <td data-label={t('stock.remarks')} className="px-2 py-1">
                         <input
+                          aria-label={t('stock.remarks')}
                           value={line.remarks}
                           onChange={(event) =>
                             update(line.key, { remarks: event.target.value })

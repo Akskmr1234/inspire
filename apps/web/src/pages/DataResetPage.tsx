@@ -89,7 +89,9 @@ export function DataResetPage(): React.JSX.Element {
 
       {preview.isPending && <Spinner />}
       {preview.isError && (
-        <p className="alert-error">{preview.error.detail || preview.error.code}</p>
+        <p role="alert" className="alert-error">
+          {preview.error.detail || preview.error.code}
+        </p>
       )}
 
       {preview.data && (
@@ -204,7 +206,9 @@ function ConfirmDialog({
         className="field-input"
       />
       {reset.isError && (
-        <p className="alert-error">{reset.error.detail || reset.error.code}</p>
+        <p role="alert" className="alert-error">
+          {reset.error.detail || reset.error.code}
+        </p>
       )}
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>

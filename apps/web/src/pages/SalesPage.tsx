@@ -585,7 +585,11 @@ export function SalesPage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && !viewing && <p className="alert-error">{error}</p>}
+            {error && !viewing && (
+              <p role="alert" className="alert-error">
+                {error}
+              </p>
+            )}
 
             {notice && !viewing && <p className="alert-success">{notice}</p>}
 
@@ -698,7 +702,6 @@ export function SalesPage({
 
               return t('sales.postedNotice', {
                 number: posted.number,
-                stock: posted.stockDocumentNumber,
                 total: moneyAlways(posted.total),
               });
             })
@@ -3002,32 +3005,27 @@ function EntryDialog({
             {(areas.length > 0 || routes.length > 0) && (
               <div className="grid grid-cols-2 gap-2">
                 <CompactField label={t('sales.area')}>
-                  <select
+                  <SearchSelect
+                    clearable
+                    size="sm"
+                    placeholder={t('common.none')}
                     value={areaId}
-                    onChange={(event) => setAreaId(event.target.value)}
-                    className="field-input-sm"
-                  >
-                    <option value="">{t('common.none')}</option>
-                    {areas.map((area) => (
-                      <option key={area.id} value={area.id}>
-                        {area.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAreaId}
+                    options={areas.map((area) => ({ value: area.id, label: area.name }))}
+                  />
                 </CompactField>
                 <CompactField label={t('sales.route')}>
-                  <select
+                  <SearchSelect
+                    clearable
+                    size="sm"
+                    placeholder={t('common.none')}
                     value={routeId}
-                    onChange={(event) => setRouteId(event.target.value)}
-                    className="field-input-sm"
-                  >
-                    <option value="">{t('common.none')}</option>
-                    {routes.map((route) => (
-                      <option key={route.id} value={route.id}>
-                        {route.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setRouteId}
+                    options={routes.map((route) => ({
+                      value: route.id,
+                      label: route.name,
+                    }))}
+                  />
                 </CompactField>
               </div>
             )}
@@ -3035,41 +3033,39 @@ function EntryDialog({
               <div className="grid grid-cols-2 gap-2">
                 {enableDriver && (
                   <CompactField label={t('sales.driver')}>
-                    <select
+                    <SearchSelect
+                      clearable
+                      size="sm"
+                      label={t('sales.driver')}
+                      placeholder={t('common.none')}
                       value={driverId}
-                      aria-label={t('sales.driver')}
-                      onChange={(event) => {
+                      onChange={(id) => {
                         // Chosen by hand, it stays: the area and route no longer decide it.
                         driverChosen.current = true;
                         driverFollows.current = false;
-                        setDriverId(event.target.value);
+                        setDriverId(id);
                       }}
-                      className="field-input-sm"
-                    >
-                      <option value="">{t('common.none')}</option>
-                      {employees.map((employee) => (
-                        <option key={employee.ledgerId} value={employee.ledgerId}>
-                          {employee.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={employees.map((employee) => ({
+                        value: employee.ledgerId,
+                        label: employee.name,
+                      }))}
+                    />
                   </CompactField>
                 )}
                 {enableAgent && (
                   <CompactField label={t('sales.agent')}>
-                    <select
+                    <SearchSelect
+                      clearable
+                      size="sm"
+                      label={t('sales.agent')}
+                      placeholder={t('common.none')}
                       value={agentId}
-                      aria-label={t('sales.agent')}
-                      onChange={(event) => setAgentId(event.target.value)}
-                      className="field-input-sm"
-                    >
-                      <option value="">{t('common.none')}</option>
-                      {agents.map((agent) => (
-                        <option key={agent.ledgerId} value={agent.ledgerId}>
-                          {agent.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setAgentId}
+                      options={agents.map((agent) => ({
+                        value: agent.ledgerId,
+                        label: agent.name,
+                      }))}
+                    />
                   </CompactField>
                 )}
               </div>

@@ -520,7 +520,11 @@ export function OpeningStockTab({
           {notice}
         </p>
       )}
-      {error && <p className="alert-error">{error}</p>}
+      {error && (
+        <p role="alert" className="alert-error">
+          {error}
+        </p>
+      )}
 
       <section className="card space-y-3 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

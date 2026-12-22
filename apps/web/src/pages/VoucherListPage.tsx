@@ -7,9 +7,11 @@ import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
+import { VoucherLink, VoucherReference } from '@/components/VoucherView';
 import type { ApiError } from '@/lib/api';
 import { moneyAlways as money } from '@/lib/money';
 import {
+  isOpenToChange,
   KIND_PATH,
   listVouchers,
   TYPE_NAME,
@@ -92,6 +94,8 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
     (kind === 'receipt' ? row.creditLedgers : row.debitLedgers) ?? '';
   const accountOf = (row: VoucherListLine): string =>
     (kind === 'receipt' ? row.debitLedgers : row.creditLedgers) ?? '';
+  const changeable = (row: VoucherListLine): boolean =>
+    isOpenToChange(row) && can('accounting:voucher:edit');
 
   const columns: readonly GridColumn<VoucherListLine>[] = [
     { key: 'date', header: t('reports.date'), value: (row) => row.date },
@@ -99,24 +103,32 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
       key: 'number',
       header: t('reports.voucherNo'),
       value: (row) => row.voucherNumber,
-      render: (row) => (
-        <button
-          type="button"
-          className="font-medium text-brand-700 hover:underline dark:text-brand-300"
-          onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
-        >
-          {row.voucherNumber}
-        </button>
-      ),
+      render: (row) =>
+        // One that cannot be changed opens to be read, not as a form that would be refused.
+        changeable(row) ? (
+          <button
+            type="button"
+            className="font-medium text-brand-700 hover:underline dark:text-brand-300"
+            onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
+          >
+            {row.voucherNumber}
+          </button>
+        ) : (
+          <VoucherLink
+            voucherId={row.voucherId}
+            number={row.voucherNumber}
+            className="font-sans font-medium"
+          />
+        ),
     },
     {
       key: 'type',
-      yields: 1,
+      yields: 2,
       header: t('reports.voucherType'),
       value: (row) => t(`voucherTypes.${TYPE_NAME[row.type] ?? 'Journal'}`),
     },
     { key: 'party', header: t(words.party), value: partyOf, wide: true },
-    { key: 'account', yields: 2, header: t(words.account), value: accountOf },
+    { key: 'account', yields: 3, header: t(words.account), value: accountOf },
     {
       key: 'amount',
       header: t('reports.amount'),
@@ -138,9 +150,12 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
     },
     {
       key: 'reference',
+      yields: 1,
       header: t('reports.reference'),
-      value: (row) => row.referenceNumber ?? '',
-      hiddenByDefault: true,
+      value: (row) => row.referenceNumber ?? row.origin?.number ?? '',
+      render: (row) => (
+        <VoucherReference reference={row.referenceNumber} origin={row.origin} />
+      ),
     },
     {
       key: 'narration',
@@ -154,7 +169,7 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
       value: () => '',
       render: (row) => (
         <div className="flex flex-nowrap justify-end gap-1">
-          {row.status !== VoucherStatus.cancelled && can('accounting:voucher:edit') && (
+          {changeable(row) && (
             <RowAction
               label={t('common.edit')}
               disabled={false}
@@ -166,7 +181,7 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
             disabled={false}
             onClick={() => setPrintingId(row.voucherId)}
           />
-          {row.status !== VoucherStatus.cancelled && can('accounting:voucher:delete') && (
+          {isOpenToChange(row) && can('accounting:voucher:delete') && (
             <RowAction
               label={t('common.cancel')}
               disabled={false}
@@ -221,7 +236,9 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
       )}
 
       {list.isError && (
-        <p className="alert-error">{list.error.detail || list.error.code}</p>
+        <p role="alert" className="alert-error">
+          {list.error.detail || list.error.code}
+        </p>
       )}
 
       <DataGrid

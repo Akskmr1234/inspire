@@ -8,12 +8,13 @@ import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 import { SearchSelect } from '@/components/SearchSelect';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
-import { KIND_PATH, kindOf } from '@/lib/vouchers';
+import { VoucherLink, VoucherReference } from '@/components/VoucherView';
+import { isOpenToChange, KIND_PATH, kindOf, type VoucherOrigin } from '@/lib/vouchers';
+import { useSession } from '@/stores/session';
 import { today } from '@/lib/dates';
 
 /** The voucher statuses, keyed by the wire value the API serialises them as. */
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
-const CANCELLED = 3;
 
 /** The voucher types, keyed by the wire value, for the `voucherTypes.<name>` lookup. */
 const TYPE_NAME: Record<number, string> = {
@@ -57,6 +58,7 @@ interface VoucherReportLine {
   readonly exchangeRate: number;
   readonly documentAmount: number;
   readonly baseAmount: number;
+  readonly origin?: VoucherOrigin | null;
 }
 
 interface VoucherReport {
@@ -125,6 +127,7 @@ export function VoucherReportPage(): React.JSX.Element {
   const justPosted = params.get('posted');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const can = useSession((state) => state.can);
 
   // A voucher being cancelled from the list, and what came of it.
   const [cancelling, setCancelling] = useState<VoucherReportLine | null>(null);
@@ -311,7 +314,7 @@ export function VoucherReportPage(): React.JSX.Element {
               </div>
 
               <div className="table-wrap table-wrap-tall">
-                <table className="table min-w-[60rem]">
+                <table className="table grid-table min-w-[60rem]">
                   <thead>
                     <tr>
                       <th className="text-start">{t('reports.date')}</th>
@@ -332,7 +335,11 @@ export function VoucherReportPage(): React.JSX.Element {
                           {voucher.date}
                         </td>
                         <td className="py-1.5 font-medium whitespace-nowrap">
-                          {voucher.voucherNumber}
+                          <VoucherLink
+                            voucherId={voucher.voucherId}
+                            number={voucher.voucherNumber}
+                            className="font-sans font-medium"
+                          />
                         </td>
                         <td className="py-1.5 whitespace-nowrap">
                           {t(`voucherTypes.${TYPE_NAME[voucher.type]}`)}
@@ -341,9 +348,12 @@ export function VoucherReportPage(): React.JSX.Element {
                           <VoucherStatus status={voucher.status} />
                         </td>
                         <td className="py-1.5 text-ink-muted">
-                          {voucher.referenceNumber ?? ''}
+                          <VoucherReference
+                            reference={voucher.referenceNumber}
+                            origin={voucher.origin}
+                          />
                         </td>
-                        <td className="min-w-52 py-1.5 text-ink-muted">
+                        <td className="min-w-36 py-1.5 text-ink-muted">
                           {voucher.narration ?? ''}
                         </td>
                         <td className="cell-numeric py-1.5">
@@ -352,36 +362,40 @@ export function VoucherReportPage(): React.JSX.Element {
                             {named.label(voucher.currency)}
                           </span>
                         </td>
-                        <td className="py-1.5 text-end whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setPrintingId(voucher.voucherId)}
-                            className="row-action row-action-neutral me-1"
-                          >
-                            {t('printing.print')}
-                          </button>
-                          {voucher.status !== CANCELLED && (
-                            <span className="inline-flex gap-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void navigate(
-                                    `${KIND_PATH[kindOf(voucher.type)]}/${voucher.voucherId}`,
-                                  )
-                                }
-                                className="row-action row-action-neutral"
-                              >
-                                {t('vouchers.edit')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setCancelling(voucher)}
-                                className="row-action row-action-danger"
-                              >
-                                {t('vouchers.cancelVoucher')}
-                              </button>
-                            </span>
-                          )}
+                        <td className="py-1.5">
+                          <div className="flex justify-end gap-1">
+                            {isOpenToChange(voucher) &&
+                              can('accounting:voucher:edit') && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void navigate(
+                                      `${KIND_PATH[kindOf(voucher.type)]}/${voucher.voucherId}`,
+                                    )
+                                  }
+                                  className="row-action row-action-neutral"
+                                >
+                                  {t('vouchers.edit')}
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              onClick={() => setPrintingId(voucher.voucherId)}
+                              className="row-action row-action-neutral"
+                            >
+                              {t('printing.print')}
+                            </button>
+                            {isOpenToChange(voucher) &&
+                              can('accounting:voucher:delete') && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCancelling(voucher)}
+                                  className="row-action row-action-danger"
+                                >
+                                  {t('common.cancel')}
+                                </button>
+                              )}
+                          </div>
                         </td>
                       </tr>
                     ))}

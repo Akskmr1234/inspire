@@ -26,7 +26,9 @@ public sealed record PostPurchaseInvoiceCommand(Guid PurchaseInvoiceId, int? Cre
 /// <summary>What posting a purchase produced.</summary>
 /// <param name="PurchaseInvoiceId">The document.</param>
 /// <param name="Number">Its number.</param>
-/// <param name="StockDocumentId">The receipt that put the goods on the shelf.</param>
+/// <param name="StockDocumentId">
+/// The receipt that put the goods on the shelf. Absent where nothing bought is kept in stock.
+/// </param>
 /// <param name="StockDocumentNumber">The number that receipt's own series issued.</param>
 /// <param name="BillId">
 /// The bill now owed to the supplier. Absent on a return, which debits a debt rather than
@@ -37,8 +39,8 @@ public sealed record PostPurchaseInvoiceCommand(Guid PurchaseInvoiceId, int? Cre
 public sealed record PostPurchaseInvoiceResponse(
     Guid PurchaseInvoiceId,
     string Number,
-    Guid StockDocumentId,
-    string StockDocumentNumber,
+    Guid? StockDocumentId,
+    string? StockDocumentNumber,
     Guid? BillId,
     Guid JournalVoucherId,
     decimal Total);

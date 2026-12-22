@@ -141,7 +141,7 @@ internal static class SerialResolver
             {
                 return Result.Failure<IReadOnlyList<SerialNumber>>(Error.NotFound(
                     "Serial.NotFound",
-                    $"'{product.Code}' has no unit numbered '{number}'. A {document.Type} "
+                    $"'{product.Code}' has no unit numbered '{number}'. This {document.Type.InWords()} "
                     + "moves units that are already in stock."));
             }
 

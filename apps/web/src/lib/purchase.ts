@@ -132,8 +132,9 @@ export interface PurchaseInvoiceDetail {
 export interface PostPurchaseInvoiceResponse {
   readonly purchaseInvoiceId: string;
   readonly number: string;
-  readonly stockDocumentId: string;
-  readonly stockDocumentNumber: string;
+  /** Absent where nothing bought is kept in stock. */
+  readonly stockDocumentId: string | null;
+  readonly stockDocumentNumber: string | null;
   readonly billId: string | null;
   readonly journalVoucherId: string;
   readonly total: number;

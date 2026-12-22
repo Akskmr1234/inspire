@@ -122,7 +122,8 @@ public sealed class CreateSupplierCommandHandler
         // A supplier who was already owed something when the books were taken on is owed
         // it on the credit side: a payable is a liability. The one line that is the
         // mirror image of the customer master rather than a copy of it.
-        Result opening = supplier.SetOpeningBalance(request.OpeningBalance, EntrySide.Credit);
+        Result opening = supplier.SetOpeningBalance(
+            request.OpeningBalance, request.OpeningSide ?? EntrySide.Credit);
 
         if (opening.IsFailure)
         {
@@ -210,6 +211,16 @@ public sealed class UpdateSupplierCommandHandler
         if (applied.IsFailure)
         {
             return Result.Failure<SupplierResponse>(applied.Error);
+        }
+
+        // Corrected here as a customer's is: their own screen is where one typed wrongly
+        // is looked for.
+        Result reopened = found.Value.CorrectOpeningBalance(
+            request.OpeningBalance, request.OpeningSide, EntrySide.Credit);
+
+        if (reopened.IsFailure)
+        {
+            return Result.Failure<SupplierResponse>(reopened.Error);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -451,5 +462,6 @@ internal static class SupplierDetails
             supplier.Currency.Code,
             supplier.OpeningBalance,
             supplier.IsActive,
-            supplier.IsPrimary);
+            supplier.IsPrimary,
+            supplier.OpeningSideOr(EntrySide.Credit));
 }

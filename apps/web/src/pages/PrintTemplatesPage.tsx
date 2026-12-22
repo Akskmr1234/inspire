@@ -177,7 +177,9 @@ export function PrintTemplatesPage(): React.JSX.Element {
       <section className="page">
         <PageHeading title={t('printing.templatesTitle')} />
         {error ? (
-          <p className="alert-error">{error.detail || error.code}</p>
+          <p role="alert" className="alert-error">
+            {error.detail || error.code}
+          </p>
         ) : (
           <Spinner />
         )}
@@ -248,7 +250,9 @@ export function PrintTemplatesPage(): React.JSX.Element {
 
       {notice && <p className="alert-success">{notice}</p>}
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[14rem_24rem_minmax(0,1fr)]">

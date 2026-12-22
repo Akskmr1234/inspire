@@ -192,7 +192,9 @@ export function ServiceSalesPage(): React.JSX.Element {
       )}
 
       {sales.isError && (
-        <p className="alert-error">{sales.error.detail || sales.error.code}</p>
+        <p role="alert" className="alert-error">
+          {sales.error.detail || sales.error.code}
+        </p>
       )}
 
       <DataGrid
@@ -247,7 +249,9 @@ export function ServiceSaleEntryPage(): React.JSX.Element {
       <section className="page">
         <PageHeading title={t('serviceSales.title')} />
         {existing.isError ? (
-          <p className="alert-error">{existing.error.detail || existing.error.code}</p>
+          <p role="alert" className="alert-error">
+            {existing.error.detail || existing.error.code}
+          </p>
         ) : (
           <p className="flex items-center gap-2 text-sm text-ink-muted">
             <Spinner /> {t('common.loading')}
@@ -816,7 +820,11 @@ function ServiceSaleForm({
       />
 
       {notice && <p className="alert-warn">{notice}</p>}
-      {problem && <p className="alert-error">{problem}</p>}
+      {problem && (
+        <p role="alert" className="alert-error">
+          {problem}
+        </p>
+      )}
       {locked && (
         <p className="alert-warn text-xs">
           {billed

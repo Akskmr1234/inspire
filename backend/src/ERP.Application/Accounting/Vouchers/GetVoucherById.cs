@@ -47,6 +47,7 @@ public sealed record VoucherLineResponse(
 /// <param name="Lines">The postings.</param>
 /// <param name="Settlements">The bills the voucher settled, and by how much.</param>
 /// <param name="Cheques">The cheques the voucher recorded changing hands.</param>
+/// <param name="Origin">The transaction that wrote it, or null where it was entered by hand.</param>
 public sealed record VoucherDetailResponse(
     Guid VoucherId,
     string Number,
@@ -63,7 +64,8 @@ public sealed record VoucherDetailResponse(
     string? PaymentMode,
     IReadOnlyList<VoucherLineResponse> Lines,
     IReadOnlyList<VoucherSettlementResponse>? Settlements = null,
-    IReadOnlyList<VoucherChequeResponse>? Cheques = null);
+    IReadOnlyList<VoucherChequeResponse>? Cheques = null,
+    VoucherOrigin? Origin = null);
 
 /// <summary>A bill a voucher settled, so the voucher can be reopened with it allocated.</summary>
 /// <param name="BillId">The bill.</param>
@@ -187,6 +189,7 @@ public sealed class GetVoucherByIdQueryHandler
                     cheque.AccountNumber,
                     cheque.InFavourOf)),
             ],
+            Origin = await _vouchers.FindOriginAsync(voucher.Id, cancellationToken),
         });
     }
 }

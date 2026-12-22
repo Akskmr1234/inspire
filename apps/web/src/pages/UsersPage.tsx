@@ -172,7 +172,9 @@ export function UsersPage(): React.JSX.Element {
 
       {users.isPending && <Spinner />}
       {users.isError && (
-        <p className="alert-error">{users.error.detail || users.error.code}</p>
+        <p role="alert" className="alert-error">
+          {users.error.detail || users.error.code}
+        </p>
       )}
 
       {users.data && (
@@ -827,7 +829,9 @@ function UserDialog({
       <CheckField label={t('users.active')} checked={active} onChange={setActive} />
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">
@@ -883,7 +887,9 @@ function ResetPasswordDialog({
       />
 
       {reset.isError && (
-        <p className="alert-error">{reset.error.detail || reset.error.code}</p>
+        <p role="alert" className="alert-error">
+          {reset.error.detail || reset.error.code}
+        </p>
       )}
 
       <div className="form-actions">

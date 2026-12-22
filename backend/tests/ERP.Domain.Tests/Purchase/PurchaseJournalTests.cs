@@ -325,6 +325,35 @@ public sealed class PurchaseJournalTests
     }
 
     [Fact]
+    public void What_is_never_in_stock_is_written_off_and_never_reaches_the_clearing_account()
+    {
+        // 300 of the 1,000 is for labour and consumables. The receipt put only the other 700
+        // into the clearing account, so clearing all of it would leave 300 there for good.
+        Books books = Books.ForVat();
+        PurchaseInvoice invoice = books.Buy(taxable: 1_000m, tax: 50m);
+
+        Voucher journal = books.Raise(invoice, expensed: 300m).Value;
+
+        Debit(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(700m);
+        Debit(journal, books.AccountFor(StockAccount.Consumption)).ShouldBe(300m);
+        Posted(journal, books.AccountFor(StockAccount.Variance)).ShouldBe(0m);
+        Balances(journal).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_purchase_of_nothing_but_services_leaves_the_clearing_account_alone()
+    {
+        Books books = Books.ForVat();
+        PurchaseInvoice invoice = books.Buy(taxable: 1_000m, tax: 50m);
+
+        Voucher journal = books.Raise(invoice, expensed: 1_000m).Value;
+
+        Posted(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(0m);
+        Debit(journal, books.AccountFor(StockAccount.Consumption)).ShouldBe(1_000m);
+        Balances(journal).ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_purchase_in_a_currency_the_firm_does_not_keep_its_books_in_is_refused()
     {
         // Where this bites hardest: an import is a purchase in somebody else's currency,
@@ -448,9 +477,12 @@ public sealed class PurchaseJournalTests
 
         public LedgerId OutputTaxLedger(TaxComponentType head) => _outputLedgers[head].Id;
 
-        public Result<Voucher> Raise(PurchaseInvoice invoice, decimal? heldAt = null) =>
+        public Result<Voucher> Raise(
+            PurchaseInvoice invoice,
+            decimal? heldAt = null,
+            decimal expensed = 0m) =>
             PurchaseJournal.Raise(
-                invoice, Accounts, TaxAccounts, Firm, Year, "JV/2026/0001", heldAt);
+                invoice, Accounts, TaxAccounts, Firm, Year, "JV/2026/0001", heldAt, expensed);
 
         public PurchaseInvoice Draft(
             CurrencyCode? currency = null,

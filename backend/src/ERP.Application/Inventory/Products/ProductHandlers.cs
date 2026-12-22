@@ -232,6 +232,15 @@ public sealed class CreateProductCommandHandler : ICommandHandler<CreateProductC
 
         product.SetArabicDescription(request.DescriptionArabic);
 
+        // With the product rather than by a second request after it: one refused then
+        // would leave a product that says nothing of what was asked for it.
+        Result tracked = product.SetTracking(request.TracksBatches, request.TracksSerialNumbers);
+
+        if (tracked.IsFailure)
+        {
+            return Result.Failure<Guid>(tracked.Error);
+        }
+
         if (request.BrandId is { } brandId)
         {
             Brand? brand = await _masters.FindBrandAsync(

@@ -88,6 +88,27 @@ describe('when the product loads', () => {
   });
 });
 
+describe('a service', () => {
+  it('says it is one, and asks for nothing that only goods on a shelf have', async () => {
+    const user = userEvent.setup();
+    getProduct.mockResolvedValue({
+      ...product,
+      description: 'Screen repair',
+      itemType: 2,
+    });
+    renderPage(<ProductEditor productId="p1" onClose={() => undefined} />);
+
+    await screen.findByText(/Screen repair/);
+    expect(screen.getAllByText('Service').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: /opening stock/i })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Details' }));
+    expect(screen.getByLabelText('Rack')).toBeTruthy();
+    expect(screen.queryByLabelText('Reorder level')).toBeNull();
+    expect(screen.queryByLabelText('Serial / IMEI')).toBeNull();
+  });
+});
+
 describe('when it will not load', () => {
   it('says why and still offers the way back to the list', async () => {
     const user = userEvent.setup();

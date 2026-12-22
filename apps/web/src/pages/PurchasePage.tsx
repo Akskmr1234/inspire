@@ -445,7 +445,11 @@ export function PurchasePage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && !viewing && <p className="alert-error">{error}</p>}
+            {error && !viewing && (
+              <p role="alert" className="alert-error">
+                {error}
+              </p>
+            )}
 
             {notice && !viewing && <p className="alert-success">{notice}</p>}
 
@@ -509,7 +513,6 @@ export function PurchasePage({
 
               return t('purchase.postedNotice', {
                 number: posted.number,
-                stock: posted.stockDocumentNumber,
                 total: moneyAlways(posted.total),
               });
             })

@@ -225,6 +225,18 @@ export function isPlainKind(kind: number): boolean {
 /** Which side an opening balance falls on, matching the API's EntrySide enum. */
 export const EntrySide = { debit: 1, credit: 2 } as const;
 
+/**
+ * What a party opened with, as their list shows it: below nought where it is on the side
+ * their kind does not usually open on - a customer who had paid in advance.
+ */
+export function openingOwed(
+  amount: number,
+  side: number | undefined,
+  usual: number,
+): number {
+  return side === undefined || side === usual ? amount : -amount;
+}
+
 /** A ledger with everything its form shows. */
 export interface LedgerDetail {
   readonly ledgerId: string;

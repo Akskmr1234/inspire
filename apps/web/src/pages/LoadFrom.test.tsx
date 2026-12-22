@@ -44,6 +44,7 @@ const { DOCUMENTS, LISTS } = vi.hoisted(() => {
     lines,
   });
   const gone = { ...ordered, notedQuantity: 8 };
+  const fitting = { ...ordered, lineNumber: 2, productId: 'fit', notedQuantity: 0 };
   const note = (number: string, type: number, party: string): object => ({
     id: number,
     number,
@@ -121,6 +122,8 @@ const { DOCUMENTS, LISTS } = vi.hoisted(() => {
       '/sales/orders/o1': order('SO/1', 2, [ordered]),
       '/sales/orders/o2': order('SO/2', 1, [ordered]),
       '/sales/orders/o3': order('SO/3', 2, [gone]),
+      '/sales/orders/o4': order('SO/4', 2, [fitting, ordered]),
+      '/sales/orders/o5': order('SO/5', 2, [fitting, gone]),
       '/purchase/orders/o1': order('PO/1', 2, [ordered]),
       '/sales/invoices/i1': invoice('SI/1', 4),
       '/sales/invoices/i2': invoice('SI/2', 10),
@@ -130,7 +133,12 @@ const { DOCUMENTS, LISTS } = vi.hoisted(() => {
       '/inventory/stock/documents/RN/1': note('RN/1', 13, 'su1'),
     } as Record<string, object>,
     LISTS: {
-      open: [row('o1', 'SO/1', 2), row('o3', 'SO/3', 2)],
+      open: [
+        row('o1', 'SO/1', 2),
+        row('o3', 'SO/3', 2),
+        row('o4', 'SO/4', 2),
+        row('o5', 'SO/5', 2),
+      ],
       drafts: [row('o2', 'SO/2', 1)],
       sales: [row('i1', 'SI/1', 2), row('i2', 'SI/2', 2)],
       purchases: [row('i1', 'PI/1', 2), row('i2', 'PI/2', 2)],
@@ -160,6 +168,13 @@ vi.mock('@/lib/api', async () => {
       if (clean === '/inventory/stock/documents' && query.includes('awaitingBill')) {
         const number = query.includes('type=13') ? 'RN/1' : 'DN/1';
         return [DOCUMENTS[`/inventory/stock/documents/${number}`]];
+      }
+      if (clean === '/inventory/products') {
+        const [paper] = fixtureFor(path) as readonly object[];
+        return [
+          paper,
+          { ...paper, id: 'fit', code: 'FIT', description: 'Fitting', itemType: 2 },
+        ];
       }
       if (clean === '/inventory/warehouses') {
         const [main] = fixtureFor(path) as readonly object[];
@@ -553,6 +568,19 @@ describe('a note loaded from an order', () => {
     // 55 each, less a tenth of the 20 off ten of them.
     await waitFor(() => expect(valueOf('Rate')).toBe('53'));
     expect(valueOf('Quantity')).toBe('5');
+  });
+
+  it('leaves a service for the bill, which is all that can carry one', async () => {
+    const user = userEvent.setup();
+    open(StockDocumentType.deliveryNote);
+
+    await load(user, 'Sales order', 'SO/4');
+
+    await waitFor(() => expect(valueOf('Quantity')).toBe('5'));
+    expect(screen.getAllByLabelText('Quantity')).toHaveLength(1);
+
+    await load(user, 'Sales order', 'SO/5');
+    expect(await screen.findByText(/^What is left on SO\/5 is services/)).toBeTruthy();
   });
 
   it('waits for the order to be confirmed', async () => {

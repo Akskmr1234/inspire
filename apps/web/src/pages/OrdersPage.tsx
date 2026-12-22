@@ -87,6 +87,8 @@ import {
   listSalesOrders,
   OrderStatus,
   SalesOrderKind,
+  updatePurchaseOrder,
+  updateSalesOrder,
   type SalesOrderDetail,
   type OrderChargeDetail,
   type OrderLineDetail,
@@ -102,6 +104,7 @@ import {
   useSettings,
   useTaxOn,
 } from '@/stores/settings';
+import { useSession } from '@/stores/session';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
 import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
@@ -111,6 +114,7 @@ import {
   keepingItsShare,
   leftToBill,
   openSalesOrders,
+  taxRateOf,
   type DiscountBasis,
 } from '@/lib/loadFrom';
 import { useEver } from '@/lib/useEver';
@@ -153,6 +157,7 @@ interface OrderRow {
 
 /** An order in full, read the same way. */
 interface OrderDocument {
+  readonly id: string;
   readonly number: string;
   readonly status: number;
   readonly date: string;
@@ -169,6 +174,8 @@ interface OrderDocument {
   readonly charges: readonly OrderChargeDetail[];
   /** The customer's or supplier's ledger. */
   readonly partyId: string;
+  readonly warehouseId: string;
+  readonly mode: number;
   /** The order as the server read it back, for printing; sales orders and quotations only. */
   readonly sales?: SalesOrderDetail;
 }
@@ -183,6 +190,8 @@ interface DraftLine {
   discount: string;
   /** What that discount was for, on a line loaded from a quotation. */
   discountFor?: DiscountBasis | undefined;
+  /** The unit a saved line was ordered in, which its quantity and rate are for. */
+  unitId?: string | undefined;
 }
 
 function emptyLine(taxRate: number): DraftLine {
@@ -193,6 +202,19 @@ function emptyLine(taxRate: number): DraftLine {
     rate: '',
     taxPercentage: String(taxRate),
     discount: '0',
+  };
+}
+
+/** A saved line, as it is entered. */
+function lineFrom(line: OrderLineDetail): DraftLine {
+  return {
+    key: crypto.randomUUID(),
+    productId: line.productId,
+    quantity: String(line.quantity),
+    rate: String(line.rate),
+    discount: String(line.discount),
+    taxPercentage: String(taxRateOf(line)),
+    unitId: line.unitId,
   };
 }
 
@@ -263,6 +285,8 @@ function OrdersPage({
   const [page, setPage] = useState(1);
 
   const [entering, setEntering] = useState(false);
+  // A saved draft being corrected, in the window it was entered in.
+  const [editing, setEditing] = useState<OrderDocument | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -482,7 +506,7 @@ function OrdersPage({
         type="search"
         value={search}
         onChange={(value) => narrow(setSearch)(value)}
-        placeholder={words('searchHint')}
+        placeholder={t(kind === 'sales' ? 'sales.searchHint' : 'orders.searchHint')}
       />
 
       <CheckField
@@ -508,7 +532,11 @@ function OrdersPage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && !viewing && <p className="alert-error">{error}</p>}
+            {error && !viewing && (
+              <p role="alert" className="alert-error">
+                {error}
+              </p>
+            )}
             {notice && !viewing && <p className="alert-success">{notice}</p>}
 
             <DataGrid
@@ -532,15 +560,21 @@ function OrdersPage({
         )}
       </ReportFrame>
 
-      {entering && (
+      {(entering || editing) && (
         <OrderEntryDialog
           kind={kind}
           quotation={quotation}
-          onClose={() => setEntering(false)}
+          {...(editing ? { editing } : {})}
+          onClose={() => {
+            setEntering(false);
+            setEditing(null);
+          }}
           onSaved={(message) => {
             setEntering(false);
+            setEditing(null);
             setNotice(message);
             void queryClient.invalidateQueries({ queryKey: [listKey] });
+            void queryClient.invalidateQueries({ queryKey: [`${kind}-orders-detail`] });
           }}
           onError={setError}
         />
@@ -556,6 +590,12 @@ function OrdersPage({
           onClose={() => {
             setViewing(null);
             setError(null);
+          }}
+          onEdit={(order) => {
+            setViewing(null);
+            setError(null);
+            setNotice(null);
+            setEditing(order);
           }}
           onConfirm={(id) =>
             run(async () => {
@@ -609,16 +649,19 @@ interface OrderHeaderDraft {
   narration: string;
 }
 
-/** Enters an order as a draft. */
+/** Enters an order as a draft, or corrects one that is still a draft. */
 function OrderEntryDialog({
   kind,
   quotation,
+  editing,
   onClose,
   onSaved,
   onError,
 }: {
   readonly kind: OrderKind;
   readonly quotation: boolean;
+  /** The draft being corrected; absent for a new one. */
+  readonly editing?: OrderDocument;
   readonly onClose: () => void;
   readonly onSaved: (message: string) => void;
   readonly onError: (message: string) => void;
@@ -634,15 +677,15 @@ function OrderEntryDialog({
 
   // A firm that charges no tax enters every order without it.
   const [mode, setMode] = useState<number>(
-    taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax,
+    editing?.mode ?? (taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax),
   );
   const [draft, setDraft] = useState<OrderHeaderDraft>({
-    date: currentDay(),
-    expectedOn: '',
-    partyId: '',
-    warehouseId: '',
-    referenceNumber: '',
-    narration: '',
+    date: editing?.date ?? currentDay(),
+    expectedOn: editing?.expectedOn ?? '',
+    partyId: editing?.partyId ?? '',
+    warehouseId: editing?.warehouseId ?? '',
+    referenceNumber: editing?.referenceNumber ?? '',
+    narration: editing?.narration ?? '',
   });
   // The number the series will issue this order, read without reserving it.
   const { next: nextNumber } = useNextNumber(
@@ -653,8 +696,16 @@ function OrderEntryDialog({
         : DocumentType.salesOrder,
     draft.date,
   );
-  const [lines, setLines] = useState<readonly DraftLine[]>([emptyLine(defaultTaxRate)]);
-  const [charges, setCharges] = useState<readonly DraftCharge[]>([]);
+  const [lines, setLines] = useState<readonly DraftLine[]>(() =>
+    editing ? editing.lines.map(lineFrom) : [emptyLine(defaultTaxRate)],
+  );
+  const [charges, setCharges] = useState<readonly DraftCharge[]>(() =>
+    (editing?.charges ?? []).map((charge) => ({
+      key: crypto.randomUUID(),
+      ledgerId: charge.ledgerId,
+      amount: String(charge.amount),
+    })),
+  );
   const [busy, setBusy] = useState(false);
   // Why the last save was refused, shown in the window the user is still in.
   const [failure, setFailure] = useState<string | null>(null);
@@ -714,9 +765,10 @@ function OrderEntryDialog({
     chargesOn || charges.some((charge) => Number(charge.amount) > 0),
   );
   const activeCharges = chargesShown ? charges : [];
+  // A saved order has the charges it was saved with, and none it was saved without.
   useDefaultCharges(
     kind === 'purchase' ? 'purchaseOrder' : 'salesOrder',
-    ledgers.data ?? [],
+    editing ? [] : (ledgers.data ?? []),
     setCharges,
     chargeSetup,
   );
@@ -881,6 +933,7 @@ function OrderEntryDialog({
           rate: Number(line.rate || 0),
           taxPercentage: taxOn ? Number(line.taxPercentage || 0) : 0,
           discount: Number(line.discount || 0),
+          ...(line.unitId ? { unitId: line.unitId } : {}),
         }));
 
       const chargeInput = activeCharges
@@ -901,14 +954,20 @@ function OrderEntryDialog({
         narration: draft.narration.trim() || null,
       };
 
+      const placed = { ...common, supplierLedgerId: draft.partyId };
+      const taken = {
+        ...common,
+        customerLedgerId: draft.partyId,
+        kind: quotation ? SalesOrderKind.quotation : SalesOrderKind.order,
+      };
       const header =
         kind === 'purchase'
-          ? await createPurchaseOrder({ ...common, supplierLedgerId: draft.partyId })
-          : await createSalesOrder({
-              ...common,
-              customerLedgerId: draft.partyId,
-              kind: quotation ? SalesOrderKind.quotation : SalesOrderKind.order,
-            });
+          ? await (editing
+              ? updatePurchaseOrder(editing.id, placed)
+              : createPurchaseOrder(placed))
+          : await (editing
+              ? updateSalesOrder(editing.id, taken)
+              : createSalesOrder(taken));
 
       if (!directSave) {
         onSaved(words('savedNotice', { number: header.number }));
@@ -954,6 +1013,7 @@ function OrderEntryDialog({
 
     return {
       productId: value,
+      unitId: undefined,
       // An order starts at the rate the master holds: cost for a purchase, retail for a
       // sale. Typed over freely — it is a starting point, not a price list.
       rate: String((kind === 'purchase' ? product?.cost : product?.retailRate) ?? ''),
@@ -982,7 +1042,11 @@ function OrderEntryDialog({
     lineAttention.attend('last', { focus: true });
   };
 
-  const documentTitle = kind === 'purchase' ? t('orders.newPurchase') : words('newSales');
+  const documentTitle = editing
+    ? t('purchase.editDocument', { number: editing.number })
+    : kind === 'purchase'
+      ? t('orders.newPurchase')
+      : words('newSales');
   const chargesAmount = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
   const orderTotal = totals.taxable + totals.tax + chargesAmount;
   const itemCount = lines.filter((line) => line.productId !== '').length;
@@ -1053,17 +1117,19 @@ function OrderEntryDialog({
     <InvoiceWindow
       title={documentTitle}
       onClose={onClose}
-      dirty={itemCount > 0 || draft.narration.trim() !== ''}
+      dirty={!editing && (itemCount > 0 || draft.narration.trim() !== '')}
     >
       <InvoiceHeader
         icon={<IconDocument className="size-5" />}
         title={documentTitle}
         subtitle={
-          kind === 'purchase'
-            ? t('invoice.newPurchaseOrder')
-            : quotation
-              ? t('invoice.newQuotation')
-              : t('invoice.newSalesOrder')
+          editing
+            ? t('invoice.editing', { number: editing.number })
+            : kind === 'purchase'
+              ? t('invoice.newPurchaseOrder')
+              : quotation
+                ? t('invoice.newQuotation')
+                : t('invoice.newSalesOrder')
         }
       />
 
@@ -1122,7 +1188,7 @@ function OrderEntryDialog({
 
             <Field label={words('number')}>
               <input
-                value={nextNumber ?? t('orders.numberOnSave')}
+                value={editing?.number ?? nextNumber ?? t('orders.numberOnSave')}
                 disabled
                 className="field-input"
               />
@@ -1505,6 +1571,7 @@ function OrderEntryDialog({
 
       <InvoiceActions
         start={
+          !editing &&
           referenceSources.length > 0 && (
             <LoadFromButton sources={referenceSources} onLoad={loadReference} />
           )
@@ -1547,6 +1614,7 @@ function OrderDialog({
   busy,
   outcome,
   onClose,
+  onEdit,
   onConfirm,
   onConvert,
   onClose_,
@@ -1558,6 +1626,8 @@ function OrderDialog({
   /** What came of the last button pressed here. */
   readonly outcome: React.ReactNode;
   readonly onClose: () => void;
+  /** Opens a draft in the window it was entered in. */
+  readonly onEdit: (order: OrderDocument) => void;
   readonly onConfirm: (id: string) => void;
   readonly onConvert: (id: string) => void;
   /** Closes the order short, or cancels it. Named apart from the dialog's own close. */
@@ -1566,6 +1636,7 @@ function OrderDialog({
   const { t } = useTranslation();
   const words = useOrderWords(quotation);
   const [reason, setReason] = useState('');
+  const mayEdit = useSession((state) => state.can)(`${kind}:order:edit`);
 
   const query = useQuery<OrderDocument, ApiError>({
     queryKey: [`${kind}-orders-detail`, id],
@@ -1574,6 +1645,7 @@ function OrderDialog({
         const found = await getPurchaseOrder(id);
 
         return {
+          id,
           number: found.header.number,
           status: found.header.status,
           date: found.date,
@@ -1589,12 +1661,15 @@ function OrderDialog({
           lines: found.lines,
           charges: found.charges,
           partyId: found.supplierLedgerId,
+          warehouseId: found.warehouseId,
+          mode: found.mode,
         };
       }
 
       const found = await getSalesOrder(id);
 
       return {
+        id,
         number: found.header.number,
         status: found.header.status,
         date: found.date,
@@ -1610,6 +1685,8 @@ function OrderDialog({
         lines: found.lines,
         charges: found.charges,
         partyId: found.customerLedgerId,
+        warehouseId: found.warehouseId,
+        mode: found.mode,
         sales: found,
       };
     },
@@ -1849,6 +1926,11 @@ function OrderDialog({
               </>
             )}
           <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
+          {order?.status === OrderStatus.draft && mayEdit && (
+            <ModalButton disabled={busy} onClick={() => onEdit(order)}>
+              {t('purchase.edit')}
+            </ModalButton>
+          )}
           {order?.status === OrderStatus.draft && (
             <ModalButton primary disabled={busy} onClick={() => onConfirm(id)}>
               {words('confirm')}

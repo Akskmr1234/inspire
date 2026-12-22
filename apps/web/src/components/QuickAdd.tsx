@@ -147,6 +147,8 @@ function QuickAddForm({
         return (
           await createCustomer({
             ...common,
+            // As the full window starts out: receipts can then be set against their bills.
+            terms: { isBillWise: true },
             ...(mobile.trim() ? { contact: { mobileNumber: mobile.trim() } } : {}),
           })
         ).customerId;
@@ -156,6 +158,7 @@ function QuickAddForm({
         return (
           await createSupplier({
             ...common,
+            terms: { isBillWise: true },
             ...(mobile.trim() ? { contact: { mobileNumber: mobile.trim() } } : {}),
           })
         ).supplierId;

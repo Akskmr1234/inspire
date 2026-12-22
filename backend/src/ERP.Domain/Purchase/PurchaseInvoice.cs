@@ -938,7 +938,9 @@ public abstract class PurchaseInvoice
     }
 
     /// <summary>Names what the posting produced: the receipt, the bill and the journal.</summary>
-    /// <param name="stockDocumentId">The stock document the goods moved on.</param>
+    /// <param name="stockDocumentId">
+    /// The stock document the goods moved on, or null where nothing bought is kept in stock.
+    /// </param>
     /// <param name="billId">
     /// The bill now owed to the supplier, where one was raised. A return raises none - it
     /// debits an existing debt rather than creating one.
@@ -952,7 +954,7 @@ public abstract class PurchaseInvoice
     /// to overwrite the first.
     /// </remarks>
     public Result RecordPosting(
-        StockDocumentId stockDocumentId,
+        StockDocumentId? stockDocumentId,
         BillId? billId,
         VoucherId journalVoucherId)
     {

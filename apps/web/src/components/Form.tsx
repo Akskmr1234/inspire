@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { cloneElement, isValidElement, useId } from 'react';
 import { SearchSelect } from '@/components/SearchSelect';
 import clsx from 'clsx';
 
@@ -44,13 +44,27 @@ export function Field({
   readonly hint?: string;
   /** Shown under the control, and expected to have made the control red too. */
   readonly error?: string | undefined;
+  /** The control the caption names; worked out where the field holds just the one. */
   readonly htmlFor?: string;
   readonly className?: string | undefined;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
+  const ownId = useId();
+  // A box of the browser's own put straight inside is tied to its caption, so a screen
+  // reader says what it is for. A picker names itself.
+  const box =
+    htmlFor === undefined &&
+    isValidElement<{ readonly id?: string }>(children) &&
+    (children.type === 'input' ||
+      children.type === 'select' ||
+      children.type === 'textarea')
+      ? children
+      : null;
+  const controlId = box ? (box.props.id ?? ownId) : htmlFor;
+
   return (
     <div className={clsx('field', className)}>
-      <label htmlFor={htmlFor} className="field-label">
+      <label htmlFor={controlId} className="field-label">
         {label}
         {required && (
           <span aria-hidden="true" className="field-required">
@@ -64,7 +78,7 @@ export function Field({
         )}
       </label>
 
-      {children}
+      {box && controlId ? cloneElement(box, { id: controlId }) : children}
 
       {error ? (
         <p className="field-message-error flex items-center gap-1">

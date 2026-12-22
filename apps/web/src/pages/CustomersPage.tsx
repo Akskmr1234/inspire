@@ -12,6 +12,7 @@ import {
   SelectField,
   TextField,
 } from '@/components/Form';
+import { OpeningSideField } from '@/components/OpeningSideField';
 import { SearchSelect } from '@/components/SearchSelect';
 import type { GridColumn } from '@/components/DataGrid';
 import {
@@ -34,6 +35,7 @@ import {
 } from '@/lib/places';
 import { ActiveBadge } from '@/components/StatusBadge';
 import type { ApiError } from '@/lib/api';
+import { EntrySide, openingOwed } from '@/lib/ledgers';
 import { moneyAlways } from '@/lib/money';
 import {
   collect,
@@ -174,9 +176,11 @@ export function CustomersPage(): React.JSX.Element {
     {
       key: 'openingBalance',
       header: t('customers.openingBalance'),
-      value: (row) => row.openingBalance,
+      // Below nought where they had paid in advance.
+      value: (row) => openingOwed(row.openingBalance, row.openingSide, EntrySide.debit),
       numeric: true,
-      render: (row) => moneyAlways(row.openingBalance),
+      render: (row) =>
+        moneyAlways(openingOwed(row.openingBalance, row.openingSide, EntrySide.debit)),
       hiddenByDefault: true,
     },
     {
@@ -307,6 +311,7 @@ interface CustomerDraft {
   creditDays: string;
   creditLimit: string;
   openingBalance: string;
+  openingSide: number;
   sendsSms: boolean;
   printTemplate: string;
   printCopies: string;
@@ -349,6 +354,7 @@ function draftFrom(
         ? ''
         : String(existing.terms.creditLimit),
     openingBalance: existing ? String(existing.openingBalance) : '',
+    openingSide: existing?.openingSide ?? EntrySide.debit,
     sendsSms: profile?.sendsSms ?? false,
     printTemplate: print?.template ?? '',
     printCopies: print?.copies ? String(print.copies) : '',
@@ -598,6 +604,7 @@ function CustomerForm({
           taxDetails,
           profile,
           openingBalance,
+          openingSide: draft.openingSide,
         });
 
         await savePrint(existing.customerId);
@@ -615,6 +622,7 @@ function CustomerForm({
         taxDetails,
         profile,
         openingBalance,
+        openingSide: draft.openingSide,
       });
 
       if (created?.customerId) {
@@ -880,6 +888,11 @@ function CustomerForm({
           onChange={(value) => set('openingBalance', value)}
           error={errors['openingBalance']}
           placeholder={moneyAlways(0)}
+        />
+
+        <OpeningSideField
+          value={draft.openingSide}
+          onChange={(side) => set('openingSide', side)}
         />
 
         <Section title={t('customers.sectionPrint')} />

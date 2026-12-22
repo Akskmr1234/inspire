@@ -157,7 +157,7 @@ internal static class StockJournal
         }
 
         Result posted = AddLine(
-            journal, inventoryLedger.Value, inventory, $"{document.Type} {document.Number}");
+            journal, inventoryLedger.Value, inventory, $"{document.Type.AsHeading()} {document.Number}");
 
         if (posted.IsFailure)
         {
@@ -176,7 +176,7 @@ internal static class StockJournal
             // The other side, so the sign is inverted: goods into stock come out of
             // whatever account paid for them.
             Result counterPosted = AddLine(
-                journal, counter.Value, -amount, $"{document.Type} {document.Number}");
+                journal, counter.Value, -amount, $"{document.Type.AsHeading()} {document.Number}");
 
             if (counterPosted.IsFailure)
             {

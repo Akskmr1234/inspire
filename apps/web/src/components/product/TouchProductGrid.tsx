@@ -96,6 +96,7 @@ export function TouchProductGrid({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('sales.searchCatalog')}
+          aria-label={t('sales.search')}
           className="field-input-sm w-full ps-9 pe-8 bg-surface text-xs"
         />
         {search && (

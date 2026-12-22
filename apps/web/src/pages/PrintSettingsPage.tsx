@@ -65,7 +65,9 @@ export function PrintSettingsPage(): React.JSX.Element {
       <section className="page">
         <PageHeading title={t('printing.settingsTitle')} />
         {error ? (
-          <p className="alert-error">{error.detail || error.code}</p>
+          <p role="alert" className="alert-error">
+            {error.detail || error.code}
+          </p>
         ) : (
           <Spinner />
         )}
@@ -104,7 +106,9 @@ export function PrintSettingsPage(): React.JSX.Element {
 
       {saved && <p className="alert-success">{t('printing.savedNotice')}</p>}
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       {/*

@@ -48,6 +48,16 @@ public sealed record CreateSalesOrderCommand(
     string? Narration = null,
     SalesOrderKind Kind = SalesOrderKind.Order) : ICommand<SalesOrderResponse>, ITransactional;
 
+/// <summary>Corrects a draft order or quotation, keeping its number.</summary>
+/// <param name="SalesOrderId">The order.</param>
+/// <param name="Changes">The order as it should be: header, lines and charges, in full.</param>
+/// <remarks>
+/// Only a draft. A confirmed order is one the customer was told of, and invoices and
+/// delivery notes count against its lines: it is closed, and entered again.
+/// </remarks>
+public sealed record UpdateSalesOrderCommand(Guid SalesOrderId, CreateSalesOrderCommand Changes)
+    : ICommand<SalesOrderResponse>, ITransactional;
+
 /// <summary>Confirms a draft order, so invoices may be raised from it.</summary>
 /// <param name="SalesOrderId">The order.</param>
 public sealed record ConfirmSalesOrderCommand(Guid SalesOrderId)
@@ -283,6 +293,17 @@ public sealed class CreateSalesOrderCommandValidator : AbstractValidator<CreateS
                 .InclusiveBetween(0m, 100m)
                 .WithMessage("A tax rate runs from 0 to 100 per cent.");
         });
+    }
+}
+
+/// <summary>Validates <see cref="UpdateSalesOrderCommand"/>.</summary>
+public sealed class UpdateSalesOrderCommandValidator : AbstractValidator<UpdateSalesOrderCommand>
+{
+    /// <summary>Initialises a new instance of the <see cref="UpdateSalesOrderCommandValidator"/> class.</summary>
+    public UpdateSalesOrderCommandValidator()
+    {
+        RuleFor(c => c.SalesOrderId).NotEqual(Guid.Empty);
+        RuleFor(c => c.Changes).NotNull().SetValidator(new CreateSalesOrderCommandValidator());
     }
 }
 

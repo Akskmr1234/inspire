@@ -644,6 +644,7 @@ function RmaForm({
         />
 
         <BarcodeScan
+          goodsOnly
           products={products.data ?? []}
           onScan={(product) => {
             const next = addScanned(lines, product, () => ({
@@ -710,6 +711,7 @@ function RmaForm({
                     </td>
                     <td data-label={t('stock.quantity')} className="px-2 py-1">
                       <input
+                        aria-label={t('stock.quantity')}
                         type="number"
                         step="any"
                         min="0"
@@ -722,6 +724,7 @@ function RmaForm({
                     </td>
                     <td data-label={t('rma.serial')} className="px-2 py-1">
                       <input
+                        aria-label={t('rma.serial')}
                         value={line.serialNumber}
                         onChange={(event) =>
                           updateLine(line.key, { serialNumber: event.target.value })
@@ -731,6 +734,7 @@ function RmaForm({
                     </td>
                     <td data-label={t('rma.lineReason')} className="px-2 py-1">
                       <input
+                        aria-label={t('rma.lineReason')}
                         value={line.reason}
                         onChange={(event) =>
                           updateLine(line.key, { reason: event.target.value })

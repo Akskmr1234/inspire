@@ -8,7 +8,7 @@ import { ProductThumbnail } from '@/components/product/ProductThumbnail';
 import { useCurrency } from '@/lib/currency';
 import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
-import type { ProductSummary } from '@/lib/products';
+import { ItemType, type ProductSummary } from '@/lib/products';
 import type { StockOnHandRow } from '@/lib/stock';
 import { moneyAlways, useMoney } from '@/lib/money';
 import { setupName, type ChargeDocument, type ChargeSetup } from '@/lib/charges';
@@ -79,8 +79,9 @@ export function productOption(
     // What is actually in stock, which is the question the picker was silently
     // refusing to answer: a buyer choosing what to reorder and a storekeeper
     // choosing what to send back both need it, and both were opening the stock
-    // report in another tab to get it.
-    ...(onHand === undefined
+    // report in another tab to get it. A service is never in stock, so a nought beside
+    // it would only read as having run out.
+    ...(onHand === undefined || product.itemType !== ItemType.stock
       ? {}
       : { meta: `${onHand.toLocaleString(undefined, { maximumFractionDigits: 3 })}` }),
     keywords: product.descriptionArabic ?? '',

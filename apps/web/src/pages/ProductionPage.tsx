@@ -890,6 +890,7 @@ function RunLines({
         {actions}
       </LinesHeading>
       <BarcodeScan
+        goodsOnly
         products={products}
         onScan={(product) => {
           const next = addScanned(lines, product, () => ({

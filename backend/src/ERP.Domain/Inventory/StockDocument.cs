@@ -523,7 +523,7 @@ public sealed class StockDocument
         {
             return Result.Failure<StockDocumentLine>(Error.Validation(
                 "StockDocument.QuantityNegative",
-                $"A {Type} line must be for a positive quantity. Use the opposite " +
+                $"Every line of this {Type.InWords()} must be for a positive quantity. Use the opposite " +
                 $"document type rather than a negative quantity."));
         }
 
@@ -540,7 +540,7 @@ public sealed class StockDocument
         {
             return Result.Failure<StockDocumentLine>(Error.Validation(
                 "StockDocument.RateNotAllowed",
-                $"A {Type} is valued at what the goods already cost, so a rate " +
+                $"This {Type.InWords()} is valued at what the goods already cost, so a rate " +
                 $"cannot be given."));
         }
 

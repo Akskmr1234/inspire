@@ -234,7 +234,11 @@ function FileSource({
         />
       </label>
 
-      {error && <p className="alert-error">{error}</p>}
+      {error && (
+        <p role="alert" className="alert-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -327,7 +331,11 @@ function DatabaseSource({
       </div>
       <p className="text-xs text-ink-muted">{t('importData.userHint')}</p>
 
-      {read.isError && <p className="alert-error">{errorText(read.error)}</p>}
+      {read.isError && (
+        <p role="alert" className="alert-error">
+          {errorText(read.error)}
+        </p>
+      )}
 
       <div className="flex justify-end">
         <button type="submit" disabled={!ready} className="btn-primary max-sm:w-full">
@@ -649,7 +657,11 @@ function ImportRun({
           </h3>
 
           {finished && <p className="alert-success">{t('importData.finished')}</p>}
-          {failed && <p className="alert-error">{t('importData.failed')}</p>}
+          {failed && (
+            <p role="alert" className="alert-error">
+              {t('importData.failed')}
+            </p>
+          )}
           {stopped && <p className="alert-warn">{t('importData.stopped')}</p>}
 
           <ul className="divide-y divide-line">
@@ -788,7 +800,11 @@ function StepRow({
         </p>
       )}
 
-      {state.error && <p className="alert-error">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="alert-error">
+          {state.error}
+        </p>
+      )}
 
       {state.warnings.length > 0 && (
         <details className="text-xs">

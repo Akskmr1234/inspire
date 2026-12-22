@@ -1165,7 +1165,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     }
 
     /// <summary>Names what the posting produced: the issue, the bill and the journal.</summary>
-    /// <param name="stockDocumentId">The stock document the goods moved on.</param>
+    /// <param name="stockDocumentId">
+    /// The stock document the goods moved on, or null where there were none to move: labour
+    /// and other services are sold without ever having been on a shelf.
+    /// </param>
     /// <param name="billId">
     /// The bill the customer now owes, where one was raised. A return raises none - it
     /// credits a debt rather than creating one, and where it names no invoice the credit
@@ -1186,7 +1189,7 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// </para>
     /// </remarks>
     public Result RecordPosting(
-        StockDocumentId stockDocumentId,
+        StockDocumentId? stockDocumentId,
         BillId? billId,
         VoucherId? journalVoucherId)
     {

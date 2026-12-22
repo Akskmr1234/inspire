@@ -37,7 +37,7 @@ import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import { SalesPaymentMode } from '@/lib/sales';
+import { counterAccount, SalesPaymentMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
@@ -409,6 +409,12 @@ function JobCardForm({
   const navigate = useNavigate();
   const can = useSession((state) => state.can);
   const defaultCustomerId = useSettings((state) => state.defaultCustomerId);
+  const defaultCashLedgerId = useSettings((state) => state.defaultCashLedgerId);
+  const defaultBankLedgerId = useSettings((state) => state.defaultBankLedgerId);
+  const allOnlineTypes = useSettings((state) => state.onlinePaymentTypes);
+  const onlineTypes = allOnlineTypes.filter(
+    (type) => type.active && type.name.trim() !== '',
+  );
   const godownsOn = useGodownsOn();
 
   const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
@@ -616,9 +622,28 @@ function JobCardForm({
       if (editable && !linesLocked) {
         await updateJobCard(card.summary.id, input());
       }
+      // As on a sale: cash, card and online pay the whole bill, and credit none of it.
+      // The invoice it opens on is a draft, where that can still be changed.
+      const online =
+        draft.paymentMode === SalesPaymentMode.online && onlineTypes.length === 1
+          ? onlineTypes[0]
+          : undefined;
+      const into = counterAccount(
+        draft.paymentMode,
+        ledgers.data ?? (await ledgers.refetch()).data ?? [],
+        {
+          online: online?.ledgerId,
+          bank: defaultBankLedgerId,
+          cash: defaultCashLedgerId,
+        },
+      );
       const raised = await billJobCard(
         card.summary.id,
         card.customerLedgerId ? null : billTo || null,
+        {
+          ...(into ? { paidInFull: true, receivedIntoLedgerId: into } : {}),
+          ...(online ? { onlinePaymentType: online.name } : {}),
+        },
       );
       await refresh();
       navigate(`/sales/invoices?open=${raised.salesInvoiceId}`);
@@ -1045,6 +1070,7 @@ function JobCardForm({
                     </td>
                     <td data-label={t('stock.quantity')} className="px-2 py-1">
                       <input
+                        aria-label={t('stock.quantity')}
                         type="number"
                         step="any"
                         min="0"
@@ -1058,6 +1084,7 @@ function JobCardForm({
                     </td>
                     <td data-label={t('service.rate')} className="px-2 py-1">
                       <input
+                        aria-label={t('service.rate')}
                         type="number"
                         step="any"
                         min="0"
@@ -1078,6 +1105,7 @@ function JobCardForm({
                     </td>
                     <td data-label={t('stock.remarks')} className="px-2 py-1">
                       <input
+                        aria-label={t('stock.remarks')}
                         value={line.remarks}
                         disabled={locked}
                         onChange={(event) =>

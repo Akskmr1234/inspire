@@ -101,7 +101,11 @@ export function RolesPage(): React.JSX.Element {
         </p>
       )}
 
-      {failure && <p className="alert-error">{failure.detail || failure.code}</p>}
+      {failure && (
+        <p role="alert" className="alert-error">
+          {failure.detail || failure.code}
+        </p>
+      )}
       {(roles.isPending || permissions.isPending || menu.isPending) && <Spinner />}
 
       {roles.data && permissions.data && menu.data && (
@@ -349,7 +353,7 @@ function RoleEditor({
       )}
 
       {(save.error ?? remove.error) && (
-        <p className="alert-error">
+        <p role="alert" className="alert-error">
           {(save.error ?? remove.error)?.detail || (save.error ?? remove.error)?.code}
         </p>
       )}

@@ -68,7 +68,9 @@ export function AgentsPage(): React.JSX.Element {
       <PageHeading title={t('agents.title')} />
 
       {ledgers.isError && (
-        <p className="alert-error">{ledgers.error.detail || ledgers.error.code}</p>
+        <p role="alert" className="alert-error">
+          {ledgers.error.detail || ledgers.error.code}
+        </p>
       )}
 
       <DataGrid

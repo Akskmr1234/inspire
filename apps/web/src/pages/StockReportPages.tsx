@@ -1117,6 +1117,7 @@ export function SerialStockPage(): React.JSX.Element {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('stock.serialSearch')}
+          aria-label={t('sales.search')}
           className="field-input"
         />
       </div>

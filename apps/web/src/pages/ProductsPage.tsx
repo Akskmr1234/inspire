@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { useBatchRules } from '@/components/BatchPick';
 import { Modal } from '@/components/Modal';
 import { useSerialNumbersEnabled } from '@/components/SerialNumbers';
 import { ReportFrame } from '@/components/ReportFrame';
@@ -20,12 +21,7 @@ import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import type { BrandSummary, CategorySummary, UnitSummary } from '@/lib/inventory';
 import type { TaxRate } from '@/lib/taxRates';
-import {
-  createProduct,
-  listProducts,
-  saveProductTab,
-  type ProductSummary,
-} from '@/lib/products';
+import { createProduct, listProducts, type ProductSummary } from '@/lib/products';
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
 import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
@@ -334,34 +330,9 @@ export function ProductsPage(): React.JSX.Element {
           <AddProduct
             busy={mutation.isPending}
             onCancel={() => setAdding(false)}
-            onSubmit={(body, mode, tracksSerialNumbers) => {
+            onSubmit={(body, mode) => {
               setError(null);
-              mutation.mutate({
-                action: async () => {
-                  const id = await createProduct(body);
-                  if (tracksSerialNumbers && id) {
-                    try {
-                      const cast = body as { stockUnitId: string };
-                      await saveProductTab(id, 'stocking', {
-                        purchaseUnitId: cast.stockUnitId,
-                        salesUnitId: cast.stockUnitId,
-                        minimumLevel: 0,
-                        reorderLevel: 0,
-                        maximumLevel: 0,
-                        movement: 0,
-                        tracksBatches: false,
-                        tracksSerialNumbers: true,
-                        shelfLifeDays: null,
-                        isPacking: false,
-                      });
-                    } catch {
-                      // Non-fatal
-                    }
-                  }
-                  return id;
-                },
-                mode,
-              });
+              mutation.mutate({ action: () => createProduct(body), mode });
             }}
           />
         </Modal>
@@ -387,11 +358,7 @@ function AddProduct({
 }: {
   readonly busy: boolean;
   readonly onCancel: () => void;
-  readonly onSubmit: (
-    body: object,
-    mode: 'save' | 'detail',
-    tracksSerialNumbers: boolean,
-  ) => void;
+  readonly onSubmit: (body: object, mode: 'save' | 'detail') => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const cursor = useMasterCursor('products');
@@ -413,6 +380,11 @@ function AddProduct({
   const [brandId, setBrandId] = useState(defaultBrandId ?? '');
   const [taxSlabId, setTaxSlabId] = useState('');
   const [itemType, setItemType] = useState(String(defaultItemType ?? 1));
+  // Only goods kept on a shelf can be tracked: a service has no unit to carry a number
+  // and no batch to expire.
+  const stocked = itemType === '1';
+  const [tracksBatches, setTracksBatches] = useState(false);
+  const batchesOn = useBatchRules().managed;
   const [tracksSerialNumbers, setTracksSerialNumbers] = useState(false);
   const serialsOn = useSerialNumbersEnabled();
   const [costingMethod, setCostingMethod] = useState('1');
@@ -513,9 +485,10 @@ function AddProduct({
           otherRate: amount(otherRate),
           maximumRetailPrice: amount(mrp),
         },
+        tracksBatches: stocked && batchesOn && tracksBatches,
+        tracksSerialNumbers: stocked && serialsOn && tracksSerialNumbers,
       },
       mode,
-      tracksSerialNumbers,
     );
   };
 
@@ -655,16 +628,31 @@ function AddProduct({
           min={0}
         />
 
-        {/* Offered only where the firm has switched serial numbers on in Settings. */}
-        {serialsOn && (
-          <label className="field-check sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={tracksSerialNumbers}
-              onChange={(e) => setTracksSerialNumbers(e.target.checked)}
-            />
-            {t('products.tracksSerialNumbers')}
-          </label>
+        {/* Offered only where the firm has switched them on in Settings. Batches are asked
+            for here because a product that already holds stock can't be put on them. */}
+        {stocked && (batchesOn || serialsOn) && (
+          <div className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
+            {batchesOn && (
+              <label className="field-check">
+                <input
+                  type="checkbox"
+                  checked={tracksBatches}
+                  onChange={(e) => setTracksBatches(e.target.checked)}
+                />
+                {t('products.tracksBatches')}
+              </label>
+            )}
+            {serialsOn && (
+              <label className="field-check">
+                <input
+                  type="checkbox"
+                  checked={tracksSerialNumbers}
+                  onChange={(e) => setTracksSerialNumbers(e.target.checked)}
+                />
+                {t('products.tracksSerialNumbers')}
+              </label>
+            )}
+          </div>
         )}
       </div>
 

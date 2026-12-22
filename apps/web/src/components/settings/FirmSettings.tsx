@@ -75,7 +75,9 @@ export function FirmSettings(): React.JSX.Element {
         {notice && <p className="alert-success">{notice}</p>}
         {warning && <p className="alert-warn">{warning}</p>}
         {firms.isError && (
-          <p className="alert-error">{firms.error.detail || firms.error.code}</p>
+          <p role="alert" className="alert-error">
+            {firms.error.detail || firms.error.code}
+          </p>
         )}
 
         {firms.isPending ? (
@@ -250,7 +252,11 @@ function CopyMastersDialog({
         disabled={copy.isPending}
       />
 
-      {copy.isError && <p className="alert-error">{errorText(copy.error)}</p>}
+      {copy.isError && (
+        <p role="alert" className="alert-error">
+          {errorText(copy.error)}
+        </p>
+      )}
 
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>
@@ -420,7 +426,9 @@ function FirmDialog({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">

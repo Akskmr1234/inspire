@@ -69,6 +69,56 @@ export function voucherTypeKey(type: number | string | null | undefined): string
 /** The voucher statuses, keyed by wire value. */
 export const VoucherStatus = { draft: 1, posted: 2, cancelled: 3 } as const;
 
+/** The transaction that wrote a voucher, where one did. */
+export interface VoucherOrigin {
+  /** Its kind as the server names it: Sales, SalesReturn, Purchase, PurchaseReceipt… */
+  readonly type: string;
+  readonly id: string;
+  readonly number: string;
+  readonly isStockDocument: boolean;
+  /**
+   * Whether the entry is that transaction's alone to change: the journal behind an
+   * invoice is, and the receipt taken with it can still be corrected as a receipt.
+   */
+  readonly ownsEntry: boolean;
+}
+
+/** Whether a voucher can be corrected or cancelled as itself. */
+export function isOpenToChange(voucher: {
+  readonly status: number;
+  readonly origin?: VoucherOrigin | null;
+}): boolean {
+  return voucher.status !== VoucherStatus.cancelled && !voucher.origin?.ownsEntry;
+}
+
+/** Where the document behind a voucher opens, and what somebody needs to see it there. */
+export function originPlace(
+  origin: VoucherOrigin,
+): { readonly to: string; readonly permission: string } | null {
+  if (origin.isStockDocument) {
+    return {
+      to: `/inventory/stock?open=${origin.id}`,
+      permission: 'inventory:stock-adjustment:view',
+    };
+  }
+
+  const screen = {
+    Sales: '/sales/invoices',
+    SalesReturn: '/sales/returns',
+    Purchase: '/purchase/invoices',
+    PurchaseReturn: '/purchase/returns',
+  }[origin.type];
+
+  return screen === undefined
+    ? null
+    : {
+        to: `${screen}?open=${origin.id}`,
+        permission: screen.startsWith('/sales')
+          ? 'sales:invoice:view'
+          : 'purchase:invoice:view',
+      };
+}
+
 /** One voucher on a list. */
 export interface VoucherListLine {
   readonly voucherId: string;
@@ -86,6 +136,7 @@ export interface VoucherListLine {
   readonly debitLedgers: string | null;
   /** The ledgers credited, by name. */
   readonly creditLedgers: string | null;
+  readonly origin?: VoucherOrigin | null;
 }
 
 export interface VoucherList {
@@ -166,6 +217,7 @@ export interface VoucherDetail {
   }[];
   readonly settlements?: readonly VoucherSettlement[] | null;
   readonly cheques?: readonly VoucherCheque[] | null;
+  readonly origin?: VoucherOrigin | null;
 }
 
 export function getVoucher(voucherId: string): Promise<VoucherDetail> {

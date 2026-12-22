@@ -42,6 +42,8 @@ export interface SupplierSummary {
   readonly taxDetails: SupplierTaxDetails;
   readonly currency: string;
   readonly openingBalance: number;
+  /** An `EntrySide`: credit where it was owed to them, debit where they had been paid in advance. */
+  readonly openingSide?: number;
   readonly isActive: boolean;
   /** The firm's Primary supplier: the default a purchase starts with, kept off the master list. */
   readonly isPrimary?: boolean;
@@ -56,6 +58,7 @@ export interface SupplierInput {
   readonly terms?: Partial<SupplierTerms>;
   readonly taxDetails?: Partial<SupplierTaxDetails>;
   readonly openingBalance?: number;
+  readonly openingSide?: number;
 }
 
 /** Lists suppliers, or finds one by code, name or number. */
@@ -80,10 +83,13 @@ export async function createSupplier(input: SupplierInput): Promise<SupplierSumm
   });
 }
 
-/** Changes a supplier's details. The code is not among them. */
+/**
+ * Changes a supplier's details. The code is not among them; the opening balance is, for
+ * one typed wrongly when the supplier was created.
+ */
 export async function updateSupplier(
   supplierId: string,
-  input: Omit<SupplierInput, 'code' | 'openingBalance'>,
+  input: Omit<SupplierInput, 'code'>,
 ): Promise<SupplierSummary> {
   return request<SupplierSummary>(`/purchase/suppliers/${supplierId}`, {
     method: 'PUT',

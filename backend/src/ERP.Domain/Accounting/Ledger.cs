@@ -389,6 +389,24 @@ public sealed class Ledger : AggregateRoot<LedgerId>, IFirmScoped, IAuditable, I
         return Result.Success();
     }
 
+    /// <summary>Corrects what the ledger opened with, leaving what is not given as it is.</summary>
+    /// <param name="amount">The amount, or <see langword="null"/> to keep it.</param>
+    /// <param name="side">The side, or <see langword="null"/> to keep it.</param>
+    /// <param name="usual">The side a ledger of its kind opens on.</param>
+    /// <returns>Success, or a validation failure.</returns>
+    /// <remarks>
+    /// A party can open on the side its kind does not - a customer who had paid in advance -
+    /// so an amount corrected without saying the side is not taken for the usual one.
+    /// </remarks>
+    public Result CorrectOpeningBalance(decimal? amount, EntrySide? side, EntrySide usual) =>
+        SetOpeningBalance(amount ?? OpeningBalance, side ?? OpeningSideOr(usual));
+
+    /// <summary>The side the ledger opened on, or the usual one where it opened with nothing.</summary>
+    /// <param name="usual">The side a ledger of its kind opens on.</param>
+    /// <returns>The side.</returns>
+    public EntrySide OpeningSideOr(EntrySide usual) =>
+        OpeningBalance == 0m ? usual : OpeningBalanceSide;
+
     /// <summary>Records the credit terms agreed with a party.</summary>
     /// <param name="creditLimit">The limit, or <see langword="null"/> for none.</param>
     /// <param name="creditDays">The period in days, or <see langword="null"/> for none.</param>

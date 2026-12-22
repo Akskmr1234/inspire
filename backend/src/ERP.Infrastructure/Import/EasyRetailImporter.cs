@@ -1034,7 +1034,9 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
 
         foreach (ErLedger source in request.Ledgers)
         {
-            decimal balance = Math.Round(source.Balance, 2, MidpointRounding.AwayFromZero);
+            // To the firm's own smallest unit: a dinar has a thousand fils, not a hundred.
+            decimal balance = Math.Round(
+                source.Balance, firm.BaseCurrency.DecimalPlaces, MidpointRounding.AwayFromZero);
 
             if (links.Find("ledger", Key(source.Id)) is { } ledgerId && ledgers.ContainsKey(ledgerId))
             {
@@ -1043,7 +1045,7 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
             else if (balance != 0m)
             {
                 unlinked += balance;
-                tally.Warn($"Ledger '{source.Name}' has a balance of {balance.ToString("N2", CultureInfo.InvariantCulture)} but was not imported; it is included in the difference.");
+                tally.Warn($"Ledger '{source.Name}' has a balance of {balance.ToString($"N{firm.BaseCurrency.DecimalPlaces}", CultureInfo.InvariantCulture)} but was not imported; it is included in the difference.");
             }
         }
 
@@ -1092,7 +1094,7 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
         if (difference != 0m)
         {
             tally.Warn(
-                $"EasyRetail's opening balances were out by {Math.Abs(difference).ToString("N2", CultureInfo.InvariantCulture)} "
+                $"EasyRetail's opening balances were out by {Math.Abs(difference).ToString($"N{firm.BaseCurrency.DecimalPlaces}", CultureInfo.InvariantCulture)} "
                 + $"{(difference > 0m ? "on the credit side" : "on the debit side")}{(unlinked != 0m ? ", with the ledgers not imported" : string.Empty)}. "
                 + "The difference is on the ledger 'Opening balance difference' for an accountant to clear.");
         }

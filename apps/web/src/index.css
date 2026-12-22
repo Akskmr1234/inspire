@@ -1190,9 +1190,14 @@
       appearance: base-select;
     }
 
-    /* Drawn this way, its words start at the top of the box rather than the middle. */
+    /* Drawn this way, its words start at the top of the box rather than the middle, and
+       run on to a second line that the box has no room for. */
     select:is(.field-input, .field-input-sm):not([multiple], [size]) {
       align-content: center;
+      white-space: nowrap;
+      /* Cut off short of the chevron, not under it. */
+      overflow: clip;
+      overflow-clip-margin: content-box;
     }
 
     /* The box keeps its own chevron, drawn as before. */
@@ -1204,6 +1209,7 @@
       @apply rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-float;
       margin-block: 0.375rem;
       max-block-size: min(20rem, 60dvh);
+      white-space: normal;
       overflow-y: auto;
       overscroll-behavior: contain;
       transition:
@@ -1422,7 +1428,7 @@
   .cell-link {
     @apply inline-flex items-center rounded font-mono text-brand-700 underline-offset-2
            hover:underline dark:text-brand-100
-           max-sm:min-h-9 max-sm:text-sm;
+           max-sm:-my-2 max-sm:min-h-9 max-sm:text-sm;
   }
 
   /* A square button holding a single glyph. Sized to the 40px minimum that makes a

@@ -212,8 +212,8 @@ export function getPurchaseOrder(id: string): Promise<PurchaseOrderDetail> {
   return request<PurchaseOrderDetail>(`/purchase/orders/${id}`);
 }
 
-/** Enters a purchase order as a draft. */
-export function createPurchaseOrder(input: {
+/** What a purchase order is entered as. */
+export interface PurchaseOrderInput {
   readonly date: string;
   readonly supplierLedgerId: string;
   readonly warehouseId: string;
@@ -223,9 +223,25 @@ export function createPurchaseOrder(input: {
   readonly expectedOn?: string | null;
   readonly referenceNumber?: string | null;
   readonly narration?: string | null;
-}): Promise<PurchaseOrderHeader> {
+}
+
+/** Enters a purchase order as a draft. */
+export function createPurchaseOrder(
+  input: PurchaseOrderInput,
+): Promise<PurchaseOrderHeader> {
   return request<PurchaseOrderHeader>('/purchase/orders', {
     method: 'POST',
+    body: input,
+  });
+}
+
+/** Corrects a draft, which keeps its number. Refused once the order is confirmed. */
+export function updatePurchaseOrder(
+  id: string,
+  input: PurchaseOrderInput,
+): Promise<PurchaseOrderHeader> {
+  return request<PurchaseOrderHeader>(`/purchase/orders/${id}`, {
+    method: 'PUT',
     body: input,
   });
 }
@@ -293,8 +309,8 @@ export function getSalesOrder(id: string): Promise<SalesOrderDetail> {
   return request<SalesOrderDetail>(`/sales/orders/${id}`);
 }
 
-/** Enters a sales order as a draft. */
-export function createSalesOrder(input: {
+/** What a sales order, or a quotation, is entered as. */
+export interface SalesOrderInput {
   readonly date: string;
   readonly customerLedgerId: string;
   readonly warehouseId: string;
@@ -305,8 +321,19 @@ export function createSalesOrder(input: {
   readonly referenceNumber?: string | null;
   readonly narration?: string | null;
   readonly kind?: number;
-}): Promise<SalesOrderHeader> {
+}
+
+/** Enters a sales order as a draft. */
+export function createSalesOrder(input: SalesOrderInput): Promise<SalesOrderHeader> {
   return request<SalesOrderHeader>('/sales/orders', { method: 'POST', body: input });
+}
+
+/** Corrects a draft, which keeps its number. Refused once the order is confirmed. */
+export function updateSalesOrder(
+  id: string,
+  input: SalesOrderInput,
+): Promise<SalesOrderHeader> {
+  return request<SalesOrderHeader>(`/sales/orders/${id}`, { method: 'PUT', body: input });
 }
 
 /** Confirms a draft, so invoices may be raised from it. */

@@ -34,6 +34,11 @@ namespace ERP.Domain.Purchase;
 /// nobody will ever invoice.
 /// </para>
 /// <para>
+/// Not everything bought is goods. A service has nothing to receive and a consumable is
+/// written off as it arrives, so what a purchase charges for those never reaches the
+/// clearing account: it is debited to what the firm uses up, straight away.
+/// </para>
+/// <para>
 /// What is <em>not</em> here is the cost of the goods reaching inventory. That is the
 /// receipt's own journal, raised by the stock document, and posting it here as well would
 /// state the same goods twice.
@@ -53,6 +58,10 @@ public static class PurchaseJournal
     /// are billed for: what a return took off the shelf, or what a receipt note put on it.
     /// Null for a purchase that brings its own goods in, which are received at its price.
     /// </param>
+    /// <param name="expensed">
+    /// What the purchase charges for things that are never held in stock: services, and
+    /// consumables written off on receipt.
+    /// </param>
     /// <returns>The journal, as a draft, or the first reason it cannot be raised.</returns>
     /// <remarks>
     /// Returned as a draft for the caller to post, as the sales journal is: posting is
@@ -66,7 +75,8 @@ public static class PurchaseJournal
         Firm firm,
         FinancialYear year,
         string number,
-        decimal? heldAt = null)
+        decimal? heldAt = null,
+        decimal expensed = 0m)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(accounts);
@@ -123,7 +133,8 @@ public static class PurchaseJournal
         // over at the end is exactly the rounding - see below.
         decimal debited = 0m;
 
-        Result<decimal> goods = AddGoods(journal, invoice, accounts, sign, heldAt, narration);
+        Result<decimal> goods = AddGoods(
+            journal, invoice, accounts, sign, heldAt, expensed, narration);
 
         if (goods.IsFailure)
         {
@@ -209,6 +220,7 @@ public static class PurchaseJournal
         InventoryAccountMap accounts,
         decimal sign,
         decimal? heldAt,
+        decimal expensed,
         string narration)
     {
         Result<LedgerId> received = accounts.For(StockAccount.GoodsReceived);
@@ -218,7 +230,9 @@ public static class PurchaseJournal
             return Result.Failure<decimal>(received.Error);
         }
 
-        decimal billed = sign * Money.Of(invoice.Taxable.Amount, invoice.Currency).Amount;
+        decimal charged = sign * Money.Of(invoice.Taxable.Amount, invoice.Currency).Amount;
+        decimal used = sign * Money.Of(expensed, invoice.Currency).Amount;
+        decimal billed = charged - used;
         decimal held = heldAt is { } value
             ? sign * Money.Of(value, invoice.Currency).Amount
             : billed;
@@ -230,9 +244,26 @@ public static class PurchaseJournal
             return Result.Failure<decimal>(cleared.Error);
         }
 
+        if (used != 0m)
+        {
+            Result<LedgerId> consumption = accounts.For(StockAccount.Consumption);
+
+            if (consumption.IsFailure)
+            {
+                return Result.Failure<decimal>(consumption.Error);
+            }
+
+            Result written = AddLine(journal, consumption.Value, used, narration);
+
+            if (written.IsFailure)
+            {
+                return Result.Failure<decimal>(written.Error);
+            }
+        }
+
         if (billed == held)
         {
-            return Result.Success(billed);
+            return Result.Success(charged);
         }
 
         Result<LedgerId> variance = accounts.For(StockAccount.Variance);
@@ -246,7 +277,7 @@ public static class PurchaseJournal
 
         return differed.IsFailure
             ? Result.Failure<decimal>(differed.Error)
-            : Result.Success(billed);
+            : Result.Success(charged);
     }
 
     /// <summary>Debits each head the supplier charged to the account the firm chose for it.</summary>
