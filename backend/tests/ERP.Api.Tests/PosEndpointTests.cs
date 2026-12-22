@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using ERP.Application.Accounting.Ledgers;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
+using ERP.Domain.Accounting;
 using ERP.Domain.Sales;
 
 namespace ERP.Api.Tests;
@@ -39,10 +41,12 @@ public sealed class PosEndpointTests
         (await client.PostAsJsonAsync($"{Pos}/shifts", new { OpeningCash = 5m }))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
-        // Two cash sales of 15, one on credit of 15, and one cash refund of 15.
+        // Two cash sales of 15, one on credit of 15, one on credit with 5 paid in cash, and one
+        // cash refund of 15.
         Guid first = await SellAsync(client, masters, SalesPaymentMode.Cash);
         await SellAsync(client, masters, SalesPaymentMode.Cash);
         await SellAsync(client, masters, SalesPaymentMode.Credit);
+        await SellAsync(client, masters, SalesPaymentMode.Credit, 5m, await CashAsync(client));
         HttpResponseMessage refunded = await client.PostAsJsonAsync(Invoices, new
         {
             Date = Today,
@@ -59,27 +63,27 @@ public sealed class PosEndpointTests
         PosStatusResponse status = (await client.GetFromJsonAsync<PosStatusResponse>($"{Pos}/status"))!;
         status.Shift.ShouldNotBeNull();
         status.DayClosed.ShouldBeFalse();
-        status.Shift.Takings.SalesCount.ShouldBe(3);
+        status.Shift.Takings.SalesCount.ShouldBe(4);
         status.Shift.Takings.ReturnsCount.ShouldBe(1);
-        status.Shift.Takings.CashTotal.ShouldBe(15m);
-        status.Shift.Takings.SalesTotal.ShouldBe(45m);
+        status.Shift.Takings.CashTotal.ShouldBe(20m);
+        status.Shift.Takings.SalesTotal.ShouldBe(60m);
         status.Shift.Takings.ReturnsTotal.ShouldBe(15m);
-        status.Shift.Takings.CreditTotal.ShouldBe(15m);
+        status.Shift.Takings.CreditTotal.ShouldBe(25m);
 
         // The drawer should hold the float plus the cash taken, less the cash refunded.
-        status.Shift.ExpectedCash.ShouldBe(115m);
+        status.Shift.ExpectedCash.ShouldBe(120m);
 
         // The day cannot close while the shift is open.
         (await client.PostAsJsonAsync($"{Pos}/day/close", new { Date = status.Today }))
             .StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
 
         HttpResponseMessage closed = await client.PostAsJsonAsync(
-            $"{Pos}/shifts/{shift.ShiftId}/close", new { CountedCash = 113m, Notes = "Two short" });
+            $"{Pos}/shifts/{shift.ShiftId}/close", new { CountedCash = 118m, Notes = "Two short" });
         closed.StatusCode.ShouldBe(HttpStatusCode.OK, await closed.Content.ReadAsStringAsync());
         PosShiftView counted = (await closed.Content.ReadFromJsonAsync<PosShiftView>())!;
         counted.ClosedAtUtc.ShouldNotBeNull();
-        counted.ExpectedCash.ShouldBe(115m);
-        counted.CountedCash.ShouldBe(113m);
+        counted.ExpectedCash.ShouldBe(120m);
+        counted.CountedCash.ShouldBe(118m);
 
         // Now the day closes, once, with its takings frozen.
         HttpResponseMessage dayClosed = await client.PostAsJsonAsync($"{Pos}/day/close", new { Date = status.Today });
@@ -98,7 +102,17 @@ public sealed class PosEndpointTests
         (await client.GetFromJsonAsync<PosStatusResponse>($"{Pos}/status"))!.DayClosed.ShouldBeTrue();
     }
 
-    private static async Task<Guid> SellAsync(HttpClient client, TestMasters masters, SalesPaymentMode mode)
+    private static async Task<Guid> CashAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<LedgerSummary>>("/api/v1/accounting/ledgers"))!
+            .First(ledger => ledger.Kind == LedgerKind.Cash)
+            .LedgerId;
+
+    private static async Task<Guid> SellAsync(
+        HttpClient client,
+        TestMasters masters,
+        SalesPaymentMode mode,
+        decimal received = 0m,
+        Guid? into = null)
     {
         HttpResponseMessage sold = await client.PostAsJsonAsync(Invoices, new
         {
@@ -107,6 +121,8 @@ public sealed class PosEndpointTests
             WarehouseId = masters.WarehouseId,
             Kind = 1,
             PaymentMode = mode,
+            AmountReceived = received,
+            ReceivedIntoLedgerId = into,
             Lines = new[] { new { masters.ProductId, Quantity = 1m, Rate = 15m, TaxPercentage = 0m } },
             Post = true,
         });

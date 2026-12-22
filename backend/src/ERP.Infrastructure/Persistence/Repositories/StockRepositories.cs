@@ -419,6 +419,31 @@ public sealed class SerialNumberRepository : ISerialNumberRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), int>>
+        CountOnShelfAsync(
+            FirmId firmId,
+            WarehouseId warehouseId,
+            IReadOnlyCollection<ProductId> productIds,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(productIds);
+
+        // The two states SerialNumber.IsAvailable names, spelt out for the database.
+        var counted = await _context.SerialNumbers
+            .Where(serial =>
+                serial.FirmId == firmId
+                && serial.WarehouseId == warehouseId
+                && productIds.Contains(serial.ProductId)
+                && (serial.Status == SerialStatus.InStock
+                    || serial.Status == SerialStatus.ReturnedFromCustomer))
+            .GroupBy(serial => new { serial.ProductId, serial.BatchId })
+            .Select(group => new { group.Key.ProductId, group.Key.BatchId, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+
+        return counted.ToDictionary(row => (row.ProductId, row.BatchId), row => row.Count);
+    }
+
+    /// <inheritdoc />
     public void Add(SerialNumber serial) => _context.SerialNumbers.Add(serial);
 }
 

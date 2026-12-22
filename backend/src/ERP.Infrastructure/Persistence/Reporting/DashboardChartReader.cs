@@ -339,9 +339,15 @@ public sealed class DashboardChartReader : IDashboardChartReader
                 select new { month.Key.Year, month.Key.Month, Goods = month.Sum(row => row.Goods) })
             .ToListAsync(cancellationToken);
 
+        var firm = await _context.Firms.AsNoTracking()
+            .Where(row => row.Id == firmId)
+            .Select(row => new { row.BaseCurrency })
+            .FirstOrDefaultAsync(cancellationToken);
+        int places = (firm?.BaseCurrency ?? default).DecimalPlaces;
+
         return months.ToDictionary(
             month => MonthKey(new DateOnly(month.Year, month.Month, 1)),
-            month => Math.Round(month.Goods, 2, MidpointRounding.AwayFromZero),
+            month => Math.Round(month.Goods, places, MidpointRounding.AwayFromZero),
             StringComparer.Ordinal);
     }
 

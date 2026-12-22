@@ -202,6 +202,17 @@ public sealed class CreatePurchaseInvoiceCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        if (request.Post)
+        {
+            Result posted = await SendAsync(
+                new PostPurchaseInvoiceCommand(invoice.Id.Value), cancellationToken);
+
+            if (posted.IsFailure)
+            {
+                return Result.Failure<PurchaseInvoiceResponse>(posted.Error);
+            }
+        }
+
         return Result.Success(Describe(invoice));
     }
 

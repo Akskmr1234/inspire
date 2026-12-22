@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using ERP.Application.Accounting.Reports;
 using ERP.Application.Inventory.Stock;
+using ERP.Application.Platform.Firms;
 using ERP.Domain.Inventory;
 
 namespace ERP.Api.Tests;
@@ -129,6 +130,35 @@ public sealed class StockJournalEndpointTests
 
         // The journal is cancelled, so it leaves the balances exactly as it found them.
         (await ClosingDebitAsync(client, "STOCK")).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task A_firm_keeping_its_books_in_dinars_has_its_stock_posted_to_the_fils()
+    {
+        // A dinar has a thousand fils. Three at 0.125 are worth 0.375, and the journal,
+        // the valuation and the report all have to say so.
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        HttpResponseMessage added = await admin.PostAsJsonAsync(
+            "/api/v1/platform/firms",
+            new SaveFirmRequest($"K{Guid.NewGuid():N}"[..8].ToUpperInvariant(), "Kuwait Trading", null, "KWD", null));
+        added.StatusCode.ShouldBe(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        FirmSummary firm = (await added.Content.ReadFromJsonAsync<FirmSummary>())!;
+
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        client.DefaultRequestHeaders.Add("X-Erp-Firm", firm.FirmId.ToString());
+        client.DefaultRequestHeaders.Add("X-Erp-Branch", firm.Branches[0].BranchId.ToString());
+        JournalFixtures fixtures = await JournalFixtures.CreateAsync(client);
+
+        await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 3m, rate: 0.125m)]);
+
+        (await ClosingDebitAsync(client, "STOCK")).ShouldBe(0.375m);
+        (await ClosingCreditAsync(client, "CONSUMPTION")).ShouldBe(0.375m);
+
+        StockPositionReport aging = (await client.GetFromJsonAsync<StockPositionReport>(
+            $"{Stock}/aging?productId={fixtures.ProductId}"))!;
+        aging.TotalValue.ShouldBe(0.375m);
     }
 
     // ------------------------------------------------------------------ helpers

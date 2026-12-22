@@ -152,6 +152,30 @@ public sealed class RmaEndpointTests
     }
 
     [Fact]
+    public async Task An_exchange_of_numbered_units_goes_through_though_a_return_cannot_name_them()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client, serialised: true);
+        Guid returns = await GodownAsync(client);
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        await ReceiveAsync(client, masters, returns, 2m, $"RMA-{tag}-1", $"RMA-{tag}-2");
+
+        Guid id = await (await client.PostAsJsonAsync(
+            Rmas, Request(masters, RmaDirection.ToSupplier, masters.SupplierId, warehouse: returns)))
+            .Content.ReadFromJsonAsync<Guid>();
+
+        await StepAsync(client, id, "approve", null);
+        await StepAsync(client, id, "receive", null);
+
+        HttpResponseMessage replaced = await client.PostAsJsonAsync(
+            $"{Rmas}/{id}/replace", new { StockWarehouseId = masters.WarehouseId });
+        replaced.StatusCode.ShouldBe(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
+
+        (await OnHandAsync(client, masters, returns)).ShouldBe(1m);
+        (await OnHandAsync(client, masters, masters.WarehouseId)).ShouldBe(1m);
+    }
+
+    [Fact]
     public async Task A_return_to_a_supplier_is_refunded_with_a_debit_note_that_sends_the_goods_out()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -266,14 +290,15 @@ public sealed class RmaEndpointTests
         return id;
     }
 
-    private static async Task ReceiveAsync(HttpClient client, TestMasters masters, Guid warehouse, decimal quantity)
+    private static async Task ReceiveAsync(
+        HttpClient client, TestMasters masters, Guid warehouse, decimal quantity, params string[] units)
     {
         HttpResponseMessage response = await client.PostAsJsonAsync("/api/v1/inventory/stock/documents", new
         {
             Type = StockDocumentType.MaterialReceipt,
             Date = Today,
             WarehouseId = warehouse,
-            Lines = new[] { new { masters.ProductId, Quantity = quantity, Rate = 20m } },
+            Lines = new[] { new { masters.ProductId, Quantity = quantity, Rate = 20m, SerialNumbers = units } },
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());

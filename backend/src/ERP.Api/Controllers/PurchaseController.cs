@@ -102,11 +102,11 @@ public sealed class PurchaseController : ApiControllerBase
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
 
-    /// <summary>Enters a purchase as a draft.</summary>
+    /// <summary>Enters a purchase as a draft, or posts it at once where asked.</summary>
     /// <param name="request">What is being bought, and from whom.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The draft, numbered, with its totals.</returns>
-    /// <response code="201">The draft.</response>
+    /// <returns>The purchase, numbered, with its totals.</returns>
+    /// <response code="201">The purchase.</response>
     /// <response code="400">The purchase was refused, and the reason says why.</response>
     /// <response code="403">No firm and branch are selected, or the permission is missing.</response>
     [HttpPost]

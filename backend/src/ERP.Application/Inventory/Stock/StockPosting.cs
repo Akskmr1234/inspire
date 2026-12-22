@@ -30,15 +30,18 @@ internal sealed class StockPoster
 {
     private readonly IStockBalanceRepository _balances;
     private readonly IBatchBalanceRepository _batchBalances;
+    private readonly ISerialNumberRepository _serials;
     private readonly IStockLedgerRepository _ledger;
 
     internal StockPoster(
         IStockBalanceRepository balances,
         IBatchBalanceRepository batchBalances,
+        ISerialNumberRepository serials,
         IStockLedgerRepository ledger)
     {
         _balances = balances;
         _batchBalances = batchBalances;
+        _serials = serials;
         _ledger = ledger;
     }
 
@@ -55,6 +58,10 @@ internal sealed class StockPoster
     /// serial number's: those are physical lots and units, and a sale out of a lot the
     /// firm does not hold is a typo rather than a timing difference.
     /// </param>
+    /// <param name="numbersOptional">
+    /// Whether numbered units may go out without being named, for a document whose lines
+    /// have nowhere to say which.
+    /// </param>
     /// <returns>The movements written, or the first line that could not move.</returns>
     /// <remarks>
     /// A batched line moves two positions rather than one: the batch's, at what that
@@ -70,7 +77,8 @@ internal sealed class StockPoster
         CurrencyCode currency,
         DateTimeOffset postedAtUtc,
         CancellationToken cancellationToken,
-        bool allowNegative = false)
+        bool allowNegative = false,
+        bool numbersOptional = false)
     {
         List<ProductId> productIds = [.. document.Lines.Select(line => line.ProductId)];
         List<BatchId> batchIds =
@@ -157,6 +165,16 @@ internal sealed class StockPoster
                 return Result.Failure<IReadOnlyList<StockLedgerEntry>>(
                     Contextualise(moved.Error, line, products));
             }
+        }
+
+        Result named = numbersOptional
+            ? Result.Success()
+            : await EnsureNamedAsync(
+                document, source, written, products, serials, cancellationToken);
+
+        if (named.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<StockLedgerEntry>>(named.Error);
         }
 
         foreach (StockLedgerEntry entry in written)
@@ -316,6 +334,91 @@ internal sealed class StockPoster
         foreach (StockLedgerEntry contra in contras)
         {
             _ledger.Add(contra);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Refuses goods out by quantity alone once every unit left on the shelf has a number.
+    /// </summary>
+    /// <param name="document">The document being posted.</param>
+    /// <param name="source">The positions it took the goods from, as it leaves them.</param>
+    /// <param name="written">The movements it made.</param>
+    /// <param name="products">Every product it names.</param>
+    /// <param name="serials">Every unit it names, already moved.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or the first product whose units have to be named.</returns>
+    /// <remarks>
+    /// Naming a unit is optional, because not every unit has a number and the ones without
+    /// go out by quantity. But a shelf of three units, all numbered, has no other to give:
+    /// let through, the stock fell to two while the register still offered three for sale.
+    /// <para>
+    /// Asked once every line has moved, so a document is judged on what it leaves behind
+    /// rather than line by line. A firm that may go below zero can still sell what has not
+    /// arrived: by then no numbered unit is left that could have been it.
+    /// </para>
+    /// </remarks>
+    private async Task<Result> EnsureNamedAsync(
+        StockDocument document,
+        PositionSet source,
+        List<StockLedgerEntry> written,
+        IReadOnlyDictionary<ProductId, Product> products,
+        IReadOnlyDictionary<SerialNumberId, SerialNumber> serials,
+        CancellationToken cancellationToken)
+    {
+        var outgoing = written
+            .Where(entry => entry.Quantity < 0m
+                && entry.WarehouseId == document.WarehouseId
+                && products.TryGetValue(entry.ProductId, out Product? product)
+                && product.TracksSerialNumbers)
+            .GroupBy(entry => (entry.ProductId, entry.BatchId))
+            .Select(group => (Key: group.Key, Quantity: -group.Sum(entry => entry.Quantity)))
+            .ToList();
+
+        if (outgoing.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        IReadOnlyDictionary<(ProductId Product, BatchId? Batch), int> onShelf =
+            await _serials.CountOnShelfAsync(
+                document.FirmId,
+                document.WarehouseId,
+                [.. outgoing.Select(moved => moved.Key.ProductId).Distinct()],
+                cancellationToken);
+
+        foreach (((ProductId productId, BatchId? batchId), decimal quantity) in outgoing)
+        {
+            int before = onShelf.GetValueOrDefault((productId, batchId));
+
+            // The units the document named and sent: no longer on this shelf.
+            int sent = serials.Values.Count(unit =>
+                unit.ProductId == productId
+                && unit.BatchId == batchId
+                && !(unit.IsAvailable && unit.WarehouseId == document.WarehouseId));
+
+            decimal left = source.QuantityOf(document.Lines.First(line =>
+                line.ProductId == productId && line.BatchId == batchId));
+
+            if (quantity <= sent || before - sent <= Math.Max(0m, left))
+            {
+                continue;
+            }
+
+            decimal loose = Math.Max(0m, left + quantity - before);
+            string which = document.Type == StockDocumentType.PhysicalVerification
+                ? "Choose the ones that are missing."
+                : "Choose the ones to take.";
+
+            return Result.Failure(Name(
+                Error.BusinessRule(
+                    "StockDocument.SerialNumbersNeeded",
+                    loose == 0m
+                        ? $"Every unit in stock has a serial number. {which}"
+                        : $"Only {loose:0.######} in stock without a serial number. {which}"),
+                productId,
+                products));
         }
 
         return Result.Success();

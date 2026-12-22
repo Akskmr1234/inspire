@@ -66,12 +66,18 @@ public sealed class TransactionReportReader : ITransactionReportReader
 
         Names names = await NamesAsync(lines, cancellationToken);
 
+        var firm = await _context.Firms
+            .Where(row => row.Id == firmId)
+            .Select(row => new { row.BaseCurrency })
+            .FirstOrDefaultAsync(cancellationToken);
+        int places = (firm?.BaseCurrency ?? default).DecimalPlaces;
+
         List<TransactionReportRow> rows =
         [
             .. lines
                 .GroupBy(line => KeyOf(query.GroupBy, line))
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
-                .Select(group => Row(query.GroupBy, group.Key, [.. group], others, costs, names)),
+                .Select(group => Row(query.GroupBy, group.Key, [.. group], others, costs, names, places)),
         ];
 
         if (query.GroupBy is TransactionReportGrouping.Item
@@ -83,15 +89,10 @@ public sealed class TransactionReportReader : ITransactionReportReader
             rows = [.. rows.OrderBy(row => row.Label, StringComparer.OrdinalIgnoreCase)];
         }
 
-        var firm = await _context.Firms
-            .Where(row => row.Id == firmId)
-            .Select(row => new { row.BaseCurrency })
-            .FirstOrDefaultAsync(cancellationToken);
-
         decimal? nothing = sales ? 0m : null;
         TransactionReportRow totals = lines.Count == 0
             ? new TransactionReportRow("total", string.Empty, null, 0, 0m, 0m, 0m, 0m, 0m, nothing, nothing, null)
-            : Row(query.GroupBy, "total", lines, others, costs, names) with
+            : Row(query.GroupBy, "total", lines, others, costs, names, places) with
             {
                 Key = "total",
                 Label = string.Empty,
@@ -126,15 +127,19 @@ public sealed class TransactionReportReader : ITransactionReportReader
         List<Line> lines,
         Dictionary<Guid, decimal> others,
         Dictionary<Line, decimal>? costs,
-        Names names)
+        Names names,
+        int places)
     {
         Line first = lines[0];
         List<Guid> bills = [.. lines.Select(line => line.Bill).Distinct()];
 
-        decimal amount = Round(lines.Sum(line => line.Sign * line.Amount));
-        decimal tax = Round(lines.Sum(line => line.Sign * line.Tax));
-        decimal other = Round(bills.Sum(bill => others.GetValueOrDefault(bill)));
-        decimal? cost = costs is null ? null : Round(lines.Sum(line => costs.GetValueOrDefault(line)));
+        // To the firm's own currency: a dinar has three places, and two would lose fils.
+        decimal Rounded(decimal value) => Math.Round(value, places, MidpointRounding.AwayFromZero);
+
+        decimal amount = Rounded(lines.Sum(line => line.Sign * line.Amount));
+        decimal tax = Rounded(lines.Sum(line => line.Sign * line.Tax));
+        decimal other = Rounded(bills.Sum(bill => others.GetValueOrDefault(bill)));
+        decimal? cost = costs is null ? null : Rounded(lines.Sum(line => costs.GetValueOrDefault(line)));
         decimal? profit = cost is null ? null : amount - cost.Value;
 
         (string label, string? detail) = grouping switch
@@ -612,8 +617,6 @@ public sealed class TransactionReportReader : ITransactionReportReader
             categoryRows.ToDictionary(row => row.Id.Value, row => row.Name),
             ledgerNames);
     }
-
-    private static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
     /// <summary>One line of a posted document, as the report adds it up.</summary>
     private sealed record Line(

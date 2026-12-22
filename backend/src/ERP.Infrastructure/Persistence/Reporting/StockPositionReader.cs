@@ -45,6 +45,7 @@ public sealed class StockPositionReader : IStockPositionReader
             .Take(1)
             .ToListAsync(cancellationToken);
         string currency = currencies.Count > 0 ? currencies[0].Code : string.Empty;
+        int places = currencies.FirstOrDefault().DecimalPlaces;
 
         if (positions.Count == 0)
         {
@@ -81,6 +82,7 @@ public sealed class StockPositionReader : IStockPositionReader
             firmId,
             [.. positions.Select(position => position.ProductId).Distinct()],
             [.. positions.Select(position => position.BatchId).OfType<BatchId>().Distinct()],
+            places,
             cancellationToken);
 
         List<StockPositionRow> rows = [];
@@ -261,6 +263,7 @@ public sealed class StockPositionReader : IStockPositionReader
         FirmId firmId,
         List<ProductId> productIds,
         List<BatchId> batchIds,
+        int places,
         CancellationToken cancellationToken)
     {
         var products = await _context.Products.AsNoTracking()
@@ -317,7 +320,8 @@ public sealed class StockPositionReader : IStockPositionReader
                     row.Name,
                     row.BranchId?.Value,
                     row.BranchId is { } branch ? branches.GetValueOrDefault(branch, string.Empty) : string.Empty)),
-            batches.ToDictionary(batch => batch.Id, batch => (batch.Number, batch.ExpiresOn)));
+            batches.ToDictionary(batch => batch.Id, batch => (batch.Number, batch.ExpiresOn)),
+            places);
     }
 
     private sealed record ProductName(string Code, string Name, string Category, string Brand, string Unit);
@@ -328,7 +332,8 @@ public sealed class StockPositionReader : IStockPositionReader
     private sealed record Lookups(
         Dictionary<ProductId, ProductName> Products,
         Dictionary<WarehouseId, GodownName> Godowns,
-        Dictionary<BatchId, (string Number, DateOnly? ExpiresOn)> Batches)
+        Dictionary<BatchId, (string Number, DateOnly? ExpiresOn)> Batches,
+        int Places)
     {
         public StockPositionRow Row(
             ProductId productId,
@@ -362,7 +367,7 @@ public sealed class StockPositionReader : IStockPositionReader
                 product.Unit,
                 quantity,
                 cost,
-                decimal.Round(quantity * cost, 2, MidpointRounding.AwayFromZero),
+                decimal.Round(quantity * cost, Places, MidpointRounding.AwayFromZero),
                 receivedOn,
                 receivedOn is { } date ? asOn.DayNumber - date.DayNumber : null);
         }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ERP.Application.Accounting.Reports;
 using ERP.Application.Inventory.Stock;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
@@ -137,6 +138,56 @@ public sealed class StockNoteEndpointTests
         (await OnHandAsync(client, masters)).ShouldBe(5m);
         (await client.GetFromJsonAsync<StockDocumentDetail>($"{Stock}/documents/{note}"))!
             .InvoiceId.ShouldBe(purchase.PurchaseInvoiceId);
+    }
+
+    [Fact]
+    public async Task A_note_billed_at_another_price_is_cleared_in_full()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+
+        decimal heldBefore = await BalanceAsync(client, "GOODS-RECEIVED");
+        decimal varianceBefore = await BalanceAsync(client, "STOCK-VARIANCE");
+
+        // Taken in at 12, and invoiced at 13.
+        Guid note = await CreatedAsync(
+            await NoteAsync(client, StockDocumentType.ReceiptNote, masters, masters.SupplierId, 5m, rate: 12m));
+        (await BalanceAsync(client, "GOODS-RECEIVED")).ShouldBe(heldBefore - 60m);
+
+        PurchaseInvoiceResponse purchase = (await (await client.PostAsJsonAsync(
+            $"{Stock}/documents/{note}/purchase-invoice", new { }))
+            .Content.ReadFromJsonAsync<PurchaseInvoiceResponse>())!;
+
+        HttpResponseMessage edited = await client.PutAsJsonAsync(
+            $"/api/v1/purchase/invoices/{purchase.PurchaseInvoiceId}",
+            new
+            {
+                Date = Today,
+                SupplierLedgerId = masters.SupplierId,
+                WarehouseId = masters.WarehouseId,
+                Lines = new[] { new { masters.ProductId, Quantity = 5m, Rate = 13m, TaxPercentage = 0m } },
+            });
+        edited.StatusCode.ShouldBe(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+
+        HttpResponseMessage posted = await client.PostAsJsonAsync(
+            $"/api/v1/purchase/invoices/{purchase.PurchaseInvoiceId}/post", new { });
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+
+        (await BalanceAsync(client, "GOODS-RECEIVED")).ShouldBe(heldBefore);
+        (await BalanceAsync(client, "STOCK-VARIANCE")).ShouldBe(varianceBefore + 5m);
+    }
+
+    /// <summary>An account's balance: positive in debit, negative in credit.</summary>
+    private static async Task<decimal> BalanceAsync(HttpClient client, string code)
+    {
+        DateOnly from = new(Today.Year, 1, 1);
+
+        TrialBalanceResponse report = (await client.GetFromJsonAsync<TrialBalanceResponse>(
+            $"/api/v1/accounting/reports/trial-balance?from={from:yyyy-MM-dd}&to={Today:yyyy-MM-dd}"))!;
+
+        return report.Rows
+            .Where(row => string.Equals(row.LedgerCode, code, StringComparison.Ordinal))
+            .Sum(row => row.ClosingDebit - row.ClosingCredit);
     }
 
     private static Task<HttpResponseMessage> NoteAsync(

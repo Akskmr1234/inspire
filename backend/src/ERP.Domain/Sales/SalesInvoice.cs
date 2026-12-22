@@ -230,10 +230,14 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// Zero for a sale on account. Less than the total is a part payment, with the rest
     /// left outstanding on the bill; never more, because change handed back is not money
     /// the firm received.
+    /// <para>
+    /// On a return the money goes the other way: this is what was handed back to the
+    /// customer with it, and the rest of the credit stays on their account.
+    /// </para>
     /// </remarks>
     public decimal AmountReceived { get; private set; }
 
-    /// <summary>Gets the cash or bank account the payment went into.</summary>
+    /// <summary>Gets the cash or bank account the payment went into, or a refund came out of.</summary>
     public LedgerId? ReceivedIntoLedgerId { get; private set; }
 
     /// <summary>Gets the payment's own reference: an online payment's transaction ID.</summary>
@@ -247,7 +251,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// </remarks>
     public string? OnlinePaymentType { get; private set; }
 
-    /// <summary>Gets the receipt posting raised for the payment, if there was one.</summary>
+    /// <summary>
+    /// Gets the receipt posting raised for the payment, or the payment it raised for a
+    /// return's refund, if there was one.
+    /// </summary>
     public VoucherId? ReceiptVoucherId { get; private set; }
 
     /// <summary>Gets the employee who made the sale, where one is recorded.</summary>
@@ -984,9 +991,12 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     }
 
     /// <summary>Records what the customer paid when the sale was made, and where it went.</summary>
-    /// <param name="amountReceived">What was paid. Zero for a sale on account.</param>
+    /// <param name="amountReceived">
+    /// What was paid, or for a return what was refunded. Zero for a sale on account.
+    /// </param>
     /// <param name="receivedInto">
-    /// The cash or bank account it went into. Required when anything was paid.
+    /// The cash or bank account it went into, or a refund came out of. Required when
+    /// anything was paid.
     /// </param>
     /// <param name="paymentReference">
     /// The payment's own reference: the transaction ID of an online payment.
@@ -997,6 +1007,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// full is settled the moment it is posted - the counter does not have to enter the
     /// same money a second time as a receipt. Whether the amount fits the total is
     /// checked at posting, once the total can no longer move.
+    /// <para>
+    /// A return paid back over the counter is the same event the other way round: posting
+    /// raises the payment to the customer, so the cash book falls by what left the drawer.
+    /// </para>
     /// </remarks>
     public Result SetCounterPayment(
         decimal amountReceived,
@@ -1034,20 +1048,13 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
             return Result.Success();
         }
 
-        // A refund is a payment voucher of its own, made out to the customer; taking money
-        // in against a return would be the wrong way round.
-        if (IsReturn)
-        {
-            return Result.Failure(Error.BusinessRule(
-                "SalesInvoice.ReturnCannotReceive",
-                "A sales return does not take payment. Refund the customer with a payment."));
-        }
-
         if (receivedInto is null)
         {
             return Result.Failure(Error.Validation(
                 "SalesInvoice.ReceivedIntoRequired",
-                "Say which cash or bank account the payment went into."));
+                IsReturn
+                    ? "Say which cash or bank account the refund came out of."
+                    : "Say which cash or bank account the payment went into."));
         }
 
         if (receivedInto.FirmId != FirmId || !receivedInto.IsCashOrBank)
@@ -1129,9 +1136,12 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         {
             return Result.Failure(Error.BusinessRule(
                 "SalesInvoice.ReceivedMoreThanTotal",
-                $"Invoice '{Number}' comes to {Total.Amount:0.00##}, so "
-                + $"{AmountReceived:0.00##} cannot have been received against it. Change "
-                + "handed back is not money received."));
+                IsReturn
+                    ? $"Return '{Number}' comes to {Total.Amount:0.00##}, so "
+                        + $"{AmountReceived:0.00##} cannot be refunded against it."
+                    : $"Invoice '{Number}' comes to {Total.Amount:0.00##}, so "
+                        + $"{AmountReceived:0.00##} cannot have been received against it. Change "
+                        + "handed back is not money received."));
         }
 
         Status = SalesInvoiceStatus.Posted;

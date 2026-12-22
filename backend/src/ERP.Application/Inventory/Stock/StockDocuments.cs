@@ -205,7 +205,7 @@ public sealed record ListStockDocumentsQuery(
 /// <param name="Narration">The narration.</param>
 /// <param name="Status">Where it stands.</param>
 /// <param name="LineCount">How many products it names.</param>
-/// <param name="TotalQuantity">The total quantity it moved, in stock units.</param>
+/// <param name="TotalQuantity">The total quantity it moved, in stock units; for a production run, what it made.</param>
 /// <param name="TotalValue">What those goods were valued at.</param>
 /// <param name="PartyName">The customer or supplier a delivery or receipt note names.</param>
 /// <param name="InvoiceId">The invoice raised against a delivery or receipt note.</param>

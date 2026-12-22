@@ -1209,6 +1209,18 @@ public interface ISerialNumberRepository
         StockDocumentId documentId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Counts the numbered units of several products on the shelf of one warehouse.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="warehouseId">The warehouse.</param>
+    /// <param name="productIds">The products.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many there are, by product and batch. Missing means none.</returns>
+    Task<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), int>> CountOnShelfAsync(
+        FirmId firmId,
+        WarehouseId warehouseId,
+        IReadOnlyCollection<ProductId> productIds,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Adds a unit.</summary>
     /// <param name="serial">The unit.</param>
     void Add(SerialNumber serial);

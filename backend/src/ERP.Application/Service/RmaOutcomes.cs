@@ -192,7 +192,9 @@ public sealed class RmaOutcomeHandlers
                 branchId,
                 allowNegative,
                 throughTransferRequest: false,
-                cancellationToken);
+                cancellationToken,
+                // A return's lines say how many, not which.
+                numbersOptional: true);
 
             if (written.IsFailure)
             {

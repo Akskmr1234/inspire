@@ -145,7 +145,7 @@ public sealed class CancelPurchaseInvoiceCommandHandler
         _tenantContext = tenantContext;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, stockLedger);
+        _poster = new StockPoster(balances, batchBalances, serials, stockLedger);
         _stockJournal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 

@@ -59,10 +59,12 @@ public sealed record SalesInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// </param>
 /// <param name="AmountReceived">
 /// What the customer paid with the sale. Posting raises the receipt for it against the
-/// sale's own bill. Zero, the default, leaves the whole of it on account.
+/// sale's own bill. Zero, the default, leaves the whole of it on account. On a return it is
+/// what was handed back, and posting raises the payment for it.
 /// </param>
 /// <param name="ReceivedIntoLedgerId">
-/// The cash or bank account the payment went into. Required when anything was paid.
+/// The cash or bank account the payment went into, or a refund came out of. Required when
+/// anything was paid.
 /// </param>
 /// <param name="PaymentReference">The payment's own reference: an online transaction ID.</param>
 /// <param name="PaidInFull">

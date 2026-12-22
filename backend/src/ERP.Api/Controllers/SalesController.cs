@@ -335,8 +335,8 @@ public sealed class SalesController : ApiControllerBase
 /// <param name="PaymentMode">Paid in cash at the counter, or on credit.</param>
 /// <param name="SalesmanLedgerId">The employee who made the sale.</param>
 /// <param name="BillingManLedgerId">The employee who billed it.</param>
-/// <param name="AmountReceived">What the customer paid with the sale.</param>
-/// <param name="ReceivedIntoLedgerId">The cash or bank account it went into.</param>
+/// <param name="AmountReceived">What the customer paid with the sale, or was refunded with a return.</param>
+/// <param name="ReceivedIntoLedgerId">The cash or bank account it went into, or came out of.</param>
 /// <param name="PaymentReference">An online payment's transaction ID.</param>
 /// <param name="PaidInFull">The customer paid the whole bill, whatever it rounds to.</param>
 /// <param name="BillingName">The name the invoice is made out to.</param>

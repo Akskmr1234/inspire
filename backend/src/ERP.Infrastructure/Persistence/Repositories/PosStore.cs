@@ -1,4 +1,5 @@
 using ERP.Application.Sales;
+using ERP.Domain.Accounting;
 using ERP.Domain.Sales;
 using ERP.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -86,16 +87,22 @@ public sealed class PosStore : IPosStore
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
-        var groups = loaded
-            .Select(invoice => new { invoice.Kind, invoice.PaymentMode, invoice.Total.Amount })
-            .GroupBy(bill => new { bill.Kind, bill.PaymentMode })
-            .Select(group => new
-            {
-                group.Key.Kind,
-                group.Key.PaymentMode,
-                Count = group.Count(),
-                Total = group.Sum(bill => bill.Amount),
-            });
+        // Money put down on a bill that is otherwise on account went into cash or a bank;
+        // only the account it went into says which.
+        List<LedgerId> partPaidInto = loaded
+            .Where(invoice => invoice.PaymentMode == SalesPaymentMode.Credit && invoice.AmountReceived > 0m)
+            .Select(invoice => invoice.ReceivedIntoLedgerId)
+            .OfType<LedgerId>()
+            .Distinct()
+            .ToList();
+
+        List<LedgerId> banks = partPaidInto.Count == 0
+            ? []
+            : await _context.Ledgers
+                .AsNoTracking()
+                .Where(ledger => partPaidInto.Contains(ledger.Id) && ledger.Kind == LedgerKind.Bank)
+                .Select(ledger => ledger.Id)
+                .ToListAsync(cancellationToken);
 
         int salesCount = 0;
         int returnsCount = 0;
@@ -106,35 +113,54 @@ public sealed class PosStore : IPosStore
         decimal online = 0m;
         decimal credit = 0m;
 
-        foreach (var group in groups)
+        foreach (SalesInvoice invoice in loaded)
         {
-            bool isReturn = group.Kind == SalesDocumentKind.Return;
-            decimal signed = isReturn ? -group.Total : group.Total;
+            decimal total = invoice.Total.Amount;
+            decimal sign = invoice.IsReturn ? -1m : 1m;
 
-            if (isReturn)
+            if (invoice.IsReturn)
             {
-                returnsCount += group.Count;
-                returns += group.Total;
+                returnsCount++;
+                returns += total;
             }
             else
             {
-                salesCount += group.Count;
-                sales += group.Total;
+                salesCount++;
+                sales += total;
             }
 
-            switch (group.PaymentMode)
+            // What changed hands with the bill; the rest is on the customer's account. A
+            // bill marked cash, card or online with no amount on it was settled in full.
+            decimal settled = invoice.AmountReceived;
+
+            if (settled == 0m && invoice.PaymentMode != SalesPaymentMode.Credit)
+            {
+                settled = total;
+            }
+
+            credit += sign * (total - settled);
+
+            switch (invoice.PaymentMode)
             {
                 case SalesPaymentMode.Cash:
-                    cash += signed;
+                    cash += sign * settled;
                     break;
                 case SalesPaymentMode.Card:
-                    card += signed;
+                    card += sign * settled;
                     break;
                 case SalesPaymentMode.Online:
-                    online += signed;
+                    online += sign * settled;
                     break;
                 default:
-                    credit += signed;
+                    if (invoice.ReceivedIntoLedgerId is { } into && banks.Contains(into))
+                    {
+                        online += sign * settled;
+                    }
+                    else
+                    {
+                        cash += sign * settled;
+                    }
+
                     break;
             }
         }

@@ -382,7 +382,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             request.PaymentMode, context.Salesman, context.BillingMan, request.OnlinePaymentType);
 
         // Lines and charges are on by now, so the total is the one posting will see.
-        decimal received = request.PaidInFull && !invoice.IsReturn
+        decimal received = request.PaidInFull
             ? Math.Max(invoice.Total.Amount, 0m)
             : request.AmountReceived;
 

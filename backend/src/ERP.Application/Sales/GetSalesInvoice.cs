@@ -38,6 +38,8 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="Components">That tax, head by head, as the engine assessed it.</param>
 /// <param name="SerialNumberIds">The units sold, where the product is serialised.</param>
 /// <param name="SerialNumbers">The same units by their numbers, as a correction sends them back.</param>
+/// <param name="BatchNumber">The number of the batch it came out of, as the bill names it.</param>
+/// <param name="ExpiresOn">When that batch expires, where it does.</param>
 public sealed record SalesInvoiceLineDetail(
     int LineNumber,
     Guid ProductId,
@@ -51,7 +53,9 @@ public sealed record SalesInvoiceLineDetail(
     decimal Tax,
     IReadOnlyList<SalesInvoiceLineTaxDetail> Components,
     IReadOnlyList<Guid> SerialNumberIds,
-    IReadOnlyList<string> SerialNumbers);
+    IReadOnlyList<string> SerialNumbers,
+    string? BatchNumber = null,
+    DateOnly? ExpiresOn = null);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to.</param>
@@ -139,22 +143,26 @@ public sealed class GetSalesInvoiceQueryHandler
 {
     private readonly ISalesInvoiceRepository _invoices;
     private readonly ISerialNumberRepository _serials;
+    private readonly IBatchRepository _batches;
     private readonly ITenantContext _tenantContext;
     private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="GetSalesInvoiceQueryHandler"/> class.</summary>
     /// <param name="invoices">The sales invoice repository.</param>
     /// <param name="serials">The serial-number repository.</param>
+    /// <param name="batches">The batch repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="visibility">Whose documents the user may see.</param>
     public GetSalesInvoiceQueryHandler(
         ISalesInvoiceRepository invoices,
         ISerialNumberRepository serials,
+        IBatchRepository batches,
         ITenantContext tenantContext,
         IDocumentVisibility visibility)
     {
         _invoices = invoices;
         _serials = serials;
+        _batches = batches;
         _tenantContext = tenantContext;
         _visibility = visibility;
     }
@@ -194,6 +202,16 @@ public sealed class GetSalesInvoiceQueryHandler
             ? new Dictionary<SerialNumberId, SerialNumber>()
             : await _serials.GetManyAsync(unitIds, cancellationToken);
 
+        List<BatchId> batchIds =
+            [.. invoice.Lines.Select(line => line.BatchId).OfType<BatchId>().Distinct()];
+
+        IReadOnlyDictionary<BatchId, Batch> batches = batchIds.Count == 0
+            ? new Dictionary<BatchId, Batch>()
+            : await _batches.GetManyAsync(batchIds, cancellationToken);
+
+        Batch? BatchOf(SalesInvoiceLine line) =>
+            line.BatchId is { } batchId ? batches.GetValueOrDefault(batchId) : null;
+
         return Result.Success(new SalesInvoiceDetail(
             CreateSalesInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -226,7 +244,9 @@ public sealed class GetSalesInvoiceQueryHandler
                             .. line.Serials
                                 .Select(serial => units.GetValueOrDefault(serial.SerialNumberId)?.Number)
                                 .OfType<string>(),
-                        ])),
+                        ],
+                        BatchOf(line)?.Number,
+                        BatchOf(line)?.ExpiresOn)),
             ],
             [
                 .. invoice.Charges.Select(charge =>

@@ -133,7 +133,7 @@ public sealed class PostSalesInvoiceCommandHandler
         _currentUser = currentUser;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, ledger);
+        _poster = new StockPoster(balances, batchBalances, serials, ledger);
         _stockJournal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 
@@ -592,9 +592,17 @@ public sealed class PostSalesInvoiceCommandHandler
                 "The cash or bank account the payment went into no longer exists."));
         }
 
-        VoucherType type = into.Kind == LedgerKind.Bank
-            ? VoucherType.BankReceipt
-            : VoucherType.CashReceipt;
+        // A return refunded over the counter pays the customer back out of the same account
+        // a sale's money goes into: the same voucher, the other way round.
+        bool refund = invoice.IsReturn;
+
+        VoucherType type = (refund, into.Kind == LedgerKind.Bank) switch
+        {
+            (true, true) => VoucherType.BankPayment,
+            (true, false) => VoucherType.CashPayment,
+            (false, true) => VoucherType.BankReceipt,
+            _ => VoucherType.CashReceipt,
+        };
 
         Result<string> number = await VoucherNumbering.ReserveAsync(
             _numbering, invoice.TenantId, invoice.FirmId, branchId, context.Year, type,
@@ -623,9 +631,12 @@ public sealed class PostSalesInvoiceCommandHandler
 
         Voucher receipt = draft.Value;
         decimal amount = invoice.AmountReceived;
-        string narration = $"Received with sales invoice {invoice.Number}";
+        string narration = refund
+            ? $"Refunded with sales return {invoice.Number}"
+            : $"Received with sales invoice {invoice.Number}";
 
-        Result<VoucherLine> debit = receipt.AddLine(into.Id, EntrySide.Debit, amount, narration);
+        Result<VoucherLine> debit = receipt.AddLine(
+            refund ? invoice.CustomerLedgerId : into.Id, EntrySide.Debit, amount, narration);
 
         if (debit.IsFailure)
         {
@@ -633,7 +644,7 @@ public sealed class PostSalesInvoiceCommandHandler
         }
 
         Result<VoucherLine> credit = receipt.AddLine(
-            invoice.CustomerLedgerId, EntrySide.Credit, amount, narration);
+            refund ? into.Id : invoice.CustomerLedgerId, EntrySide.Credit, amount, narration);
 
         if (credit.IsFailure)
         {
@@ -829,11 +840,16 @@ public sealed class PostSalesInvoiceCommandHandler
             return Result.Success();
         }
 
+        // Whatever was handed back to the customer is not a credit against what they owe:
+        // only the rest of the return can settle the bill.
+        Money credit = Money.Of(
+            invoice.Total.Amount - invoice.AmountReceived, invoice.Currency);
+
         // Capped at what is still owing rather than refused for exceeding it. A return
         // worth more than the bill has left to settle is an ordinary thing once a
         // customer has part-paid, and the excess is a credit on their account.
-        Money allocatable = invoice.Total < bill.OutstandingAmount
-            ? invoice.Total
+        Money allocatable = credit < bill.OutstandingAmount
+            ? credit
             : bill.OutstandingAmount;
 
         if (!allocatable.IsPositive)

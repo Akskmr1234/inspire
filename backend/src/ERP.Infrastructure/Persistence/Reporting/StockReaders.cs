@@ -65,7 +65,13 @@ public sealed class StockDocumentReader : IStockDocumentReader
                 document.Status,
                 document.PartyLedgerId,
                 LineCount = document.Lines.Count,
-                TotalQuantity = document.Lines.Sum(line => line.StockQuantity),
+
+                // What a production run made. Its lines are the goods made and, below
+                // nothing, the materials they took: added together, two gift boxes less
+                // two lotions and 0.4 kg of soap came to -0.4 of nothing in particular.
+                TotalQuantity = document.Lines
+                    .Where(line => document.Type != StockDocumentType.Production || line.StockQuantity > 0m)
+                    .Sum(line => line.StockQuantity),
             })
             .ToListAsync(cancellationToken);
 

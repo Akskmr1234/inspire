@@ -210,7 +210,7 @@ public sealed class PostStockDocumentCommandHandler
         _currentUser = currentUser;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, ledger);
+        _poster = new StockPoster(balances, batchBalances, serials, ledger);
         _journal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 
@@ -363,7 +363,7 @@ public sealed class CancelStockDocumentCommandHandler
         _tenantContext = tenantContext;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, ledger);
+        _poster = new StockPoster(balances, batchBalances, serials, ledger);
         _journal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 

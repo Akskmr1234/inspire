@@ -149,6 +149,11 @@ public sealed class BatchAndSerialFlowEndpointTests
 
         await PostedAsync(client, $"{Sales}/{invoice.SalesInvoiceId}");
 
+        // The bill names each batch and when it expires, for the screen and for the print.
+        (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Sales}/{invoice.SalesInvoiceId}"))!
+            .Lines.Select(line => (line.BatchNumber, line.ExpiresOn, line.Quantity))
+            .ShouldBe([("SOONER", Today.AddDays(20), 4m), ("LATER", Today.AddDays(200), 2m)]);
+
         // Four from the one that expires first and the other two from the next. The batch
         // already past its date is left alone.
         IReadOnlyList<BatchStockRow> left = await BatchesAsync(client, masters);
@@ -198,6 +203,98 @@ public sealed class BatchAndSerialFlowEndpointTests
             new { masters.ProductId, Quantity = 4m, SerialNumbers = new[] { units[1] } });
         tooMany.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await tooMany.Content.ReadAsStringAsync()).ShouldContain("StockDocument.SerialCountMismatch");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Once_only_numbered_units_are_left_the_ones_going_out_have_to_be_named(bool batches)
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches, serials: true);
+        string[] units = Units(3);
+        string? batch = batches ? "A001" : null;
+
+        await MovedAsync(
+            client, StockDocumentType.OpeningStock, masters,
+            new { masters.ProductId, Quantity = 4m, Rate = 100m, BatchNumber = batch, SerialNumbers = units });
+
+        // One of the four has no number, so one can go by quantity alone and two cannot.
+        await RefusedAsync(
+            client, StockDocumentType.MaterialIssue, masters,
+            new { masters.ProductId, Quantity = 2m, BatchNumber = batch },
+            "Only 1 in stock without a serial number. Choose the ones to take.");
+        await MovedAsync(
+            client, StockDocumentType.MaterialIssue, masters,
+            new { masters.ProductId, Quantity = 1m, BatchNumber = batch });
+
+        await RefusedAsync(
+            client, StockDocumentType.DamagedStock, masters,
+            new { masters.ProductId, Quantity = 1m, BatchNumber = batch },
+            "Every unit in stock has a serial number. Choose the ones to take.");
+        await RefusedAsync(
+            client, StockDocumentType.PhysicalVerification, masters,
+            new { masters.ProductId, Quantity = 2m, BatchNumber = batch },
+            "Every unit in stock has a serial number. Choose the ones that are missing.");
+
+        // Two go out and only one of them is named: the other is still one of the three.
+        await RefusedAsync(
+            client, StockDocumentType.DeliveryNote, masters,
+            new { masters.ProductId, Quantity = 2m, BatchNumber = batch, SerialNumbers = new[] { units[0] } },
+            "Every unit in stock has a serial number. Choose the ones to take.",
+            masters.CustomerId);
+        await MovedAsync(
+            client, StockDocumentType.DeliveryNote, masters,
+            new { masters.ProductId, Quantity = 2m, BatchNumber = batch, SerialNumbers = units[..2] },
+            masters.CustomerId);
+
+        (await ShelfAsync(client, masters)).ShouldBe([units[2]]);
+    }
+
+    [Fact]
+    public async Task A_sale_or_purchase_return_of_the_last_numbered_units_has_to_name_them()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, serials: true);
+        string[] units = Units(2);
+
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 2m, Rate = 100m, SerialNumbers = units });
+
+        object[] unnamed = [new { masters.ProductId, Quantity = 1m, Rate = 100m, TaxPercentage = 0m }];
+
+        HttpResponseMessage[] refusals =
+        [
+            await client.PostAsJsonAsync(Sales, new
+            {
+                Date = Today,
+                CustomerLedgerId = masters.CustomerId,
+                masters.WarehouseId,
+                Kind = 1,
+                Post = true,
+                Lines = unnamed,
+            }),
+            await client.PostAsJsonAsync(Purchases, new
+            {
+                Date = Today,
+                SupplierLedgerId = masters.SupplierId,
+                masters.WarehouseId,
+                Kind = 2,
+                Post = true,
+                Lines = unnamed,
+            }),
+        ];
+
+        foreach (HttpResponseMessage refused in refusals)
+        {
+            string body = await refused.Content.ReadAsStringAsync();
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, body);
+            body.ShouldContain("StockDocument.SerialNumbersNeeded");
+        }
+
+        (await ShelfAsync(client, masters)).ShouldBe(units, ignoreOrder: true);
+
+        await SellAsync(client, masters, new { masters.ProductId, Quantity = 1m, Rate = 150m, SerialNumbers = units[..1] });
+        (await ShelfAsync(client, masters)).ShouldBe([units[1]]);
     }
 
     [Fact]
@@ -389,6 +486,22 @@ public sealed class BatchAndSerialFlowEndpointTests
         moved.StatusCode.ShouldBe(HttpStatusCode.Created, await moved.Content.ReadAsStringAsync());
 
         return (await moved.Content.ReadFromJsonAsync<CreateStockDocumentResponse>())!;
+    }
+
+    private static async Task RefusedAsync(
+        HttpClient client,
+        StockDocumentType type,
+        TestMasters masters,
+        object line,
+        string why,
+        Guid? party = null)
+    {
+        HttpResponseMessage refused = await MoveAsync(client, type, masters, line, party);
+        string body = await refused.Content.ReadAsStringAsync();
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, body);
+        body.ShouldContain("StockDocument.SerialNumbersNeeded");
+        body.ShouldContain(why);
     }
 
     private static async Task<PurchaseInvoiceDetail> PurchaseAsync(HttpClient client, Guid id) =>

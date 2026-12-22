@@ -64,10 +64,14 @@ public sealed record PurchaseInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// <param name="PaymentReference">The payment's own reference: a transfer's transaction ID.</param>
 /// <param name="PaidInFull">Pays the whole total, whatever it comes to, in place of an amount.</param>
 /// <param name="OnlinePaymentType">How an online payment was made.</param>
+/// <param name="Post">
+/// Post it as soon as it is saved, in the same transaction, so a purchase the books refuse
+/// leaves no draft behind. Ignored on a correction, which says so itself.
+/// </param>
 /// <remarks>
-/// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
-/// own - so a purchase can be corrected while it is being keyed off the supplier's
-/// document, and a mistyped rate costs a correction rather than a cancellation.
+/// A draft unless asked otherwise. Nothing moves until it is posted - so a purchase can be
+/// corrected while it is being keyed off the supplier's document, and a mistyped rate costs
+/// a correction rather than a cancellation.
 /// </remarks>
 public sealed record CreatePurchaseInvoiceCommand(
     DateOnly Date,
@@ -86,7 +90,8 @@ public sealed record CreatePurchaseInvoiceCommand(
     Guid? PaidFromLedgerId = null,
     string? PaymentReference = null,
     bool PaidInFull = false,
-    string? OnlinePaymentType = null) : ICommand<PurchaseInvoiceResponse>, ITransactional;
+    string? OnlinePaymentType = null,
+    bool Post = false) : ICommand<PurchaseInvoiceResponse>, ITransactional;
 
 /// <summary>A purchase as it now stands.</summary>
 /// <param name="PurchaseInvoiceId">The document.</param>

@@ -180,6 +180,37 @@ public sealed class PurchaseEndpointTests
     }
 
     [Fact]
+    public async Task A_return_at_another_price_leaves_nothing_in_the_clearing_account()
+    {
+        // Ten at 20 and ten at 30 stand on the shelf at 25, and the supplier takes four
+        // back at the 30 they were billed at.
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        PurchaseFixtures fixtures = await ArrangeAsync(client);
+
+        Guid cheaper = await EnterAsync(client, fixtures, 10m, 20m);
+        Guid dearer = await EnterAsync(client, fixtures, 10m, 30m);
+
+        foreach (Guid purchase in new[] { cheaper, dearer })
+        {
+            (await client.PostAsJsonAsync($"{Purchases}/{purchase}/post", new { }))
+                .StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        decimal heldBefore = await BalanceAsync(client, "GOODS-RECEIVED");
+        decimal varianceBefore = await BalanceAsync(client, "STOCK-VARIANCE");
+        decimal stockBefore = await BalanceAsync(client, "STOCK");
+
+        Guid returned = await EnterReturnAsync(client, fixtures, dearer, 4m, 30m);
+        HttpResponseMessage posted = await client.PostAsJsonAsync($"{Purchases}/{returned}/post", new { });
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+
+        // 100 of goods left for 120 of credit, and the 20 is the firm's gain on the price.
+        (await BalanceAsync(client, "STOCK")).ShouldBe(stockBefore - 100m);
+        (await BalanceAsync(client, "GOODS-RECEIVED")).ShouldBe(heldBefore);
+        (await BalanceAsync(client, "STOCK-VARIANCE")).ShouldBe(varianceBefore - 20m);
+    }
+
+    [Fact]
     public async Task A_posted_purchase_names_what_its_posting_produced()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -556,6 +587,10 @@ public sealed class PurchaseEndpointTests
 
     private static async Task<decimal> ClosingCreditAsync(HttpClient client, string code) =>
         (await RowAsync(client, code))?.ClosingCredit ?? 0m;
+
+    /// <summary>An account's balance: positive in debit, negative in credit.</summary>
+    private static async Task<decimal> BalanceAsync(HttpClient client, string code) =>
+        await RowAsync(client, code) is { } row ? row.ClosingDebit - row.ClosingCredit : 0m;
 
     private static async Task<TrialBalanceRow?> RowAsync(HttpClient client, string code)
     {
