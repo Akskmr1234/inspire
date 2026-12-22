@@ -301,7 +301,7 @@ public sealed class ConvertPurchaseOrderCommandHandler
             {
                 return Result.Failure<IReadOnlyList<Conversion>>(Error.Validation(
                     "PurchaseOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was asked for {quantity}."));
+                    $"Line {line.LineNumber} was asked for {quantity:0.######}."));
             }
 
             chosen.Add(new Conversion(

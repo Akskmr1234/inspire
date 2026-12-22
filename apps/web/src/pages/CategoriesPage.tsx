@@ -73,6 +73,7 @@ export function CategoriesPage(): React.JSX.Element {
 
   return (
     <MasterFrame<CategorySummary>
+      right="inventory:category"
       title={t('nav.categories')}
       addTitle={t('masters.newCategory')}
       editTitle={t('masters.editCategory')}
@@ -246,6 +247,7 @@ export function BrandsPage(): React.JSX.Element {
 
   return (
     <MasterFrame<BrandSummary>
+      right="inventory:category"
       title={t('nav.brands')}
       addTitle={t('masters.newBrand')}
       editTitle={t('masters.editBrand')}

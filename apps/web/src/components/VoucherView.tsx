@@ -122,6 +122,7 @@ export function VoucherView({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const named = useCurrency();
+  const mayPrint = useSession((state) => state.can)('accounting:voucher:print');
   const [printing, setPrinting] = useState(false);
 
   const voucher = useQuery<VoucherDetail, ApiError>({
@@ -258,9 +259,11 @@ export function VoucherView({
 
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
-        <ModalButton disabled={!data} onClick={() => setPrinting(true)}>
-          {t('printing.print')}
-        </ModalButton>
+        {mayPrint && (
+          <ModalButton disabled={!data} onClick={() => setPrinting(true)}>
+            {t('printing.print')}
+          </ModalButton>
+        )}
       </div>
     </Modal>
   );

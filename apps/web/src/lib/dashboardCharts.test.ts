@@ -96,15 +96,14 @@ describe('sharesOf', () => {
 
   it('gives no share to a part that came out negative', () => {
     // More refunded by card than taken by card: not a share of anything.
-    const shares = sharesOf([120, -20]);
-
-    expect(shares[0]).toBeCloseTo(1.2);
-    expect(shares[1]).toBeNull();
+    expect(sharesOf([90, 30, -20])).toEqual([0.75, 0.25, null]);
+    // The refund is no part of what came in, so the rest never come to more than all.
+    expect(sharesOf([120, -20])).toEqual([1, null]);
   });
 
   it('gives no shares at all of a whole that is not above zero', () => {
     expect(sharesOf([0, 0])).toEqual([null, null]);
-    expect(sharesOf([10, -30])).toEqual([null, null]);
+    expect(sharesOf([-10, -30])).toEqual([null, null]);
   });
 });
 

@@ -236,13 +236,6 @@ export function CustomersPage(): React.JSX.Element {
         <span className="inline-flex gap-1.5">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() =>
-              navigate(`/accounting/ledger-statement?ledger=${row.customerId}`)
-            }
-          />
-          <RowAction
             label={row.isActive ? t('masters.withdraw') : t('masters.restore')}
             tone={row.isActive ? 'danger' : 'neutral'}
             disabled={busy}
@@ -253,6 +246,21 @@ export function CustomersPage(): React.JSX.Element {
             }
           />
         </span>
+      ),
+    },
+    {
+      key: 'statement',
+      header: '',
+      value: () => '',
+      requiredPermission: 'accounting:report:view',
+      render: (row) => (
+        <RowAction
+          label={t('ledgerMaster.statement')}
+          disabled={false}
+          onClick={() =>
+            navigate(`/accounting/ledger-statement?ledger=${row.customerId}`)
+          }
+        />
       ),
     },
   ];
@@ -269,6 +277,7 @@ export function CustomersPage(): React.JSX.Element {
 
   return (
     <MasterFrame<CustomerSummary>
+      right="sales:customer"
       title={t('nav.customers')}
       addTitle={t('masters.newCustomer')}
       editTitle={t('customers.edit')}

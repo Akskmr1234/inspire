@@ -435,6 +435,55 @@ public sealed class BatchAndSerialFlowEndpointTests
         (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(1m);
     }
 
+    [Fact]
+    public async Task Goods_come_back_into_their_batch_at_what_that_batch_cost()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 1m, Rate = 90m, BatchNumber = "DEAR" });
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 9m, Rate = 10m, BatchNumber = "CHEAP" });
+
+        object[] both =
+        [
+            new { masters.ProductId, Quantity = 1m, Rate = 120m, BatchNumber = "DEAR" },
+            new { masters.ProductId, Quantity = 3m, Rate = 120m, BatchNumber = "CHEAP" },
+        ];
+
+        // One sale out of both batches, then all of it back: against the sale the first time,
+        // and at the till, which names no sale, the second.
+        Guid sale = await BillAsync(client, masters, both);
+        (await CostsAsync(client, masters)).ShouldBe(["CHEAP 6 at 10", "DEAR 0 at 90"]);
+
+        await BillAsync(client, masters, both, isReturn: true, against: sale);
+        (await CostsAsync(client, masters)).ShouldBe(["CHEAP 9 at 10", "DEAR 1 at 90"]);
+
+        await BillAsync(client, masters, both);
+        await BillAsync(client, masters, both, isReturn: true);
+        (await CostsAsync(client, masters)).ShouldBe(["CHEAP 9 at 10", "DEAR 1 at 90"]);
+    }
+
+    private static Task<Guid> BillAsync(
+        HttpClient client, TestMasters masters, object[] lines, bool isReturn = false, Guid? against = null) =>
+        BilledAsync<SalesInvoiceResponse>(client, Sales, new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Lines = lines,
+            Kind = isReturn ? 2 : 1,
+            ReturnsInvoiceId = against,
+            Post = true,
+        }, bill => bill.SalesInvoiceId);
+
+    private static async Task<IReadOnlyList<string>> CostsAsync(HttpClient client, TestMasters masters) =>
+        [
+            .. (await client.GetFromJsonAsync<BatchStockReport>(
+                $"{Stock}/batch-stock?productId={masters.ProductId}&includeZero=true"))!.Rows
+                .OrderBy(row => row.BatchNumber, StringComparer.Ordinal)
+                .Select(row => $"{row.BatchNumber} {row.Quantity:0.##} at {row.UnitCost:0.##}"),
+        ];
+
     private static async Task<Guid> BilledAsync<TBill>(
         HttpClient client, string bills, object body, Func<TBill, Guid> idOf)
     {

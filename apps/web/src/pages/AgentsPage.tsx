@@ -51,13 +51,15 @@ export function AgentsPage(): React.JSX.Element {
               onClick={() => setEditing(row.ledgerId)}
             />
           )}
-          <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() => {
-              void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
-            }}
-          />
+          {can('accounting:report:view') && (
+            <RowAction
+              label={t('ledgerMaster.statement')}
+              disabled={false}
+              onClick={() => {
+                void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
+              }}
+            />
+          )}
         </div>
       ),
     },

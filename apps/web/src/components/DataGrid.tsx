@@ -13,6 +13,7 @@ import {
   IconRefresh,
 } from '@/components/icons';
 import { SearchSelect } from '@/components/SearchSelect';
+import { useMayTakeAway } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
 import { fetchGridLayout, resetGridLayout, saveGridLayout } from '@/lib/grid';
@@ -165,6 +166,7 @@ export function DataGrid<TRow>({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const { can } = useSession();
+  const mayTakeAway = useMayTakeAway();
   const narrow = useIsNarrow();
   const settingsPageSize = useSettings((state) => state.pageSize);
 
@@ -778,16 +780,18 @@ export function DataGrid<TRow>({
                     </MenuItem>
                   )}
 
-                  <MenuItem
-                    icon={<IconDownload className="size-4" />}
-                    title={t('grid.exportHint')}
-                    onClick={() => {
-                      setShowMenu(false);
-                      exportCsv();
-                    }}
-                  >
-                    {t('grid.exportCsv')}
-                  </MenuItem>
+                  {mayTakeAway('export') && (
+                    <MenuItem
+                      icon={<IconDownload className="size-4" />}
+                      title={t('grid.exportHint')}
+                      onClick={() => {
+                        setShowMenu(false);
+                        exportCsv();
+                      }}
+                    >
+                      {t('grid.exportCsv')}
+                    </MenuItem>
+                  )}
 
                   <div className="my-1 border-t border-line" />
 

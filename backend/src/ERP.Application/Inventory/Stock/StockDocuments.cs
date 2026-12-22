@@ -343,6 +343,7 @@ public interface IStockDocumentReader
     /// <param name="warehouseId">One warehouse, or null for all.</param>
     /// <param name="status">One state, or null for all.</param>
     /// <param name="awaitingBill">Whether to list only posted notes that no standing invoice bills.</param>
+    /// <param name="deliveryNotesBy">Whose delivery notes to list, or null for everyone's.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The documents, newest first.</returns>
     Task<IReadOnlyList<StockDocumentSummary>> ListAsync(
@@ -353,15 +354,21 @@ public interface IStockDocumentReader
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
         bool awaitingBill = false,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Reads one document with its lines and its movements.</summary>
     /// <param name="firmId">The firm.</param>
     /// <param name="documentId">The document.</param>
+    /// <param name="deliveryNotesBy">
+    /// Whose delivery notes may be read, or null for everyone's; somebody else's is as if it
+    /// were not there.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The document, or <see langword="null"/>.</returns>
     Task<StockDocumentDetail?> FindAsync(
         FirmId firmId,
         StockDocumentId documentId,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default);
 }

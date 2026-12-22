@@ -83,14 +83,14 @@ public readonly record struct TaxRate : IComparable<TaxRate>
         {
             return Result.Failure<TaxRate>(Error.Validation(
                 "TaxRate.Negative",
-                $"A tax rate cannot be negative, but {percentage} was supplied."));
+                $"A tax rate cannot be negative, but {percentage:0.####} was supplied."));
         }
 
         if (percentage > MaximumPercentage)
         {
             return Result.Failure<TaxRate>(Error.Validation(
                 "TaxRate.TooLarge",
-                $"A tax rate cannot exceed {MaximumPercentage}%, but {percentage} was " +
+                $"A tax rate cannot exceed {MaximumPercentage:0.####}%, but {percentage:0.####} was " +
                 $"supplied. Check whether a percentage was entered as a whole number " +
                 $"by mistake."));
         }

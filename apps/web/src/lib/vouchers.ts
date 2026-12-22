@@ -1,4 +1,6 @@
 import { request } from '@/lib/api';
+import { stockRight } from '@/lib/rights';
+import { StockDocumentType } from '@/lib/stock';
 
 /** Voucher types, matching the API's VoucherType enum. */
 export const VoucherType = {
@@ -96,27 +98,25 @@ export function originPlace(
   origin: VoucherOrigin,
 ): { readonly to: string; readonly permission: string } | null {
   if (origin.isStockDocument) {
+    const kind = `${origin.type.charAt(0).toLowerCase()}${origin.type.slice(1)}`;
+    const type = (StockDocumentType as Readonly<Record<string, number>>)[kind];
+
     return {
       to: `/inventory/stock?open=${origin.id}`,
-      permission: 'inventory:stock-adjustment:view',
+      permission: `${stockRight(type ?? StockDocumentType.materialReceipt)}:view`,
     };
   }
 
-  const screen = {
-    Sales: '/sales/invoices',
-    SalesReturn: '/sales/returns',
-    Purchase: '/purchase/invoices',
-    PurchaseReturn: '/purchase/returns',
+  const place = {
+    Sales: ['/sales/invoices', 'sales:invoice:view'],
+    SalesReturn: ['/sales/returns', 'sales:return:view'],
+    Purchase: ['/purchase/invoices', 'purchase:invoice:view'],
+    PurchaseReturn: ['/purchase/returns', 'purchase:return:view'],
   }[origin.type];
 
-  return screen === undefined
+  return place === undefined
     ? null
-    : {
-        to: `${screen}?open=${origin.id}`,
-        permission: screen.startsWith('/sales')
-          ? 'sales:invoice:view'
-          : 'purchase:invoice:view',
-      };
+    : { to: `${place[0]}?open=${origin.id}`, permission: place[1] ?? '' };
 }
 
 /** One voucher on a list. */

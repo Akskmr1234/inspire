@@ -66,7 +66,12 @@ const SHORTEST_DAILY = 7;
  * the report for is not drawn at all, rather than drawn flat: a flat line says
  * nothing was sold.
  */
-export function DashboardCharts(): React.JSX.Element | null {
+export function DashboardCharts({
+  otherwise = null,
+}: {
+  /** What stands here instead for a reader who may read none of the charts. */
+  readonly otherwise?: React.JSX.Element | null;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
   const { language } = useSession();
   // Where the reader is decides the day their week starts, so their region's tag, not
@@ -111,7 +116,7 @@ export function DashboardCharts(): React.JSX.Element | null {
 
   // A reader who may read none of the reports behind them gets no charts at all - not
   // even the period picker, which would have nothing to change.
-  if (charts.data && !anyChart(charts.data)) return null;
+  if (charts.data && !anyChart(charts.data)) return otherwise;
 
   // One section throughout, so the picker stays where it is - and keeps the focus -
   // while the cards under it change from skeletons to charts.

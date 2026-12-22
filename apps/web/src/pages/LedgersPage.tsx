@@ -98,7 +98,10 @@ export function LedgersPage(): React.JSX.Element {
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
-  const [viewMode, setViewMode] = useState<ViewMode>('hierarchy');
+  // The tree is a report on every account's balance; without the right to read those,
+  // the accounts are listed.
+  const seesBalances = can('accounting:report:view');
+  const [viewMode, setViewMode] = useState<ViewMode>(seesBalances ? 'hierarchy' : 'grid');
   // A ledger being edited: its id, 'new', or nothing.
   const [editing, setEditing] = useState<string | null>(null);
   const [groupEditing, setGroupEditing] = useState<AccountGroupSummary | 'new' | null>(
@@ -107,6 +110,8 @@ export function LedgersPage(): React.JSX.Element {
 
   const canCreate = can('accounting:ledger:create');
   const canEdit = can('accounting:ledger:edit');
+  const canAddGroups = can('accounting:account-group:create');
+  const canEditGroups = can('accounting:account-group:edit');
 
   const query = useQuery<readonly LedgerSummary[], ApiError>({
     queryKey: ['ledgers'],
@@ -122,6 +127,7 @@ export function LedgersPage(): React.JSX.Element {
         `/accounting/reports/trial-balance?from=${range.from}&to=${range.to}`,
       ),
     staleTime: 60 * 1000,
+    enabled: seesBalances,
   });
 
   const balancesMap = useMemo(() => {
@@ -152,15 +158,17 @@ export function LedgersPage(): React.JSX.Element {
   const ledgerActions = useCallback(
     (ledgerId: string): React.ReactNode => (
       <>
-        <RowAction
-          disabled={false}
-          label={t('ledgerMaster.statement')}
-          onClick={() =>
-            navigate(
-              `/accounting/ledger-statement?ledger=${ledgerId}&from=${range.from}&to=${range.to}`,
-            )
-          }
-        />
+        {seesBalances && (
+          <RowAction
+            disabled={false}
+            label={t('ledgerMaster.statement')}
+            onClick={() =>
+              navigate(
+                `/accounting/ledger-statement?ledger=${ledgerId}&from=${range.from}&to=${range.to}`,
+              )
+            }
+          />
+        )}
         {canEdit && isPlainKind(kindById.get(ledgerId) ?? 0) && (
           <RowAction
             disabled={false}
@@ -170,7 +178,7 @@ export function LedgersPage(): React.JSX.Element {
         )}
       </>
     ),
-    [t, navigate, range, canEdit, kindById],
+    [t, navigate, range, seesBalances, canEdit, kindById],
   );
 
   const hierarchyColumns = useMemo<readonly ReportColumn[]>(
@@ -253,7 +261,7 @@ export function LedgersPage(): React.JSX.Element {
 
   const controls = (
     <div className="filter-row">
-      {viewMode !== 'groups' ? (
+      {seesBalances && viewMode !== 'groups' ? (
         <DateRangeControls
           from={from}
           to={to}
@@ -271,11 +279,15 @@ export function LedgersPage(): React.JSX.Element {
         value={viewMode}
         onChange={setViewMode}
         options={[
-          {
-            value: 'hierarchy',
-            label: t('reports.hierarchicalTree'),
-            icon: IconLayers,
-          },
+          ...(seesBalances
+            ? [
+                {
+                  value: 'hierarchy' as const,
+                  label: t('reports.hierarchicalTree'),
+                  icon: IconLayers,
+                },
+              ]
+            : []),
           { value: 'grid', label: t('reports.flatList'), icon: IconColumns },
           { value: 'groups', label: t('ledgerMaster.groups'), icon: IconGrid },
         ]}
@@ -283,16 +295,23 @@ export function LedgersPage(): React.JSX.Element {
     </div>
   );
 
-  const actions = canCreate && (
+  const actions = (canCreate || canAddGroups) && (
     <>
-      <button
-        type="button"
-        className="btn-secondary btn-sm hidden sm:inline-flex"
-        onClick={() => setGroupEditing('new')}
-      >
-        {t('ledgerMaster.newGroup')}
-      </button>
-      <GridAction label={t('ledgerMaster.newLedger')} onClick={() => setEditing('new')} />
+      {canAddGroups && (
+        <button
+          type="button"
+          className="btn-secondary btn-sm hidden sm:inline-flex"
+          onClick={() => setGroupEditing('new')}
+        >
+          {t('ledgerMaster.newGroup')}
+        </button>
+      )}
+      {canCreate && (
+        <GridAction
+          label={t('ledgerMaster.newLedger')}
+          onClick={() => setEditing('new')}
+        />
+      )}
     </>
   );
 
@@ -310,8 +329,8 @@ export function LedgersPage(): React.JSX.Element {
               <GroupsTable
                 groups={groups.data ?? []}
                 ledgers={data}
-                canEdit={canEdit}
-                canCreate={canCreate}
+                canEdit={canEditGroups}
+                canCreate={canAddGroups}
                 onRename={setGroupEditing}
                 onNew={() => setGroupEditing('new')}
               />

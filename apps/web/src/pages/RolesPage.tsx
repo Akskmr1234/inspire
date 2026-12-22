@@ -7,6 +7,7 @@ import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { TextField } from '@/components/Form';
 import type { ApiError } from '@/lib/api';
+import { useMay } from '@/lib/rights';
 import {
   fetchMenuAdmin,
   labelFor,
@@ -39,6 +40,7 @@ const SIDE_BY_SIDE = '(min-width: 1024px)';
  */
 export function RolesPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const may = useMay('platform:role');
 
   const roles = useQuery<readonly RoleSummary[], ApiError>({
     queryKey: ['platform-roles'],
@@ -85,7 +87,11 @@ export function RolesPage(): React.JSX.Element {
     <section className="page">
       <PageHeading
         title={t('roles.title')}
-        actions={<GridAction label={t('roles.new')} onClick={() => setSelected('new')} />}
+        actions={
+          may('create') && (
+            <GridAction label={t('roles.new')} onClick={() => setSelected('new')} />
+          )
+        }
       />
 
       {notice && (
@@ -134,7 +140,9 @@ export function RolesPage(): React.JSX.Element {
 
           <div ref={editor} className="min-w-0 scroll-mt-20">
             {selected === null ? (
-              <p className="panel text-sm text-ink-muted">{t('roles.choose')}</p>
+              <p className="panel text-sm text-ink-muted">
+                {t(may('create') ? 'roles.choose' : 'roles.chooseOnly')}
+              </p>
             ) : (
               <RoleEditor
                 key={selected}
@@ -173,6 +181,12 @@ function RoleEditor({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const may = useMay('platform:role');
+
+  // Only roles below one's own can be changed: a Firm Administrator may look at what
+  // their own role holds, and the server refuses them a change to it.
+  const below = role?.isAssignable !== false;
+  const editable = role ? below && may('edit') : may('create');
 
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
@@ -212,8 +226,18 @@ function RoleEditor({
   const toggle = (code: string, on: boolean): void =>
     setGranted((current) => {
       const next = new Set(current);
-      if (on) next.add(code);
-      else next.delete(code);
+
+      if (!on) {
+        next.delete(code);
+        return next;
+      }
+
+      next.add(code);
+
+      // Nothing can be entered, corrected or printed on a screen that does not open.
+      const view = `${code.slice(0, code.lastIndexOf(':'))}:view`;
+      if (known.has(view)) next.add(view);
+
       return next;
     });
 
@@ -270,87 +294,96 @@ function RoleEditor({
 
   return (
     <div className="space-y-4">
-      <div className="panel grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <TextField
-          label={t('roles.name')}
-          value={name}
-          onChange={setName}
-          required
-          maxLength={100}
-        />
-        <TextField
-          label={t('roles.description')}
-          value={description}
-          onChange={setDescription}
-          maxLength={256}
-        />
-        {everything && (
-          <p className="alert-warn text-xs sm:col-span-2">{t('roles.everythingHint')}</p>
-        )}
-      </div>
-
-      <div className="panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink">{t('roles.menus')}</h3>
-          <label className="field-check text-sm">
-            <input
-              type="checkbox"
-              checked={!restricts}
-              onChange={(event) => setRestricts(!event.target.checked)}
-            />
-            <span>{t('roles.allMenus')}</span>
-          </label>
-        </div>
-
-        <div
-          className={clsx(
-            'grid gap-3 md:grid-cols-2 xl:grid-cols-3',
-            !restricts && 'opacity-50',
+      {!editable && (
+        <p className="alert-warn text-sm">
+          {t(below ? 'common.readOnlyRole' : 'roles.notBelow')}
+        </p>
+      )}
+      <fieldset disabled={!editable} className="min-w-0 space-y-4">
+        <div className="panel grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <TextField
+            label={t('roles.name')}
+            value={name}
+            onChange={setName}
+            required
+            maxLength={100}
+          />
+          <TextField
+            label={t('roles.description')}
+            value={description}
+            onChange={setDescription}
+            maxLength={256}
+          />
+          {everything && (
+            <p className="alert-warn text-xs sm:col-span-2">
+              {t('roles.everythingHint')}
+            </p>
           )}
-        >
-          {menu.map((entry) => (
-            <MenuBranch
-              key={entry.id}
-              entry={entry}
-              chosen={menus}
-              disabled={!restricts}
-              onToggle={toggleMenu}
-            />
-          ))}
         </div>
-      </div>
 
-      {!everything && (
         <div className="panel space-y-3">
-          <h3 className="text-sm font-semibold text-ink">{t('roles.permissions')}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-ink">{t('roles.menus')}</h3>
+            <label className="field-check text-sm">
+              <input
+                type="checkbox"
+                checked={!restricts}
+                onChange={(event) => setRestricts(!event.target.checked)}
+              />
+              <span>{t('roles.allMenus')}</span>
+            </label>
+          </div>
 
-          <div className="table-wrap">
-            <table className="table min-w-[44rem] text-sm">
-              <thead>
-                <tr>
-                  <th className="text-start">{t('roles.resource')}</th>
-                  {VERBS.map((verb) => (
-                    <th key={verb} className="text-center">
-                      {t(`roles.verbs.${verb}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[...grid.entries()].map(([module, resources]) => (
-                  <ModuleRows
-                    key={module}
-                    module={module}
-                    resources={resources}
-                    granted={granted}
-                    onToggle={toggle}
-                  />
-                ))}
-              </tbody>
-            </table>
+          <div
+            className={clsx(
+              'grid gap-3 md:grid-cols-2 xl:grid-cols-3',
+              !restricts && 'opacity-50',
+            )}
+          >
+            {menu.map((entry) => (
+              <MenuBranch
+                key={entry.id}
+                entry={entry}
+                chosen={menus}
+                disabled={!restricts}
+                onToggle={toggleMenu}
+              />
+            ))}
           </div>
         </div>
-      )}
+
+        {!everything && (
+          <div className="panel space-y-3">
+            <h3 className="text-sm font-semibold text-ink">{t('roles.permissions')}</h3>
+
+            <div className="table-wrap">
+              <table className="table min-w-[44rem] text-sm">
+                <thead>
+                  <tr>
+                    <th className="text-start">{t('roles.resource')}</th>
+                    {VERBS.map((verb) => (
+                      <th key={verb} className="text-center">
+                        {t(`roles.verbs.${verb}`)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...grid.entries()].map(([module, resources]) => (
+                    <ModuleRows
+                      key={module}
+                      module={module}
+                      resources={resources}
+                      granted={granted}
+                      onToggle={toggle}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </fieldset>
 
       {(save.error ?? remove.error) && (
         <p role="alert" className="alert-error">
@@ -359,24 +392,30 @@ function RoleEditor({
       )}
 
       <div className="flex flex-wrap justify-end gap-2">
-        {role && !role.isSystemRole && (
+        {role && !role.isSystemRole && below && may('delete') && (
           <button
             type="button"
             disabled={remove.isPending}
-            onClick={() => remove.mutate()}
+            onClick={() => {
+              if (window.confirm(t('roles.deleteConfirm', { name: role.name }))) {
+                remove.mutate();
+              }
+            }}
             className="btn-secondary btn-sm text-red-600 dark:text-red-400"
           >
             {t('roles.delete')}
           </button>
         )}
-        <button
-          type="button"
-          disabled={save.isPending || name.trim() === ''}
-          onClick={() => save.mutate()}
-          className="btn-primary btn-sm"
-        >
-          {save.isPending ? t('common.saving') : t('common.save')}
-        </button>
+        {editable && (
+          <button
+            type="button"
+            disabled={save.isPending || name.trim() === ''}
+            onClick={() => save.mutate()}
+            className="btn-primary btn-sm"
+          >
+            {save.isPending ? t('common.saving') : t('common.save')}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -463,30 +502,34 @@ function ModuleRows({
           {t(`roles.modules.${module}`, { defaultValue: module })}
         </td>
       </tr>
-      {[...resources.entries()].map(([resource, { description, verbs }]) => (
-        <tr key={resource}>
-          <td>
-            <span className="block">{description}</span>
-            <span className="font-mono text-[11px] text-ink-muted">{resource}</span>
-          </td>
-          {VERBS.map((verb) => {
-            const code = `${module}:${resource}:${verb}`;
+      {[...resources.entries()].map(([resource, { description, verbs }]) => {
+        // One an administrator added has only the words it was added with.
+        const label = t(`roles.rights.${module}.${resource}`, {
+          defaultValue: description,
+        });
 
-            return (
-              <td key={verb} className="text-center">
-                {verbs.has(verb) && (
-                  <input
-                    type="checkbox"
-                    checked={granted.has(code)}
-                    onChange={(event) => onToggle(code, event.target.checked)}
-                    aria-label={`${description} — ${verb}`}
-                  />
-                )}
-              </td>
-            );
-          })}
-        </tr>
-      ))}
+        return (
+          <tr key={resource}>
+            <td>{label}</td>
+            {VERBS.map((verb) => {
+              const code = `${module}:${resource}:${verb}`;
+
+              return (
+                <td key={verb} className="text-center">
+                  {verbs.has(verb) && (
+                    <input
+                      type="checkbox"
+                      checked={granted.has(code)}
+                      onChange={(event) => onToggle(code, event.target.checked)}
+                      aria-label={`${label} — ${t(`roles.verbs.${verb}`)}`}
+                    />
+                  )}
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
     </>
   );
 }

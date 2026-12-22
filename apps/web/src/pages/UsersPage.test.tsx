@@ -17,6 +17,7 @@ import type { RoleSummary, SaveUser, UserSummary } from '@/lib/users';
 const createUser = vi.fn<(body: SaveUser) => Promise<UserSummary>>();
 const updateUser = vi.fn<(id: string, body: SaveUser) => Promise<UserSummary>>();
 const renewSession = vi.fn<() => Promise<boolean>>();
+const resetMfa = vi.fn<(id: string) => Promise<{ readonly removed: number }>>();
 let users: UserSummary[] = [];
 /** The firm the session is working in; null where none is known. */
 let here: string | null = null;
@@ -28,6 +29,7 @@ vi.mock('@/lib/users', async () => {
     listUsers: vi.fn(async () => users),
     listRoles: vi.fn(async () => roles),
     createUser: (body: SaveUser) => createUser(body),
+    resetMfa: (id: string) => resetMfa(id),
     updateUser: (id: string, body: SaveUser) => updateUser(id, body),
   };
 });
@@ -244,7 +246,7 @@ describe('UsersPage', () => {
       'shajeer@example.com',
     );
     await userEvents.type(
-      within(dialog()).getByLabelText('Starting password'),
+      within(dialog()).getByLabelText(/^Starting password/),
       'Start123',
     );
     await userEvents.click(
@@ -310,12 +312,31 @@ describe('UsersPage', () => {
     expect(updateUser.mock.calls[0]?.[1].branchIds).toEqual(['ho1', 'st']);
   });
 
+  it('says a two-step reset was refused as a refusal, not in the colour of one done', async () => {
+    const userEvents = userEvent.setup();
+    users = [user('ann', ['st-1'], ['bm'])];
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    resetMfa.mockRejectedValueOnce(new Error('Ann signs in without a second step.'));
+    renderPage(<UsersPage />);
+
+    const reset = (await screen.findAllByRole('button', { name: 'Reset 2FA' }))[0]!;
+    await userEvents.click(reset);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Ann signs in without a second step.',
+    );
+
+    resetMfa.mockResolvedValueOnce({ removed: 1 });
+    await userEvents.click(reset);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    vi.restoreAllMocks();
+  });
+
   it('shows the starting password on request, to check what was typed', async () => {
     const userEvents = userEvent.setup();
     renderPage(<UsersPage />);
 
     await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
-    const password = within(dialog()).getByLabelText('Starting password');
+    const password = within(dialog()).getByLabelText(/^Starting password/);
     await userEvents.type(password, 'Start123');
     expect(password.getAttribute('type')).toBe('password');
 

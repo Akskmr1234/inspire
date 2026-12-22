@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Api.Middleware;
 using ERP.Application;
 using ERP.Identity;
 using ERP.Infrastructure;
 using ERP.Infrastructure.Persistence.Seeding;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.OpenApi;
@@ -119,6 +121,8 @@ public partial class Program
         services.AddApplication();
         services.AddInfrastructure(builder.Configuration);
         services.AddErpIdentity(builder.Configuration);
+
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, ReadableRefusals>();
 
         services.AddControllers();
         services.AddEndpointsApiExplorer();

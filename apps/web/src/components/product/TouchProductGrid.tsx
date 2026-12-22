@@ -5,6 +5,7 @@ import { IconSearch } from '@/components/icons';
 import type { ProductSummary } from '@/lib/products';
 import type { SalesRateType } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
+import type { OnHand } from '@/lib/onHand';
 
 /** What a product is, by wire value: only a stock item is counted. */
 const STOCK_ITEM = 1;
@@ -17,7 +18,8 @@ export interface TouchProductGridProps {
   readonly currency?: string;
   readonly rateType?: SalesRateType;
   readonly masterRate?: (product: ProductSummary, rateType: SalesRateType) => number;
-  readonly onHand?: ReadonlyMap<string, number>;
+  /** What the bill's own godown holds; without it, what the firm holds in all. */
+  readonly onHand?: OnHand;
   /** Each product's small picture, by product id; products without one show their initials. */
   readonly thumbnails?: Readonly<Record<string, string>>;
   readonly className?: string;
@@ -33,7 +35,7 @@ export function TouchProductGrid({
   quantitiesInCart = new Map(),
   rateType = 'retail',
   masterRate,
-  onHand = new Map(),
+  onHand,
   thumbnails = {},
   className,
 }: TouchProductGridProps): React.JSX.Element {
@@ -163,7 +165,7 @@ export function TouchProductGrid({
           <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
             {filteredProducts.map((product) => {
               const inCart = quantitiesInCart.get(product.id) ?? 0;
-              const stock = onHand.get(product.id) ?? product.stockQuantity;
+              const stock = onHand?.(product.id) ?? product.stockQuantity;
               const rate = getRate(product);
               const displayName =
                 isRtl && product.descriptionArabic

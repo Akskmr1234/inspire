@@ -103,6 +103,8 @@ export function PosPage(): React.JSX.Element {
   const taxOn = useTaxOn();
   const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const can = useSession((state) => state.can);
+  const mayPrint = can('sales:invoice:print');
+  const returnsAllowed = settings.posAllowReturns && can('sales:return:create');
   const who = useSession((state) => state.displayName);
 
   const status = useQuery<PosStatus, ApiError>({
@@ -508,7 +510,7 @@ export function PosPage(): React.JSX.Element {
             })
           : t('pos.paid', { number: bill.header.number, total }),
       );
-      if (settings.posAutoPrint) setPrinting(bill);
+      if (settings.posAutoPrint && mayPrint) setPrinting(bill);
       await queryClient.invalidateQueries({ queryKey: ['pos-status'] });
       await queryClient.invalidateQueries({ queryKey: ['pos-history'] });
       await queryClient.invalidateQueries({ queryKey: ['product-batches'] });
@@ -538,9 +540,9 @@ export function PosPage(): React.JSX.Element {
   }, [canPay, pay, settings.posAskBeforeSave]);
 
   const reprintLast = useCallback(async (): Promise<void> => {
-    if (!lastBill.current) return;
+    if (!lastBill.current || !mayPrint) return;
     setPrinting(await getSalesInvoice(lastBill.current));
-  }, []);
+  }, [mayPrint]);
 
   // The counter's keys. Function keys only, so typing in a box is never taken.
   useEffect(() => {
@@ -606,12 +608,14 @@ export function PosPage(): React.JSX.Element {
           keyName="F8"
           onClick={() => setDialog('held')}
         />
-        <ToolbarButton
-          label={t('pos.reprint')}
-          keyName="F9"
-          disabled={!lastBill.current}
-          onClick={() => void reprintLast()}
-        />
+        {mayPrint && (
+          <ToolbarButton
+            label={t('pos.reprint')}
+            keyName="F9"
+            disabled={!lastBill.current}
+            onClick={() => void reprintLast()}
+          />
+        )}
         {shift && (
           <ToolbarButton
             label={t('pos.closeShift')}
@@ -662,13 +666,13 @@ export function PosPage(): React.JSX.Element {
               <label
                 className={clsx(
                   'flex items-center gap-2 text-sm font-medium',
-                  settings.posAllowReturns ? 'text-ink' : 'text-ink-subtle',
+                  returnsAllowed ? 'text-ink' : 'text-ink-subtle',
                 )}
               >
                 <input
                   type="checkbox"
                   checked={returning}
-                  disabled={!settings.posAllowReturns}
+                  disabled={!returnsAllowed}
                   onChange={() => turn(true)}
                   className="size-4 accent-red-600"
                 />
@@ -1089,10 +1093,14 @@ export function PosPage(): React.JSX.Element {
         <HistoryDialog
           date={today}
           who={who}
-          onReprint={async (id) => {
-            setDialog(null);
-            setPrinting(await getSalesInvoice(id));
-          }}
+          onReprint={
+            mayPrint
+              ? async (id) => {
+                  setDialog(null);
+                  setPrinting(await getSalesInvoice(id));
+                }
+              : null
+          }
           onClose={() => setDialog(null)}
         />
       )}
@@ -1440,7 +1448,8 @@ function HistoryDialog({
 }: {
   readonly date: string;
   readonly who: string | null;
-  readonly onReprint: (id: string) => Promise<void>;
+  /** Absent for a cashier who may not print. */
+  readonly onReprint: ((id: string) => Promise<void>) | null;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1509,13 +1518,15 @@ function HistoryDialog({
                     {moneyAlways(bill.total)}
                   </td>
                   <td className="text-end">
-                    <button
-                      type="button"
-                      onClick={() => void onReprint(bill.salesInvoiceId)}
-                      className="btn-secondary btn-sm"
-                    >
-                      {t('pos.reprint')}
-                    </button>
+                    {onReprint && (
+                      <button
+                        type="button"
+                        onClick={() => void onReprint(bill.salesInvoiceId)}
+                        className="btn-secondary btn-sm"
+                      >
+                        {t('pos.reprint')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -6,6 +6,7 @@ import { IconChevron } from '@/components/icons';
 import { PageHeading } from '@/components/PageHeading';
 import type { ApiError } from '@/lib/api';
 import { useMoney } from '@/lib/money';
+import { useMayTakeAway } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 
 /**
@@ -118,6 +119,7 @@ export function ReportFrame<TData>({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const filters = useRef<HTMLDivElement>(null);
+  const mayTakeAway = useMayTakeAway();
   const period = useReportPeriod(filters, query.dataUpdatedAt);
 
   // Subscribed to, not read. The report body below is a function this calls, and the
@@ -147,28 +149,30 @@ export function ReportFrame<TData>({
         actions={
           <>
             {actions}
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-icon shrink-0"
-              title={t('reports.print')}
-              aria-label={t('reports.print')}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.75}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-[18px]"
-                aria-hidden="true"
+            {mayTakeAway('print') && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="btn-icon shrink-0"
+                title={t('reports.print')}
+                aria-label={t('reports.print')}
               >
-                <path d="M6 9V3h12v6" />
-                <path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
-                <path d="M6 14h12v7H6z" />
-              </svg>
-            </button>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-[18px]"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9V3h12v6" />
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+                  <path d="M6 14h12v7H6z" />
+                </svg>
+              </button>
+            )}
           </>
         }
       />
@@ -192,8 +196,7 @@ export function ReportFrame<TData>({
 
       {query.isError && (
         <div role="alert" className="alert-error">
-          <p className="font-semibold">{query.error.code}</p>
-          <p className="mt-0.5 opacity-90">{query.error.detail}</p>
+          <p>{query.error.detail || query.error.code}</p>
           <button
             type="button"
             onClick={() => void query.refetch()}

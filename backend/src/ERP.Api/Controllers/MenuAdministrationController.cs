@@ -40,7 +40,7 @@ public sealed class MenuAdministrationController : ApiControllerBase
     /// <response code="200">The whole tree.</response>
     /// <response code="403">No firm is selected, or permission is lacking.</response>
     [HttpGet]
-    [RequiresPermission("platform", "menu", "view")]
+    [RequiresAnyPermission("platform:menu:view", "platform:role:view")]
     [ProducesResponseType(typeof(MenuAdministrationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetAsync(CancellationToken cancellationToken)

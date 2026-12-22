@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Abstractions;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Sales;
 using ERP.Domain.Accounting;
 using ERP.Domain.Platform;
@@ -35,10 +37,16 @@ namespace ERP.Api.Controllers;
 public sealed class SalesController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="SalesController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public SalesController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public SalesController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists sales documents, newest first.</summary>
     /// <param name="from">The earliest document date. Omit for no lower bound.</param>
@@ -61,7 +69,7 @@ public sealed class SalesController : ApiControllerBase
     /// they are the same kind of document and a customer's history wants both.
     /// </remarks>
     [HttpGet]
-    [RequiresPermission("sales", "invoice", "view")]
+    [RequiresAnyPermission("sales:invoice:view", "sales:return:view")]
     [ProducesResponseType(
         typeof(PagedResult<SalesInvoiceSummary>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -76,6 +84,23 @@ public sealed class SalesController : ApiControllerBase
         [FromQuery] int pageSize,
         CancellationToken cancellationToken)
     {
+        if (kind is { } asked)
+        {
+            if (await RefusalAsync(_access, DocumentRights.Of(asked), "view", cancellationToken) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+        else if (!await _access.MayAsync(DocumentRights.SalesReturn, "view", cancellationToken))
+        {
+            // Asked for both, by somebody who may see one of them: they see that one.
+            kind = SalesDocumentKind.Invoice;
+        }
+        else if (!await _access.MayAsync(DocumentRights.SalesInvoice, "view", cancellationToken))
+        {
+            kind = SalesDocumentKind.Return;
+        }
+
         Result<PagedResult<SalesInvoiceSummary>> result = await _sender.Send(
             new ListSalesInvoicesQuery(
                 from,
@@ -98,11 +123,16 @@ public sealed class SalesController : ApiControllerBase
     /// <response code="200">The invoice, its lines, its charges, and its postings.</response>
     /// <response code="404">No such invoice in the selected firm.</response>
     [HttpGet("{id:guid}")]
-    [RequiresPermission("sales", "invoice", "view")]
+    [RequiresAnyPermission("sales:invoice:view", "sales:return:view")]
     [ProducesResponseType(typeof(SalesInvoiceDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.Sale, id, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<SalesInvoiceDetail> result = await _sender.Send(
             new GetSalesInvoiceQuery(id), cancellationToken);
 
@@ -138,7 +168,7 @@ public sealed class SalesController : ApiControllerBase
     /// <returns>The rates, either of which may be missing.</returns>
     /// <response code="200">The rates.</response>
     [HttpGet("rates")]
-    [RequiresPermission("sales", "invoice", "view")]
+    [RequiresAnyPermission(Readers.Customers)]
     [ProducesResponseType(typeof(SalesRateHints), StatusCodes.Status200OK)]
     public async Task<IActionResult> RatesAsync(
         [FromQuery] Guid customerLedgerId,
@@ -159,7 +189,7 @@ public sealed class SalesController : ApiControllerBase
     /// <response code="400">The invoice was refused, and the reason says why.</response>
     /// <response code="403">No firm and branch are selected, or the permission is missing.</response>
     [HttpPost]
-    [RequiresPermission("sales", "invoice", "create")]
+    [RequiresAnyPermission("sales:invoice:create", "sales:return:create")]
     [ProducesResponseType(typeof(SalesInvoiceResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -167,6 +197,13 @@ public sealed class SalesController : ApiControllerBase
         [FromBody] CreateSalesInvoiceCommand request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentRights.Of(request.Kind), "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<SalesInvoiceResponse> result = await _sender.Send(request, cancellationToken);
 
         return result.IsSuccess
@@ -191,7 +228,7 @@ public sealed class SalesController : ApiControllerBase
     /// the same transaction, so nothing is half-undone if the new version is refused.
     /// </remarks>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("sales", "invoice", "edit")]
+    [RequiresAnyPermission("sales:invoice:edit", "sales:return:edit")]
     [ProducesResponseType(typeof(SalesInvoiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -202,6 +239,11 @@ public sealed class SalesController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentFamily.Sale, id, "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         if (await HoldForApprovalAsync(
             _sender, EditDocumentKind.SalesInvoice, id, EditAction.Edit, request, request.Reason, cancellationToken) is { } held)
@@ -228,7 +270,7 @@ public sealed class SalesController : ApiControllerBase
     /// completely or not at all.
     /// </remarks>
     [HttpPost("{id:guid}/post")]
-    [RequiresPermission("sales", "invoice", "create")]
+    [RequiresAnyPermission("sales:invoice:create", "sales:return:create")]
     [ProducesResponseType(typeof(PostSalesInvoiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -237,6 +279,11 @@ public sealed class SalesController : ApiControllerBase
         [FromBody] PostSalesInvoiceRequest? request,
         CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.Sale, id, "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<PostSalesInvoiceResponse> result = await _sender.Send(
             new PostSalesInvoiceCommand(id, request?.CreditDays), cancellationToken);
 
@@ -258,7 +305,7 @@ public sealed class SalesController : ApiControllerBase
     /// made, so what that situation needs is a credit note.
     /// </remarks>
     [HttpPost("{id:guid}/cancel")]
-    [RequiresPermission("sales", "invoice", "delete")]
+    [RequiresAnyPermission("sales:invoice:delete", "sales:return:delete")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -268,6 +315,11 @@ public sealed class SalesController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentFamily.Sale, id, "delete", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         if (await HoldForApprovalAsync(
             _sender, EditDocumentKind.SalesInvoice, id, EditAction.Cancel, request, request.Reason, cancellationToken) is { } held)

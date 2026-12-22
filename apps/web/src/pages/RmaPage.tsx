@@ -865,8 +865,11 @@ function RmaView({
   // Steps that lead on to more work keep the return open; closing or withdrawing it ends here.
   const act = useMutation<Done, ApiError, () => Promise<Done>>({
     mutationFn: (action) => action(),
-    onSuccess: async ({ message, close }) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async ({ message, close }) => {
       setNote('');
       await refresh();
       if (close && message) {

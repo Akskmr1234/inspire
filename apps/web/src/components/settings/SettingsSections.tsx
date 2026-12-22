@@ -12,12 +12,13 @@ import {
 } from '@/components/Form';
 import { NumberingSettings } from '@/components/NumberingSettings';
 import { useBatchRules } from '@/components/BatchPick';
+import { Locked } from '@/components/Locked';
 import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
 import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
-import { currentBranchId, currentFirmId, type ApiError } from '@/lib/api';
+import { currentBranchId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import {
   listMaster,
@@ -43,9 +44,9 @@ import {
   type ChargeSetup,
 } from '@/lib/charges';
 import { useMoney } from '@/lib/money';
+import { useMyFirm } from '@/lib/myFirm';
 import { useCurrency } from '@/lib/currency';
 import { COUNTRY_CURRENCIES, currencyOfCountry } from '@/lib/currencies';
-import { listFirms, type FirmSummary } from '@/lib/firms';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { populateSampleTransactions } from '@/lib/sampleData';
 import { statesFor, TaxRegime } from '@/lib/states';
@@ -80,12 +81,18 @@ export function SettingsCard({
   title,
   hint: _hint,
   wide = false,
+  right = 'platform:setting:edit',
   children,
 }: {
   readonly title: string;
   readonly hint?: string;
   /** Spans both columns, for a card whose controls are a table or a grid of their own. */
   readonly wide?: boolean;
+  /**
+   * What it takes to change what is on the card: the firm's settings, unless it says
+   * otherwise. Null for one that is the user's own, or whose controls ask for themselves.
+   */
+  readonly right?: string | null;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -94,7 +101,9 @@ export function SettingsCard({
         <h2 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h2>
       </header>
 
-      <div className="settings-group-body">{children}</div>
+      <Locked right={right} className="settings-group-body">
+        {children}
+      </Locked>
     </section>
   );
 }
@@ -124,16 +133,7 @@ function CurrencyFields(): React.JSX.Element {
   const settings = useSettings();
   const currency = useCurrency();
   const { moneyAlways } = useMoney();
-  const firms = useQuery<readonly FirmSummary[], ApiError>({
-    queryKey: ['platform-firms'],
-    queryFn: listFirms,
-    retry: false,
-  });
-  const here = currentFirmId();
-  const books =
-    firms.data?.find((firm) => firm.firmId === here)?.baseCurrency ??
-    firms.data?.[0]?.baseCurrency ??
-    '';
+  const books = useMyFirm().firm?.baseCurrency ?? '';
   const code = settings.currencyCode.trim().toUpperCase();
 
   return (
@@ -263,6 +263,7 @@ function MasterCursorSettings(): React.JSX.Element {
                     }
                     className={clsx(
                       'rounded-md px-2 py-0.5 text-xs font-medium transition',
+                      'disabled:pointer-events-none disabled:opacity-50',
                       current === choice
                         ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
                         : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
@@ -284,6 +285,7 @@ function MasterCursorSettings(): React.JSX.Element {
 export function GeneralSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
+  const mayEdit = useSession((state) => state.can)('platform:setting:edit');
 
   // The branch this session is working in, whose decimal places the control below
   // sets. Null where the user holds none, and then the firm-wide value is edited.
@@ -319,10 +321,16 @@ export function GeneralSettings(): React.JSX.Element {
         </Field>
       </SettingsCard>
 
-      <SettingsCard title={t('prefs.displayTitle')} hint={t('prefs.displayHint')}>
+      {/* The rows a page holds are this screen's own; the rest of the card is the firm's. */}
+      <SettingsCard
+        title={t('prefs.displayTitle')}
+        hint={t('prefs.displayHint')}
+        right={null}
+      >
         <SelectField
           label={t('prefs.partyDisplay')}
           value={settings.partyDisplay}
+          disabled={!mayEdit}
           onChange={(partyDisplay) => settings.update({ partyDisplay })}
           options={[
             { value: 'codeAndName', label: t('prefs.partyCodeAndName') },
@@ -1228,7 +1236,7 @@ export function AccountsSettings(): React.JSX.Element {
         />
       </SettingsCard>
 
-      <SettingsCard title={t('years.title')} hint={t('years.hint')} wide>
+      <SettingsCard title={t('years.title')} hint={t('years.hint')} right={null} wide>
         <FinancialYearsSettings />
       </SettingsCard>
     </Cards>
@@ -1261,6 +1269,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
   const [adds, setAdds] = useState(true);
 
   const canEdit = can('accounting:additional-ledger:create');
+  const mayEdit = can('platform:setting:edit');
   const setup = useChargeSetup(document);
   const type = setupName(document);
 
@@ -1360,9 +1369,10 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('settings.chargesTitle')} wide>
+      <SettingsCard title={t('settings.chargesTitle')} right={null} wide>
         <CheckField
           label={t('prefs.chargesInBill')}
+          disabled={!mayEdit}
           checked={settings.chargesInBill ?? false}
           onChange={(inBill) => settings.update({ chargesInBill: inBill })}
         />
@@ -1390,6 +1400,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
           label={t('prefs.showChargesOn', {
             document: t(`settings.chargeTabs.${document}`),
           })}
+          disabled={!mayEdit}
           checked={!(settings.hiddenChargeSetups ?? []).includes(type)}
           onChange={(shown) =>
             settings.update({
@@ -1405,6 +1416,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
             label={t('prefs.addChargesOn', {
               document: t(`settings.chargeTabs.${document}`),
             })}
+            disabled={!mayEdit}
             checked={!(settings.fixedChargeSetups ?? []).includes(type)}
             onChange={(addable) =>
               settings.update({
@@ -1483,6 +1495,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
                           step="any"
                           aria-label={t('settings.chargeDefault')}
                           placeholder={moneyAlways(0)}
+                          disabled={!mayEdit}
                           value={defaultOf(charge.ledgerId)}
                           onChange={(event) => setDefault(charge, event.target.value)}
                           className="field-input-sm w-28 text-end font-mono tabular-nums"
@@ -1555,7 +1568,11 @@ export function PrintingSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('printing.settingsTitle')} hint={t('printing.movedHint')}>
+      <SettingsCard
+        title={t('printing.settingsTitle')}
+        hint={t('printing.movedHint')}
+        right={null}
+      >
         <div className="flex flex-wrap gap-2">
           <Link to="/settings/printing" className="btn-secondary btn-sm">
             {t('printing.settingsTitle')}
@@ -1585,7 +1602,9 @@ export function NumberingTab(): React.JSX.Element {
 /** Bringing data in, clearing it out, and demonstration data to try the system on. */
 export function DataSettings(): React.JSX.Element {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
   const queryClient = useQueryClient();
+  const { firm } = useMyFirm();
   const [seeding, setSeeding] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [problems, setProblems] = useState<readonly string[]>([]);
@@ -1615,16 +1634,26 @@ export function DataSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('prefs.dataTitle')} hint={t('prefs.dataHint')}>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/settings/import" className="btn-secondary btn-sm">
-            {t('prefs.importData')}
-          </Link>
-          <Link to="/settings/data" className="btn-secondary btn-sm">
-            {t('prefs.clearData')}
-          </Link>
-        </div>
-      </SettingsCard>
+      {(can('platform:firm:edit') || can('platform:firm:delete')) && (
+        <SettingsCard
+          title={t('prefs.dataTitle')}
+          hint={t('prefs.dataHint')}
+          right={null}
+        >
+          <div className="flex flex-wrap gap-2">
+            {can('platform:firm:edit') && (
+              <Link to="/settings/import" className="btn-secondary btn-sm">
+                {t('prefs.importData')}
+              </Link>
+            )}
+            {can('platform:firm:delete') && (
+              <Link to="/settings/data" className="btn-secondary btn-sm">
+                {t('prefs.clearData')}
+              </Link>
+            )}
+          </div>
+        </SettingsCard>
+      )}
 
       <SettingsCard title={t('prefs.resetTitle')}>
         <div>
@@ -1640,11 +1669,20 @@ export function DataSettings(): React.JSX.Element {
         </div>
       </SettingsCard>
 
-      <SettingsCard title={t('prefs.sampleTitle')} hint={t('prefs.sampleHint')}>
+      <SettingsCard
+        title={t('prefs.sampleTitle')}
+        hint={t('prefs.sampleHint')}
+        right="platform:firm:edit"
+      >
         <button
           type="button"
           disabled={seeding}
-          onClick={() => void seed()}
+          // It writes invoices and vouchers into whichever firm is open, for good.
+          onClick={() => {
+            if (window.confirm(t('prefs.sampleConfirm', { firm: firm?.name ?? '' }))) {
+              void seed();
+            }
+          }}
           className="btn-primary btn-sm flex items-center gap-1.5"
         >
           <IconSparkles className={clsx('size-3.5', seeding && 'animate-spin')} />

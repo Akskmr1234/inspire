@@ -605,15 +605,15 @@ public sealed class PurchaseOrder : AggregateRoot<PurchaseOrderId>, IFirmScoped,
             {
                 return Result.Failure(Error.Validation(
                     "PurchaseOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was invoiced for {quantity}."));
+                    $"Line {line.LineNumber} was invoiced for {quantity:0.######}."));
             }
 
             if (quantity > line.OutstandingQuantity)
             {
                 return Result.Failure(Error.BusinessRule(
                     "PurchaseOrder.OverInvoiced",
-                    $"Line {line.LineNumber} has {line.OutstandingQuantity} left to invoice "
-                    + $"and {quantity} was asked for."));
+                    $"Line {line.LineNumber} has {line.OutstandingQuantity:0.######} left to invoice "
+                    + $"and {quantity:0.######} was asked for."));
             }
         }
 

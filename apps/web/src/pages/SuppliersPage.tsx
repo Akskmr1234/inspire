@@ -124,13 +124,6 @@ export function SuppliersPage(): React.JSX.Element {
         <span className="inline-flex gap-1.5">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() =>
-              navigate(`/accounting/ledger-statement?ledger=${row.supplierId}`)
-            }
-          />
-          <RowAction
             label={row.isActive ? t('masters.withdraw') : t('masters.restore')}
             tone={row.isActive ? 'danger' : 'neutral'}
             disabled={busy}
@@ -141,6 +134,21 @@ export function SuppliersPage(): React.JSX.Element {
             }
           />
         </span>
+      ),
+    },
+    {
+      key: 'statement',
+      header: '',
+      value: () => '',
+      requiredPermission: 'accounting:report:view',
+      render: (row) => (
+        <RowAction
+          label={t('ledgerMaster.statement')}
+          disabled={false}
+          onClick={() =>
+            navigate(`/accounting/ledger-statement?ledger=${row.supplierId}`)
+          }
+        />
       ),
     },
   ];
@@ -157,6 +165,7 @@ export function SuppliersPage(): React.JSX.Element {
 
   return (
     <MasterFrame<SupplierSummary>
+      right="purchase:supplier"
       title={t('nav.suppliers')}
       addTitle={t('masters.newSupplier')}
       editTitle={t('suppliers.edit')}

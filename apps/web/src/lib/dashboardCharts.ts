@@ -238,9 +238,12 @@ export function axisFormatter(ticks: readonly number[]): (value: number) => stri
  * Each part's share of the whole, or null where a share would mean nothing: a part
  * that came out negative - more refunded that way than taken - or a whole that is
  * not above zero.
+ *
+ * The whole is the parts that are above zero, as the rings draw it. Against a total a
+ * refund had already come off, the parts came to more than all of it: cash at 119%.
  */
 export function sharesOf(amounts: readonly number[]): readonly (number | null)[] {
-  const whole = amounts.reduce((sum, amount) => sum + amount, 0);
+  const whole = amounts.reduce((sum, amount) => sum + Math.max(0, amount), 0);
 
   return amounts.map((amount) => (whole > 0 && amount >= 0 ? amount / whole : null));
 }

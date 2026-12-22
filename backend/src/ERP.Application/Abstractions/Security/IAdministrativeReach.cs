@@ -28,7 +28,10 @@ public static class RoleHierarchy
     /// <summary>The level of a role.</summary>
     /// <param name="grantsEverything">Whether the role grants every right.</param>
     /// <param name="permissionCodes">Its rights, as <c>module:resource:verb</c> codes.</param>
-    /// <returns>Company for everything; Firm where it may change firms; Branch where it may add or change users; Staff otherwise.</returns>
+    /// <returns>
+    /// Company for everything; Firm where it may change firms or add branches to them; Branch
+    /// where it may add or change users; Staff otherwise.
+    /// </returns>
     public static RoleLevel LevelOf(bool grantsEverything, IEnumerable<string> permissionCodes)
     {
         ArgumentNullException.ThrowIfNull(permissionCodes);
@@ -40,7 +43,9 @@ public static class RoleHierarchy
 
         HashSet<string> codes = [.. permissionCodes.Select(code => code.Trim().ToLowerInvariant())];
 
-        if (codes.Contains("platform:firm:edit") || codes.Contains("platform:firm:create"))
+        if (codes.Contains("platform:firm:edit")
+            || codes.Contains("platform:firm:create")
+            || codes.Contains("platform:branch:create"))
         {
             return RoleLevel.Firm;
         }

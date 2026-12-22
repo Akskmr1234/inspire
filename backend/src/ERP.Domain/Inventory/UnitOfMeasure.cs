@@ -278,7 +278,7 @@ public sealed class UnitOfMeasure : AggregateRoot<UnitOfMeasureId>, IFirmScoped,
             != quantity
             ? Result.Failure(Error.Validation(
                 "UnitOfMeasure.TooPrecise",
-                $"'{Name}' is measured to {DecimalPlaces} decimal places, so {quantity} "
+                $"'{Name}' is measured to {DecimalPlaces} decimal places, so {quantity:0.######} "
                 + $"cannot be entered."))
             : Result.Success();
     }

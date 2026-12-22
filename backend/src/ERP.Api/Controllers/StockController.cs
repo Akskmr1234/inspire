@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Inventory.Stock;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
@@ -32,10 +34,16 @@ namespace ERP.Api.Controllers;
 public sealed class StockController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="StockController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public StockController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public StockController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists stock documents over a date range.</summary>
     /// <param name="from">The earliest document date.</param>
@@ -48,7 +56,7 @@ public sealed class StockController : ApiControllerBase
     /// <returns>The documents, newest first.</returns>
     /// <response code="200">The documents.</response>
     [HttpGet("documents")]
-    [RequiresPermission("inventory", "stock-adjustment", "view")]
+    [RequiresAnyPermission(Readers.StockDocuments)]
     [ProducesResponseType(typeof(IReadOnlyList<StockDocumentSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDocumentsAsync(
         [FromQuery] DateOnly from,
@@ -59,11 +67,36 @@ public sealed class StockController : ApiControllerBase
         [FromQuery] bool awaitingBill,
         CancellationToken cancellationToken)
     {
+        if (type is { } asked
+            && await RefusalAsync(_access, DocumentRights.Of(asked), "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<IReadOnlyList<StockDocumentSummary>> result = await _sender.Send(
             new ListStockDocumentsQuery(from, to, type, warehouseId, status, awaitingBill),
             cancellationToken);
 
-        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+        if (result.IsFailure)
+        {
+            return Problem(result.Error);
+        }
+
+        // Asked for every kind: the kinds the caller may see.
+        List<StockDocumentSummary> seen = [];
+
+        foreach (IGrouping<string, StockDocumentSummary> kind in
+            result.Value.GroupBy(document => DocumentRights.Of(document.Type)))
+        {
+            if (type is not null || await _access.MayAsync(kind.Key, "view", cancellationToken))
+            {
+                seen.AddRange(kind);
+            }
+        }
+
+        return Ok(seen.OrderByDescending(document => document.Date)
+            .ThenByDescending(document => document.Number, StringComparer.Ordinal)
+            .ToList());
     }
 
     /// <summary>Reads one stock document, with what it said and what it did.</summary>
@@ -73,13 +106,18 @@ public sealed class StockController : ApiControllerBase
     /// <response code="200">The document, its lines, and its movements.</response>
     /// <response code="404">No such document in the selected firm.</response>
     [HttpGet("documents/{id:guid}")]
-    [RequiresPermission("inventory", "stock-adjustment", "view")]
+    [RequiresAnyPermission(Readers.StockDocuments)]
     [ProducesResponseType(typeof(StockDocumentDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDocumentAsync(
         Guid id,
         CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.Stock, id, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<StockDocumentDetail> result = await _sender.Send(
             new GetStockDocumentQuery(id), cancellationToken);
 
@@ -105,7 +143,11 @@ public sealed class StockController : ApiControllerBase
     /// <response code="404">A product, unit, or warehouse is not in this firm.</response>
     /// <response code="422">There is not enough stock, or the year is closed.</response>
     [HttpPost("documents")]
-    [RequiresPermission("inventory", "stock-adjustment", "create")]
+    [RequiresAnyPermission(
+        "inventory:stock-adjustment:create",
+        "sales:delivery-note:create",
+        "purchase:goods-receipt:create",
+        "manufacturing:production:create")]
     [ProducesResponseType(typeof(CreateStockDocumentResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -116,25 +158,17 @@ public sealed class StockController : ApiControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (await RefusalAsync(_access, DocumentRights.Of(request.Type), "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<CreateStockDocumentResponse> result = await _sender.Send(
             new CreateStockDocumentCommand(
                 request.Type,
                 request.Date,
                 request.WarehouseId,
-                [
-                    .. request.Lines.Select(line => new StockDocumentLineInput(
-                        line.ProductId,
-                        line.Quantity,
-                        line.UnitId,
-                        line.Rate,
-                        line.Remarks,
-                        line.BatchId,
-                        line.BatchNumber,
-                        line.ManufacturedOn,
-                        line.ExpiresOn,
-                        line.SerialNumbers,
-                        line.WarrantyUntil)),
-                ],
+                [.. request.Lines.Select(ToInput)],
                 request.DestinationWarehouseId,
                 request.ReferenceNumber,
                 request.Narration,
@@ -158,7 +192,15 @@ public sealed class StockController : ApiControllerBase
     /// <response code="404">No such document in the selected firm.</response>
     /// <response code="422">Already posted, or there is not enough stock.</response>
     [HttpPost("documents/{id:guid}/post")]
-    [RequiresPermission("inventory", "stock-adjustment", "approve")]
+    [RequiresAnyPermission(
+        "inventory:stock-adjustment:create",
+        "inventory:stock-adjustment:approve",
+        "sales:delivery-note:create",
+        "sales:delivery-note:approve",
+        "purchase:goods-receipt:create",
+        "purchase:goods-receipt:approve",
+        "manufacturing:production:create",
+        "manufacturing:production:approve")]
     [ProducesResponseType(typeof(CreateStockDocumentResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -166,6 +208,14 @@ public sealed class StockController : ApiControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
+        // Whoever may enter one may enter it posted, so may post it later; and somebody given
+        // only that may post what others entered.
+        if (await RefusalAsync(_access, DocumentFamily.Stock, id, "create", cancellationToken) is not null
+            && await RefusalAsync(_access, DocumentFamily.Stock, id, "approve", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<CreateStockDocumentResponse> result = await _sender.Send(
             new PostStockDocumentCommand(id), cancellationToken);
 
@@ -187,7 +237,11 @@ public sealed class StockController : ApiControllerBase
     /// <response code="404">No such document in the selected firm.</response>
     /// <response code="422">Not posted, or the goods it brought in have gone.</response>
     [HttpPost("documents/{id:guid}/cancel")]
-    [RequiresPermission("inventory", "stock-adjustment", "delete")]
+    [RequiresAnyPermission(
+        "inventory:stock-adjustment:delete",
+        "sales:delivery-note:delete",
+        "purchase:goods-receipt:delete",
+        "manufacturing:production:delete")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -199,8 +253,55 @@ public sealed class StockController : ApiControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (await RefusalAsync(_access, DocumentFamily.Stock, id, "delete", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result result = await _sender.Send(
             new CancelStockDocumentCommand(id, request.Reason), cancellationToken);
+
+        return result.IsSuccess ? NoContent() : Problem(result.Error);
+    }
+
+    /// <summary>Puts one line of a posted opening stock entry right, or takes it out.</summary>
+    /// <param name="id">The opening stock entry.</param>
+    /// <param name="lineId">The line on it.</param>
+    /// <param name="request">Why, and the line as it should be; no line takes it out.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>No content.</returns>
+    /// <remarks>
+    /// The entry is cancelled and entered again with the line corrected and everything else
+    /// on it as it was - all of it or none, so a correction that is refused leaves the entry
+    /// standing.
+    /// </remarks>
+    /// <response code="204">Corrected.</response>
+    /// <response code="404">No such entry, or no such line on it.</response>
+    /// <response code="422">The stock has been used since, or the line as it should be is refused.</response>
+    [HttpPost("documents/{id:guid}/lines/{lineId:guid}/correct")]
+    [RequiresPermission("inventory", "stock-adjustment", "create")]
+    [RequiresPermission("inventory", "stock-adjustment", "delete")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> CorrectOpeningStockAsync(
+        Guid id,
+        Guid lineId,
+        [FromBody] CorrectOpeningStockRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        Result result = await _sender.Send(
+            new CorrectOpeningStockCommand(
+                id,
+                lineId,
+                request.Reason,
+                request.Date,
+                request.WarehouseId,
+                request.Line is { } line ? ToInput(line) : null),
+            cancellationToken);
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
@@ -281,7 +382,7 @@ public sealed class StockController : ApiControllerBase
     /// <returns>The valuation, at weighted average cost.</returns>
     /// <response code="200">The valuation.</response>
     [HttpGet("valuation")]
-    [RequiresPermission("inventory", "report", "view")]
+    [RequiresAnyPermission("inventory:report:view", "inventory:stock-adjustment:view")]
     [ProducesResponseType(typeof(StockValuationReport), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetValuationAsync(
         [FromQuery] Guid? warehouseId,
@@ -306,7 +407,7 @@ public sealed class StockController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The quantities on hand.</response>
     [HttpGet("on-hand")]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(StockOnHand), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetOnHandAsync(
         [FromQuery] Guid? warehouseId,
@@ -338,7 +439,7 @@ public sealed class StockController : ApiControllerBase
     /// <response code="200">The ledger.</response>
     /// <response code="404">No such product in the selected firm.</response>
     [HttpGet("ledger")]
-    [RequiresPermission("inventory", "report", "view")]
+    [RequiresAnyPermission("inventory:report:view", "inventory:stock-adjustment:view")]
     [ProducesResponseType(typeof(StockLedgerReport), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLedgerAsync(
@@ -487,7 +588,7 @@ public sealed class StockController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The batches.</response>
     [HttpGet("batches")]
-    [RequiresPermission("inventory", "stock-adjustment", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(IReadOnlyList<BatchStockRow>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetProductBatchesAsync(
         [FromQuery] Guid productId,
@@ -511,7 +612,7 @@ public sealed class StockController : ApiControllerBase
     /// <returns>The batch-wise stock, valued at what each batch cost.</returns>
     /// <response code="200">The batch-wise stock.</response>
     [HttpGet("batch-stock")]
-    [RequiresPermission("inventory", "report", "view")]
+    [RequiresAnyPermission("inventory:report:view", "inventory:stock-adjustment:view")]
     [ProducesResponseType(typeof(BatchStockReport), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBatchStockAsync(
         [FromQuery] Guid? warehouseId,
@@ -569,7 +670,7 @@ public sealed class StockController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The units.</response>
     [HttpGet("serials")]
-    [RequiresPermission("inventory", "stock-adjustment", "view")]
+    [RequiresAnyPermission(Readers.Products, "inventory:serial-number:view")]
     [ProducesResponseType(typeof(IReadOnlyList<SerialNumberView>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetProductSerialsAsync(
         [FromQuery] Guid? productId = null,
@@ -577,6 +678,14 @@ public sealed class StockController : ApiControllerBase
         [FromQuery] bool includeGone = false,
         CancellationToken cancellationToken = default)
     {
+        // One product's units are picked from as it is sold or received; every unit there is,
+        // is the register, which is under its own right.
+        if (productId is null
+            && await RefusalAsync(_access, "inventory:serial-number", "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<IReadOnlyList<SerialNumberView>> result = await _sender.Send(
             new ListProductSerialsQuery(productId, warehouseId, includeGone),
             cancellationToken);
@@ -597,7 +706,7 @@ public sealed class StockController : ApiControllerBase
     /// <response code="200">The units carrying that number, which may be none.</response>
     /// <response code="400">No number was given.</response>
     [HttpGet("serials/find")]
-    [RequiresPermission("inventory", "stock-adjustment", "view")]
+    [RequiresAnyPermission(Readers.Products, "inventory:serial-number:view")]
     [ProducesResponseType(typeof(IReadOnlyList<SerialNumberView>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> FindSerialAsync(
@@ -625,7 +734,7 @@ public sealed class StockController : ApiControllerBase
     /// <response code="400">The expiry date falls before the manufacturing date.</response>
     /// <response code="404">No such batch in the selected firm.</response>
     [HttpPut("batches/{id:guid}/dates")]
-    [RequiresPermission("inventory", "stock-adjustment", "edit")]
+    [RequiresPermission("inventory", "batch", "edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -651,7 +760,7 @@ public sealed class StockController : ApiControllerBase
     /// <response code="204">Set.</response>
     /// <response code="404">No such batch in the selected firm.</response>
     [HttpPut("batches/{id:guid}/selling-rate")]
-    [RequiresPermission("inventory", "stock-adjustment", "edit")]
+    [RequiresPermission("inventory", "batch", "edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetBatchSellingRateAsync(
@@ -666,6 +775,21 @@ public sealed class StockController : ApiControllerBase
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
+
+    /// <summary>A line as the application takes it.</summary>
+    private static StockDocumentLineInput ToInput(CreateStockDocumentLine line) =>
+        new(
+            line.ProductId,
+            line.Quantity,
+            line.UnitId,
+            line.Rate,
+            line.Remarks,
+            line.BatchId,
+            line.BatchNumber,
+            line.ManufacturedOn,
+            line.ExpiresOn,
+            line.SerialNumbers,
+            line.WarrantyUntil);
 }
 
 /// <summary>What one stock unit of a batch sells at.</summary>
@@ -742,6 +866,17 @@ public sealed record InvoiceNoteRequest(DateOnly? Date = null, string? SupplierI
 /// <summary>Cancelling a stock document.</summary>
 /// <param name="Reason">Why. Required, and kept on the document.</param>
 public sealed record CancelStockDocumentRequest([property: JsonRequired] string Reason);
+
+/// <summary>Correcting a line of opening stock.</summary>
+/// <param name="Reason">Why. Required, and kept on the entry cancelled.</param>
+/// <param name="Date">The date it should have; the entry's own where omitted.</param>
+/// <param name="WarehouseId">The warehouse it should be in; the entry's own where omitted.</param>
+/// <param name="Line">The line as it should be; omitted, it is taken out.</param>
+public sealed record CorrectOpeningStockRequest(
+    [property: JsonRequired] string Reason,
+    DateOnly? Date = null,
+    Guid? WarehouseId = null,
+    CreateStockDocumentLine? Line = null);
 
 /// <summary>Correcting the dates on a batch.</summary>
 /// <param name="ManufacturedOn">When the goods were produced, or null to clear it.</param>

@@ -69,6 +69,8 @@ export function ThemeSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const can = useSession((state) => state.can);
   const editable = can('platform:setting:edit');
+  const seesBranches = can('platform:branch:view') || can('platform:user:view');
+  const seesRoles = can('platform:role:view') || can('platform:user:view');
 
   const stored = useQuery<FirmThemes, ApiError>({
     queryKey: ['firm-themes'],
@@ -77,10 +79,12 @@ export function ThemeSettings(): React.JSX.Element {
   const branches = useQuery<readonly BranchSummary[], ApiError>({
     queryKey: ['theme-branches'],
     queryFn: listBranches,
+    enabled: seesBranches,
   });
   const roles = useQuery<readonly RoleSummary[], ApiError>({
     queryKey: ['theme-roles'],
     queryFn: listRoles,
+    enabled: seesRoles,
   });
 
   const [draft, setDraft] = useState<FirmThemes | null>(null);
@@ -197,7 +201,7 @@ export function ThemeSettings(): React.JSX.Element {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <SettingsCard title={t('themes.levels')}>
+        <SettingsCard title={t('themes.levels')} right={null}>
           <nav aria-label={t('themes.levels')} className="-mx-1 space-y-4">
             <LevelButton
               name={t('themes.firm')}
@@ -210,7 +214,7 @@ export function ThemeSettings(): React.JSX.Element {
 
             <LevelGroup
               title={t('themes.branches')}
-              failed={branches.isError ? t('themes.noBranches') : null}
+              failed={!seesBranches || branches.isError ? t('themes.noBranches') : null}
             >
               {branches.data?.map((branch) => (
                 <LevelButton
@@ -227,7 +231,7 @@ export function ThemeSettings(): React.JSX.Element {
 
             <LevelGroup
               title={t('themes.roles')}
-              failed={roles.isError ? t('themes.noRoles') : null}
+              failed={!seesRoles || roles.isError ? t('themes.noRoles') : null}
             >
               {roles.data?.map((role) => (
                 <LevelButton
@@ -243,7 +247,10 @@ export function ThemeSettings(): React.JSX.Element {
           </nav>
         </SettingsCard>
 
-        <SettingsCard title={t('themes.editing', { name: levelName(level) })}>
+        <SettingsCard
+          title={t('themes.editing', { name: levelName(level) })}
+          right={null}
+        >
           <ThemeEditor
             choice={choice}
             isFirm={level.kind === 'firm'}
@@ -370,7 +377,7 @@ function LogoAndSignIn({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <SettingsCard title={t('themes.logo')}>
+      <SettingsCard title={t('themes.logo')} right={null}>
         <div className="flex flex-wrap items-center gap-4">
           <div
             className="inline-grid h-20 min-w-20 max-w-56 shrink-0 place-items-center overflow-hidden rounded-2xl border border-line bg-white px-3"
@@ -441,7 +448,7 @@ function LogoAndSignIn({
       </SettingsCard>
 
       {link && (
-        <SettingsCard title={t('themes.signInPage')}>
+        <SettingsCard title={t('themes.signInPage')} right={null}>
           <p className="text-xs text-ink-muted">
             {firmLink ? t('themes.signInFirm') : t('themes.signInCompany')}
           </p>

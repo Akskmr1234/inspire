@@ -25,7 +25,7 @@ public sealed class RolesController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>Every role, with its permissions and menus.</returns>
     [HttpGet]
-    [RequiresPermission("platform", "role", "view")]
+    [RequiresAnyPermission("platform:role:view", "platform:user:view")]
     [ProducesResponseType(typeof(IReadOnlyList<RoleSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(CancellationToken cancellationToken) =>
         Ok(await _administration.ListRolesAsync(cancellationToken));

@@ -174,6 +174,7 @@ public static class DependencyInjection
         services.AddScoped<IPurchaseInvoiceReader, PurchaseInvoiceReader>();
         services.AddScoped<IPurchaseOrderReader, PurchaseOrderReader>();
         services.AddScoped<IStockDocumentReader, StockDocumentReader>();
+        services.AddScoped<IDocumentKindReader, DocumentKindReader>();
         services.AddScoped<IStockTransferReader, StockTransferReader>();
         services.AddScoped<IStockHistoryReader, StockHistoryReader>();
         services.AddScoped<IBillOfMaterialsReader, BillOfMaterialsReader>();

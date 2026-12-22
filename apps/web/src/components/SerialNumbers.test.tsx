@@ -33,8 +33,8 @@ vi.mock('@/lib/stock', async () => {
       unit('SN-3', 'A002'),
     ]),
     fetchProductBatches,
-    fetchStockValuation: vi.fn(async () => ({
-      rows: [{ productId: 'p1', quantity: 5 }],
+    fetchStockOnHand: vi.fn(async () => ({
+      rows: [{ productId: 'p1', warehouseId: 'w1', quantity: 5 }],
     })),
   };
 });

@@ -18,6 +18,7 @@ import {
   type MenuAdminEntry,
 } from '@/lib/menu';
 import type { ApiError } from '@/lib/api';
+import { useMay } from '@/lib/rights';
 import { IconChevron, IconSearch } from '@/components/icons';
 
 function IconGrip({ className }: { readonly className?: string }): React.JSX.Element {
@@ -47,6 +48,7 @@ interface DragTargetInfo {
 export function MenuAdministrationPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const may = useMay('platform:menu');
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
@@ -114,7 +116,7 @@ export function MenuAdministrationPage(): React.JSX.Element {
     run(() => placeMenuItem(draggedId, parentId, siblings, at));
   };
 
-  const controls = (
+  const controls = may('create') ? (
     <AddEntryForm
       busy={mutation.isPending}
       onCreate={(code, label, route) =>
@@ -128,7 +130,7 @@ export function MenuAdministrationPage(): React.JSX.Element {
         })
       }
     />
-  );
+  ) : null;
 
   return (
     <ReportFrame title={t('nav.menuAdministration')} controls={controls} query={query}>
@@ -142,12 +144,14 @@ export function MenuAdministrationPage(): React.JSX.Element {
 
           {/* User Guide & Search Bar */}
           <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/60 p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="hidden items-center gap-2 text-xs text-ink-muted sm:flex">
-              <span className="flex size-6 items-center justify-center rounded-md bg-accent/15 text-accent font-bold">
-                ⠿
-              </span>
-              <span>{t('menuAdmin.dragHint')}</span>
-            </div>
+            {may('edit') && (
+              <div className="hidden items-center gap-2 text-xs text-ink-muted sm:flex">
+                <span className="flex size-6 items-center justify-center rounded-md bg-accent/15 text-accent font-bold">
+                  ⠿
+                </span>
+                <span>{t('menuAdmin.dragHint')}</span>
+              </div>
+            )}
 
             <div className="relative min-w-56">
               <IconSearch className="pointer-events-none absolute start-2.5 top-2.5 size-3.5 text-ink-muted" />
@@ -257,6 +261,7 @@ function EntryRows({
   readonly run: (action: () => Promise<void>) => void;
 }): React.JSX.Element {
   const { t, i18n } = useTranslation();
+  const may = useMay('platform:menu');
 
   const name = labelFor(entry, i18n.language);
   const isHeading = entry.route === null;
@@ -335,65 +340,73 @@ function EntryRows({
 
   const actions = (
     <div className="flex flex-wrap gap-1 sm:justify-end xl:flex-nowrap">
-      <ActionButton
-        label="↑"
-        title={t('menuAdmin.moveUp')}
-        disabled={busy || index === 0}
-        onClick={() => moveTo(index - 1)}
-      />
-      <ActionButton
-        label="↓"
-        title={t('menuAdmin.moveDown')}
-        disabled={busy || index === siblings.length - 1}
-        onClick={() => moveTo(index + 1)}
-      />
-      <ActionButton
-        label={entry.isEnabled ? t('menuAdmin.hide') : t('menuAdmin.show')}
-        title={entry.isEnabled ? t('menuAdmin.hide') : t('menuAdmin.show')}
-        disabled={busy}
-        onClick={() =>
-          run(async () => {
-            await setMenuItemVisibility(entry.id, !entry.isEnabled);
-          })
-        }
-      />
-      <ActionButton
-        label={t('menuAdmin.rename')}
-        title={t('menuAdmin.rename')}
-        disabled={busy}
-        onClick={() => {
-          const typed = window.prompt(t('menuAdmin.renamePrompt'), name)?.trim();
+      {may('edit') && (
+        <>
+          <ActionButton
+            label="↑"
+            title={t('menuAdmin.moveUp')}
+            disabled={busy || index === 0}
+            onClick={() => moveTo(index - 1)}
+          />
+          <ActionButton
+            label="↓"
+            title={t('menuAdmin.moveDown')}
+            disabled={busy || index === siblings.length - 1}
+            onClick={() => moveTo(index + 1)}
+          />
+          <ActionButton
+            label={entry.isEnabled ? t('menuAdmin.hide') : t('menuAdmin.show')}
+            title={entry.isEnabled ? t('menuAdmin.hide') : t('menuAdmin.show')}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await setMenuItemVisibility(entry.id, !entry.isEnabled);
+              })
+            }
+          />
+          <ActionButton
+            label={t('menuAdmin.rename')}
+            title={t('menuAdmin.rename')}
+            disabled={busy}
+            onClick={() => {
+              const typed = window.prompt(t('menuAdmin.renamePrompt'), name)?.trim();
 
-          if (typed) {
-            // The name in the language on the screen: renamed in Arabic, an entry kept
-            // its Arabic name and quietly lost its English one.
-            const arabic = i18n.language === 'ar';
+              if (typed) {
+                // The name in the language on the screen: renamed in Arabic, an entry kept
+                // its Arabic name and quietly lost its English one.
+                const arabic = i18n.language === 'ar';
+
+                run(async () => {
+                  await updateMenuItem(entry.id, {
+                    label: arabic ? entry.label : typed,
+                    route: entry.route,
+                    labelArabic: arabic ? typed : entry.labelArabic,
+                    icon: entry.icon,
+                    requiredPermission: entry.requiredPermission,
+                  });
+                });
+              }
+            }}
+          />
+        </>
+      )}
+      {may('delete') && (
+        <ActionButton
+          label={t('menuAdmin.delete')}
+          title={
+            entry.isSystem ? t('menuAdmin.systemCannotDelete') : t('menuAdmin.delete')
+          }
+          disabled={busy || entry.isSystem}
+          danger
+          onClick={() => {
+            if (!window.confirm(t('menuAdmin.deleteConfirm', { name }))) return;
 
             run(async () => {
-              await updateMenuItem(entry.id, {
-                label: arabic ? entry.label : typed,
-                route: entry.route,
-                labelArabic: arabic ? typed : entry.labelArabic,
-                icon: entry.icon,
-                requiredPermission: entry.requiredPermission,
-              });
+              await deleteMenuItem(entry.id);
             });
-          }
-        }}
-      />
-      <ActionButton
-        label={t('menuAdmin.delete')}
-        title={entry.isSystem ? t('menuAdmin.systemCannotDelete') : t('menuAdmin.delete')}
-        disabled={busy || entry.isSystem}
-        danger
-        onClick={() => {
-          if (!window.confirm(t('menuAdmin.deleteConfirm', { name }))) return;
-
-          run(async () => {
-            await deleteMenuItem(entry.id);
-          });
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   );
 
@@ -408,7 +421,7 @@ function EntryRows({
   return (
     <Fragment>
       <tr
-        draggable={!busy}
+        draggable={!busy && may('edit')}
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -422,12 +435,14 @@ function EntryRows({
       >
         {/* Drag Handle */}
         <td className="hidden w-10 px-2 py-2 text-center sm:table-cell">
-          <div
-            title={t('menuAdmin.drag')}
-            className="flex items-center justify-center cursor-grab active:cursor-grabbing text-ink-muted hover:text-accent p-1 rounded transition"
-          >
-            <IconGrip className="size-4" />
-          </div>
+          {may('edit') && (
+            <div
+              title={t('menuAdmin.drag')}
+              className="flex items-center justify-center cursor-grab active:cursor-grabbing text-ink-muted hover:text-accent p-1 rounded transition"
+            >
+              <IconGrip className="size-4" />
+            </div>
+          )}
         </td>
 
         {/* Menu Label & Hierarchy */}

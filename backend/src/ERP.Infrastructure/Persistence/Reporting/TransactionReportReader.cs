@@ -62,7 +62,9 @@ public sealed class TransactionReportReader : ITransactionReportReader
             ? await OthersAsync(sales, lines, cancellationToken)
             : [];
 
-        Dictionary<Line, decimal>? costs = sales ? await CostsAsync(firmId, lines, cancellationToken) : null;
+        Dictionary<Line, decimal>? costs = sales && !query.WithoutCosts
+            ? await CostsAsync(firmId, lines, cancellationToken)
+            : null;
 
         Names names = await NamesAsync(lines, cancellationToken);
 
@@ -89,7 +91,7 @@ public sealed class TransactionReportReader : ITransactionReportReader
             rows = [.. rows.OrderBy(row => row.Label, StringComparer.OrdinalIgnoreCase)];
         }
 
-        decimal? nothing = sales ? 0m : null;
+        decimal? nothing = costs is null ? null : 0m;
         TransactionReportRow totals = lines.Count == 0
             ? new TransactionReportRow("total", string.Empty, null, 0, 0m, 0m, 0m, 0m, 0m, nothing, nothing, null)
             : Row(query.GroupBy, "total", lines, others, costs, names, places) with
@@ -184,6 +186,11 @@ public sealed class TransactionReportReader : ITransactionReportReader
                 && invoice.Status == SalesInvoiceStatus.Posted
                 && invoice.Date >= query.From
                 && invoice.Date <= query.To);
+
+        if (query.EnteredBy is { } own)
+        {
+            invoices = invoices.Where(invoice => invoice.CreatedBy == own);
+        }
 
         if (query.PartyLedgerId is { } party)
         {

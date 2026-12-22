@@ -8,6 +8,7 @@ import { Modal } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { TextField } from '@/components/Form';
 import type { ApiError } from '@/lib/api';
+import { useMay } from '@/lib/rights';
 
 /**
  * The chrome the inventory master screens share: the list, the include-withdrawn
@@ -29,6 +30,7 @@ import type { ApiError } from '@/lib/api';
  * column picker and the export: adding to a list is done while looking at the list.
  */
 export function MasterFrame<TRow>({
+  right,
   title,
   addTitle,
   editTitle,
@@ -42,6 +44,11 @@ export function MasterFrame<TRow>({
   queryArgs = [],
   hideRow,
 }: {
+  /**
+   * What the right over these records is called - `inventory:category`. Whoever may only
+   * read them is given the list without the buttons the server would refuse.
+   */
+  readonly right: string;
   readonly title: string;
   /** Names the record being created — "New supplier", not "Add". */
   readonly addTitle: string;
@@ -51,7 +58,8 @@ export function MasterFrame<TRow>({
   readonly fetchRows: (includeInactive: boolean) => Promise<readonly TRow[]>;
   /**
    * Built with a runner, so a row's own actions can invoke a mutation, and with the
-   * opener for the edit dialog where this master has one.
+   * opener for the edit dialog where this master has one. The column keyed `actions` is
+   * shown to whoever may change the records.
    */
   readonly columns: (
     run: (action: () => Promise<void>) => void,
@@ -91,6 +99,8 @@ export function MasterFrame<TRow>({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const may = useMay(right);
+  const mayEdit = may('edit');
   const [includeInactive, setIncludeInactive] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<TRow | null>(null);
@@ -112,7 +122,7 @@ export function MasterFrame<TRow>({
       : undefined;
 
     if (row) {
-      setEditing(row);
+      if (mayEdit) setEditing(row);
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);
@@ -122,7 +132,7 @@ export function MasterFrame<TRow>({
         { replace: true },
       );
     }
-  }, [editParam, query.data, rowKey, setSearchParams]);
+  }, [editParam, mayEdit, query.data, rowKey, setSearchParams]);
 
   const visible = (rows: readonly TRow[]): readonly TRow[] =>
     hideRow ? rows.filter((row) => !hideRow(row)) : rows;
@@ -186,10 +196,14 @@ export function MasterFrame<TRow>({
               columns={columns(run, mutation.isPending, (row) => {
                 setError(null);
                 setEditing(row);
-              })}
+              }).filter((column) => mayEdit || column.key !== 'actions')}
               rowKey={rowKey}
               filters={includeWithdrawn}
-              actions={<GridAction label={addTitle} onClick={() => setAdding(true)} />}
+              actions={
+                may('create') && (
+                  <GridAction label={addTitle} onClick={() => setAdding(true)} />
+                )
+              }
             />
           </div>
         )}

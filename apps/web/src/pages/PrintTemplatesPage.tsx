@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
 import clsx from 'clsx';
 import { IconUpload } from '@/components/icons';
+import { Locked, LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { FitToWidth } from '@/components/print/FitToWidth';
@@ -24,6 +25,10 @@ import {
   type PrintableDocument,
 } from '@/lib/printing';
 import { today } from '@/lib/dates';
+import { useSession } from '@/stores/session';
+
+/** What it takes to change a layout. */
+const RIGHT = 'printing:template:edit';
 
 const PAPERS: readonly PaperSize[] = ['A4', 'A5', '80mm', '58mm'];
 
@@ -148,6 +153,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const { setup, loading, error } = usePrintSetup();
   const gulfMode = useSettings((state) => state.gulfMode);
+  const mayEdit = useSession((state) => state.can)(RIGHT);
 
   const [draft, setDraft] = useState<PrintSetup | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
@@ -237,17 +243,20 @@ export function PrintTemplatesPage(): React.JSX.Element {
       <PageHeading
         title={t('printing.templatesTitle')}
         actions={
-          <button
-            type="button"
-            disabled={save.isPending}
-            onClick={() => save.mutate(draft)}
-            className="btn-primary btn-sm"
-          >
-            {save.isPending ? t('common.saving') : t('common.save')}
-          </button>
+          mayEdit && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => save.mutate(draft)}
+              className="btn-primary btn-sm"
+            >
+              {save.isPending ? t('common.saving') : t('common.save')}
+            </button>
+          )
         }
       />
 
+      <LockedNotice right={RIGHT} />
       {notice && <p className="alert-success">{notice}</p>}
       {save.isError && (
         <p role="alert" className="alert-error">
@@ -275,44 +284,50 @@ export function PrintTemplatesPage(): React.JSX.Element {
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => add(BUILT_IN_TEMPLATES[0]!)}
-              className="btn-secondary btn-sm"
-            >
-              {t('printing.newTemplate')}
-            </button>
-            {selected && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => add(selected)}
-                  className="btn-secondary btn-sm"
-                >
-                  {t('printing.duplicate')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => shareCompany(selected)}
-                  className="btn-secondary btn-sm"
-                >
-                  {t('printing.shareCompany')}
-                </button>
-                <button
-                  type="button"
-                  disabled={draft.templates.length <= 1}
-                  onClick={() => remove(selected.id)}
-                  className="btn-secondary btn-sm text-red-600 dark:text-red-400"
-                >
-                  {t('printing.deleteTemplate')}
-                </button>
-              </>
-            )}
-          </div>
+          {mayEdit && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => add(BUILT_IN_TEMPLATES[0]!)}
+                className="btn-secondary btn-sm"
+              >
+                {t('printing.newTemplate')}
+              </button>
+              {selected && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => add(selected)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('printing.duplicate')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareCompany(selected)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('printing.shareCompany')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={draft.templates.length <= 1}
+                    onClick={() => remove(selected.id)}
+                    className="btn-secondary btn-sm text-red-600 dark:text-red-400"
+                  >
+                    {t('printing.deleteTemplate')}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
-        {selected && <TemplateForm template={selected} firm={firm} onChange={replace} />}
+        {selected && (
+          <Locked right={RIGHT}>
+            <TemplateForm template={selected} firm={firm} onChange={replace} />
+          </Locked>
+        )}
 
         {selected && (
           <div className="min-w-0 space-y-2">

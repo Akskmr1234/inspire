@@ -756,7 +756,13 @@ export const useSettings = create<SettingsState>((set, get) => ({
     set(next);
     store(next);
 
-    if (get().sync === 'firm') {
+    // A setting of this browser's own has nothing to tell the firm, and somebody without
+    // the right to change the firm's would be refused for it.
+    const reachesFirm = (Object.keys(patch) as (keyof AppSettings)[]).some(
+      (key) => !DEVICE_ONLY.includes(key),
+    );
+
+    if (get().sync === 'firm' && reachesFirm) {
       saveToFirm(next, () => set({ sync: 'read-only' }));
     }
   },

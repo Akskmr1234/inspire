@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Allowed } from '@/components/Allowed';
 import { AppShell } from '@/components/AppShell';
 import { HomeRedirect } from '@/components/HomeRedirect';
 import { lazyScreen } from '@/lib/screens';
@@ -374,19 +375,25 @@ export function App(): React.JSX.Element {
                 element={<Navigate to="/accounting/journals/new" replace />}
               />
               <Route path="/accounting/journals" element={<JournalListPage />} />
-              <Route path="/accounting/journals/new" element={<VoucherEntryPage />} />
+              <Route element={<Allowed right="accounting:voucher:create" />}>
+                <Route path="/accounting/journals/new" element={<VoucherEntryPage />} />
+              </Route>
               <Route
                 path="/accounting/journals/:voucherId"
                 element={<VoucherEntryPage />}
               />
               <Route path="/accounting/payments" element={<PaymentListPage />} />
-              <Route path="/accounting/payments/new" element={<PaymentEntryPage />} />
+              <Route element={<Allowed right="accounting:voucher:create" />}>
+                <Route path="/accounting/payments/new" element={<PaymentEntryPage />} />
+              </Route>
               <Route
                 path="/accounting/payments/:voucherId"
                 element={<PaymentEntryPage />}
               />
               <Route path="/accounting/receipts" element={<ReceiptListPage />} />
-              <Route path="/accounting/receipts/new" element={<ReceiptEntryPage />} />
+              <Route element={<Allowed right="accounting:voucher:create" />}>
+                <Route path="/accounting/receipts/new" element={<ReceiptEntryPage />} />
+              </Route>
               <Route
                 path="/accounting/receipts/:voucherId"
                 element={<ReceiptEntryPage />}
@@ -454,8 +461,12 @@ export function App(): React.JSX.Element {
               <Route path="/settings/menu" element={<MenuAdministrationPage />} />
               <Route path="/settings/users" element={<UsersPage />} />
               <Route path="/settings/roles" element={<RolesPage />} />
-              <Route path="/settings/data" element={<DataResetPage />} />
-              <Route path="/settings/import" element={<ImportPage />} />
+              <Route element={<Allowed right="platform:firm:delete" />}>
+                <Route path="/settings/data" element={<DataResetPage />} />
+              </Route>
+              <Route element={<Allowed right="platform:firm:edit" />}>
+                <Route path="/settings/import" element={<ImportPage />} />
+              </Route>
               <Route path="/settings/printing" element={<PrintSettingsPage />} />
               <Route path="/settings/print-templates" element={<PrintTemplatesPage />} />
               <Route path="/settings" element={<SettingsPage />} />
@@ -470,7 +481,9 @@ export function App(): React.JSX.Element {
               <Route path="/sales/territories" element={<TerritoriesPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/sales/invoices" element={<SalesPage />} />
-              <Route path="/sales/pos" element={<PosPage />} />
+              <Route element={<Allowed right="sales:pos:view" />}>
+                <Route path="/sales/pos" element={<PosPage />} />
+              </Route>
               <Route path="/sales/returns" element={<SalesReturnsPage />} />
               <Route path="/sales/customers" element={<CustomersPage />} />
               <Route path="/purchase/invoices" element={<PurchasePage />} />
@@ -490,10 +503,12 @@ export function App(): React.JSX.Element {
               <Route path="/inventory/tax-rates" element={<TaxRatesPage />} />
               <Route path="/inventory/stock" element={<StockOperationsPage />} />
               <Route path="/inventory/stock-transfers" element={<StockTransfersPage />} />
-              <Route
-                path="/inventory/stock-adjustment"
-                element={<StockAdjustmentPage />}
-              />
+              <Route element={<Allowed right="inventory:stock-adjustment:view" />}>
+                <Route
+                  path="/inventory/stock-adjustment"
+                  element={<StockAdjustmentPage />}
+                />
+              </Route>
               <Route path="/inventory/damaged-stock" element={<DamagedStockPage />} />
               <Route path="/sales/delivery-notes" element={<DeliveryNotesPage />} />
               <Route path="/inventory/boms" element={<BomsPage />} />
@@ -506,7 +521,9 @@ export function App(): React.JSX.Element {
               <Route path="/reports/purchases" element={<PurchaseReportPage />} />
               <Route path="/reports/profit" element={<ProfitReportPage />} />
               <Route path="/service/sales" element={<ServiceSalesPage />} />
-              <Route path="/service/sales/new" element={<ServiceSaleEntryPage />} />
+              <Route element={<Allowed right="service:job-card:create" />}>
+                <Route path="/service/sales/new" element={<ServiceSaleEntryPage />} />
+              </Route>
               <Route
                 path="/service/sales/:jobCardId"
                 element={<ServiceSaleEntryPage />}

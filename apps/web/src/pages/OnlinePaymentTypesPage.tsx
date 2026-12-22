@@ -1,9 +1,13 @@
 import { useTranslation } from 'react-i18next';
+import { Locked, LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
 import {
   OnlinePaymentTypes,
   useAllLedgers,
 } from '@/components/settings/SettingsSections';
+
+/** They are kept with the firm's settings. */
+const RIGHT = 'platform:setting:edit';
 
 /**
  * The online payment master: Google Pay, PhonePe, Paytm, Talabat Pay and any other way
@@ -17,9 +21,10 @@ export function OnlinePaymentTypesPage(): React.JSX.Element {
   return (
     <section className="page">
       <PageHeading title={t('prefs.onlineTypesTitle')} />
-      <div className="card card-body space-y-3">
+      <LockedNotice right={RIGHT} />
+      <Locked right={RIGHT} className="card card-body space-y-3">
         <OnlinePaymentTypes ledgers={ledgers} />
-      </div>
+      </Locked>
     </section>
   );
 }

@@ -179,8 +179,8 @@ public sealed class PurchaseOrderLine : Entity<PurchaseOrderLineId>, ITenantScop
         {
             return Result.Failure(Error.BusinessRule(
                 "PurchaseOrder.OverInvoiced",
-                $"Line {LineNumber} has {OutstandingQuantity} left to invoice and "
-                + $"{quantity} was asked for."));
+                $"Line {LineNumber} has {OutstandingQuantity:0.######} left to invoice and "
+                + $"{quantity:0.######} was asked for."));
         }
 
         InvoicedQuantity += quantity;

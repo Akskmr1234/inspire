@@ -1,6 +1,9 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Purchase;
+using ERP.Domain.Accounting;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
 using MediatR;
@@ -31,10 +34,16 @@ namespace ERP.Api.Controllers;
 public sealed class SuppliersController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="SuppliersController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public SuppliersController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public SuppliersController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists suppliers, or finds one by name, code or number.</summary>
     /// <param name="search">Matched against code, name and mobile number.</param>
@@ -43,7 +52,7 @@ public sealed class SuppliersController : ApiControllerBase
     /// <returns>The suppliers, by name.</returns>
     /// <response code="200">The suppliers.</response>
     [HttpGet]
-    [RequiresPermission("purchase", "supplier", "view")]
+    [RequiresAnyPermission(Readers.Suppliers)]
     [ProducesResponseType(typeof(IReadOnlyList<SupplierResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(
         [FromQuery] string? search,
@@ -53,7 +62,22 @@ public sealed class SuppliersController : ApiControllerBase
         Result<IReadOnlyList<SupplierResponse>> result = await _sender.Send(
             new GetSuppliersQuery(search, activeOnly), cancellationToken);
 
-        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+        if (result.IsFailure)
+        {
+            return Problem(result.Error);
+        }
+
+        // Somebody who only names suppliers on a document is not shown what they are owed.
+        return Ok(await _access.MayAsync("purchase:supplier", "view", cancellationToken)
+            ? result.Value
+            : result.Value
+                .Select(supplier => supplier with
+                {
+                    Terms = new SupplierTerms(),
+                    OpeningBalance = 0m,
+                    OpeningSide = EntrySide.Credit,
+                })
+                .ToList());
     }
 
     /// <summary>Reads one supplier.</summary>

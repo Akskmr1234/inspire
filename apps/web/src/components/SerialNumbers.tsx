@@ -8,12 +8,11 @@ import type { InvoiceUnits } from '@/lib/loadFrom';
 import {
   fetchProductBatches,
   fetchProductSerials,
-  fetchStockValuation,
   SerialStatus,
   type BatchStockRow,
   type SerialNumberView,
-  type StockValuationReport,
 } from '@/lib/stock';
+import { useOnHand } from '@/lib/onHand';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 
 /**
@@ -227,17 +226,10 @@ export function SerialPickerDialog({
     queryFn: () => fetchProductBatches(productId, warehouseId),
     enabled: leaving && batch !== '',
   });
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', warehouseId],
-    queryFn: () => fetchStockValuation(warehouseId, '', true),
-    staleTime: 60 * 1000,
-    enabled: leaving && batch === '',
-  });
+  const onHand = useOnHand(warehouseId, leaving && batch === '');
   const held =
     batch === ''
-      ? valuation.data?.rows
-          .filter((row) => row.productId === productId)
-          .reduce((sum, row) => sum + row.quantity, 0)
+      ? onHand(productId)
       : batches.data
           ?.filter((row) => row.batchNumber.toLowerCase() === batch)
           .reduce((sum, row) => sum + row.quantity, 0);

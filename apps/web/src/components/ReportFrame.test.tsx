@@ -61,12 +61,11 @@ describe('while the figures are on their way', () => {
 });
 
 describe('when it fails', () => {
-  it('shows the code and the detail, not a shrug', () => {
+  it('says why in words, not in a code', () => {
     render(frame(queryIn('error')));
 
-    expect(screen.getByRole('alert')).toBeTruthy();
-    expect(screen.getByText('Report.Failed')).toBeTruthy();
-    expect(screen.getByText('The period is not open.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('The period is not open.');
+    expect(screen.queryByText(/Report\.Failed/)).toBeNull();
   });
 
   it('offers a retry that actually refetches', async () => {

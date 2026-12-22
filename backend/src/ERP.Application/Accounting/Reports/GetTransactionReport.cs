@@ -1,4 +1,5 @@
 using ERP.Application.Abstractions.Messaging;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Accounting;
 using ERP.SharedKernel.Results;
@@ -93,6 +94,18 @@ public sealed record GetTransactionReportQuery(
         || CategoryId is not null
         || TaxPercentage is not null
         || !string.IsNullOrWhiteSpace(SerialNumber);
+
+    /// <summary>
+    /// Gets the user whose sales alone are read, or null for everyone's. Set by the handler from
+    /// what the caller may see, never by the caller.
+    /// </summary>
+    public UserId? EnteredBy { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether what the goods cost, and so the profit on them, is left
+    /// out. Set by the handler from what the caller may see, never by the caller.
+    /// </summary>
+    public bool WithoutCosts { get; init; }
 }
 
 /// <summary>One row of a transaction report.</summary>
@@ -105,9 +118,9 @@ public sealed record GetTransactionReportQuery(
 /// <param name="Tax">The tax on them.</param>
 /// <param name="Others">The bills' additional ledgers: freight added, discounts taken off.</param>
 /// <param name="Total">What it all comes to.</param>
-/// <param name="Cost">What the goods cost, on sales.</param>
-/// <param name="Profit">The goods less their cost, on sales.</param>
-/// <param name="MarginPercent">The profit as a share of the goods, on sales.</param>
+/// <param name="Cost">What the goods cost, on sales, for a reader who may see costs.</param>
+/// <param name="Profit">The goods less their cost, on sales, for a reader who may see costs.</param>
+/// <param name="MarginPercent">The profit as a share of the goods, on the same terms.</param>
 public sealed record TransactionReportRow(
     string Key,
     string Label,
@@ -152,19 +165,38 @@ public interface ITransactionReportReader
 }
 
 /// <summary>Handles <see cref="GetTransactionReportQuery"/>.</summary>
+/// <remarks>
+/// Whoever reads the books reads all of it. Somebody given the sales reports alone reads the
+/// sales they may see on the sales list - their own, unless they may see everyone's - and what
+/// the goods cost only if their work shows it to them anyway.
+/// </remarks>
 public sealed class GetTransactionReportQueryHandler
     : IQueryHandler<GetTransactionReportQuery, TransactionReport>
 {
     private readonly ITransactionReportReader _reader;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentAccess _access;
+    private readonly IDocumentVisibility _visibility;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="GetTransactionReportQueryHandler"/> class.</summary>
     /// <param name="reader">The reader.</param>
     /// <param name="tenantContext">The caller's firm.</param>
-    public GetTransactionReportQueryHandler(ITransactionReportReader reader, ITenantContext tenantContext)
+    /// <param name="access">Whether the caller reads the books.</param>
+    /// <param name="visibility">Whose sales the caller may see.</param>
+    /// <param name="costs">Whether the caller may see what goods cost.</param>
+    public GetTransactionReportQueryHandler(
+        ITransactionReportReader reader,
+        ITenantContext tenantContext,
+        IDocumentAccess access,
+        IDocumentVisibility visibility,
+        ICostVisibility costs)
     {
         _reader = reader;
         _tenantContext = tenantContext;
+        _access = access;
+        _visibility = visibility;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -174,10 +206,21 @@ public sealed class GetTransactionReportQueryHandler
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return _tenantContext.FirmId is not { } firmId
-            ? Result.Failure<TransactionReport>(Error.Forbidden(
-                "TransactionReport.NoFirmSelected", "A firm must be selected to read its transactions."))
-            : Result.Success(await _reader.ReadAsync(firmId, request, cancellationToken));
+        if (_tenantContext.FirmId is not { } firmId)
+        {
+            return Result.Failure<TransactionReport>(Error.Forbidden(
+                "TransactionReport.NoFirmSelected", "A firm must be selected to read its transactions."));
+        }
+
+        bool readsTheBooks = await _access.MayAsync("accounting:report", "view", cancellationToken);
+
+        GetTransactionReportQuery allowed = request with
+        {
+            EnteredBy = readsTheBooks ? null : await _visibility.SalesEnteredByAsync(cancellationToken),
+            WithoutCosts = !await _costs.SeesCostAsync(cancellationToken),
+        };
+
+        return Result.Success(await _reader.ReadAsync(firmId, allowed, cancellationToken));
     }
 }
 

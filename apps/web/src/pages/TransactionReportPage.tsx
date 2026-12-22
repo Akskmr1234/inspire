@@ -30,6 +30,7 @@ import {
   type TransactionReport,
   type TransactionReportRow,
 } from '@/lib/transactionReports';
+import { useSession } from '@/stores/session';
 import { useGodownsOn, useTaxOn } from '@/stores/settings';
 import { usePartyOption } from '@/lib/partyLabel';
 import { today } from '@/lib/dates';
@@ -104,6 +105,9 @@ function TransactionReportScreen({
   const [filters, setFilters] = useState<TransactionFilters>(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
 
+  // An item opens its history, which is a stock report.
+  const seesHistory = useSession((state) => state.can)('inventory:report:view');
+
   const query = useQuery<TransactionReport, ApiError>({
     queryKey: ['transaction-report', document, from, to, groupBy, filters],
     queryFn: () => fetchTransactionReport(document, from, to, groupBy, filters),
@@ -147,7 +151,7 @@ function TransactionReportScreen({
       value: (row) => row.label,
       wide: groupBy === 'Item',
       render: (row) =>
-        groupBy === 'Item' ? (
+        groupBy === 'Item' && seesHistory ? (
           <Link
             to={`/inventory/product-history?${new URLSearchParams({ productId: row.key, from, to }).toString()}`}
             className="font-medium text-brand-700 hover:underline dark:text-brand-300"
@@ -223,7 +227,7 @@ function TransactionReportScreen({
       money('others', t('txReports.others'), (row) => row.others),
       money('total', t('txReports.total'), (row) => row.total, true),
     ];
-  }, [t, groupBy, profit, sales, taxOn, from, to]);
+  }, [t, groupBy, profit, sales, taxOn, seesHistory, from, to]);
 
   const controls = (
     <div className="space-y-3">

@@ -22,6 +22,14 @@ public interface IDocumentVisibility
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The user to narrow to, or null for no narrowing.</returns>
     Task<UserId?> SalesEnteredByAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The user a list of delivery notes is narrowed to. As for the sales they lead to -
+    /// except that whoever keeps the stock reads every note against it.
+    /// </summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The user to narrow to, or null for no narrowing.</returns>
+    Task<UserId?> DeliveryNotesEnteredByAsync(CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
@@ -29,6 +37,8 @@ public sealed class DocumentVisibility : IDocumentVisibility
 {
     /// <summary>The permission to see sales documents other users entered.</summary>
     public const string SeeEveryonesSales = "sales:all-documents:view";
+
+    private const string KeepsStock = "inventory:stock-adjustment:view";
 
     private readonly ICurrentUser _currentUser;
     private readonly IPermissionChecker _permissions;
@@ -56,5 +66,16 @@ public sealed class DocumentVisibility : IDocumentVisibility
             _currentUser.UserId, SeeEveryonesSales, cancellationToken)
             ? null
             : _currentUser.UserId;
+    }
+
+    /// <inheritdoc />
+    public async Task<UserId?> DeliveryNotesEnteredByAsync(CancellationToken cancellationToken = default)
+    {
+        if (await SalesEnteredByAsync(cancellationToken) is not { } own)
+        {
+            return null;
+        }
+
+        return await _permissions.HasPermissionAsync(own, KeepsStock, cancellationToken) ? null : own;
     }
 }

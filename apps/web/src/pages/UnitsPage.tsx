@@ -82,6 +82,7 @@ export function UnitsPage(): React.JSX.Element {
 
   return (
     <MasterFrame<UnitSummary>
+      right="inventory:unit"
       title={t('nav.units')}
       addTitle={t('masters.newUnit')}
       editTitle={t('units.edit')}

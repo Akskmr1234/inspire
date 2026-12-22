@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
 using ERP.Application.Abstractions;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Purchase;
 using ERP.Domain.Accounting;
 using ERP.Domain.Platform;
@@ -35,10 +36,16 @@ namespace ERP.Api.Controllers;
 public sealed class PurchaseController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="PurchaseController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public PurchaseController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public PurchaseController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists purchase documents, newest first.</summary>
     /// <param name="from">The earliest document date. Omit for no lower bound.</param>
@@ -54,7 +61,7 @@ public sealed class PurchaseController : ApiControllerBase
     /// <response code="200">The page.</response>
     /// <response code="400">The paging or the date range was refused.</response>
     [HttpGet]
-    [RequiresPermission("purchase", "invoice", "view")]
+    [RequiresAnyPermission("purchase:invoice:view", "purchase:return:view")]
     [ProducesResponseType(
         typeof(PagedResult<PurchaseInvoiceSummary>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -69,6 +76,23 @@ public sealed class PurchaseController : ApiControllerBase
         [FromQuery] int pageSize,
         CancellationToken cancellationToken)
     {
+        if (kind is { } asked)
+        {
+            if (await RefusalAsync(_access, DocumentRights.Of(asked), "view", cancellationToken) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+        else if (!await _access.MayAsync(DocumentRights.PurchaseReturn, "view", cancellationToken))
+        {
+            // Asked for both, by somebody who may see one of them: they see that one.
+            kind = PurchaseDocumentKind.Invoice;
+        }
+        else if (!await _access.MayAsync(DocumentRights.PurchaseInvoice, "view", cancellationToken))
+        {
+            kind = PurchaseDocumentKind.Return;
+        }
+
         Result<PagedResult<PurchaseInvoiceSummary>> result = await _sender.Send(
             new ListPurchaseInvoicesQuery(
                 from,
@@ -91,11 +115,16 @@ public sealed class PurchaseController : ApiControllerBase
     /// <response code="200">The purchase, its lines, its charges, and its postings.</response>
     /// <response code="404">No such purchase in the selected firm.</response>
     [HttpGet("{id:guid}")]
-    [RequiresPermission("purchase", "invoice", "view")]
+    [RequiresAnyPermission("purchase:invoice:view", "purchase:return:view")]
     [ProducesResponseType(typeof(PurchaseInvoiceDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.Purchase, id, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<PurchaseInvoiceDetail> result = await _sender.Send(
             new GetPurchaseInvoiceQuery(id), cancellationToken);
 
@@ -110,7 +139,7 @@ public sealed class PurchaseController : ApiControllerBase
     /// <response code="400">The purchase was refused, and the reason says why.</response>
     /// <response code="403">No firm and branch are selected, or the permission is missing.</response>
     [HttpPost]
-    [RequiresPermission("purchase", "invoice", "create")]
+    [RequiresAnyPermission("purchase:invoice:create", "purchase:return:create")]
     [ProducesResponseType(typeof(PurchaseInvoiceResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -118,6 +147,13 @@ public sealed class PurchaseController : ApiControllerBase
         [FromBody] CreatePurchaseInvoiceCommand request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentRights.Of(request.Kind), "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<PurchaseInvoiceResponse> result = await _sender.Send(request, cancellationToken);
 
         return result.IsSuccess
@@ -138,7 +174,7 @@ public sealed class PurchaseController : ApiControllerBase
     /// it could not be posted again.
     /// </response>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("purchase", "invoice", "edit")]
+    [RequiresAnyPermission("purchase:invoice:edit", "purchase:return:edit")]
     [ProducesResponseType(typeof(PurchaseInvoiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -149,6 +185,11 @@ public sealed class PurchaseController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentFamily.Purchase, id, "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         if (await HoldForApprovalAsync(
             _sender, EditDocumentKind.PurchaseInvoice, id, EditAction.Edit, request, request.Reason, cancellationToken) is { } held)
@@ -170,7 +211,7 @@ public sealed class PurchaseController : ApiControllerBase
     /// <response code="404">No such purchase in the selected firm.</response>
     /// <response code="422">The purchase was refused - a missing account, a batch that does not exist - and the reason says which.</response>
     [HttpPost("{id:guid}/post")]
-    [RequiresPermission("purchase", "invoice", "create")]
+    [RequiresAnyPermission("purchase:invoice:create", "purchase:return:create")]
     [ProducesResponseType(typeof(PostPurchaseInvoiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -179,6 +220,11 @@ public sealed class PurchaseController : ApiControllerBase
         [FromBody] PostPurchaseInvoiceRequest? request,
         CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.Purchase, id, "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<PostPurchaseInvoiceResponse> result = await _sender.Send(
             new PostPurchaseInvoiceCommand(id, request?.CreditDays), cancellationToken);
 
@@ -205,7 +251,7 @@ public sealed class PurchaseController : ApiControllerBase
     /// </para>
     /// </remarks>
     [HttpPost("{id:guid}/cancel")]
-    [RequiresPermission("purchase", "invoice", "delete")]
+    [RequiresAnyPermission("purchase:invoice:delete", "purchase:return:delete")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -215,6 +261,11 @@ public sealed class PurchaseController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentFamily.Purchase, id, "delete", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         if (await HoldForApprovalAsync(
             _sender, EditDocumentKind.PurchaseInvoice, id, EditAction.Cancel, request, request.Reason, cancellationToken) is { } held)

@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Settings;
 using ERP.Domain.Accounting;
@@ -463,14 +464,24 @@ public sealed class StockDocumentQueryHandler
 {
     private readonly IStockDocumentReader _reader;
     private readonly ITenantContext _tenantContext;
+    private readonly IDocumentVisibility _visibility;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="StockDocumentQueryHandler"/> class.</summary>
     /// <param name="reader">The stock document reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
-    public StockDocumentQueryHandler(IStockDocumentReader reader, ITenantContext tenantContext)
+    /// <param name="visibility">Whose delivery notes the caller may see.</param>
+    /// <param name="costs">Whether the caller may see what goods cost.</param>
+    public StockDocumentQueryHandler(
+        IStockDocumentReader reader,
+        ITenantContext tenantContext,
+        IDocumentVisibility visibility,
+        ICostVisibility costs)
     {
         _reader = reader;
         _tenantContext = tenantContext;
+        _visibility = visibility;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -494,7 +505,7 @@ public sealed class StockDocumentQueryHandler
                 "The end of the range falls before its start."));
         }
 
-        return Result.Success(await _reader.ListAsync(
+        IReadOnlyList<StockDocumentSummary> documents = await _reader.ListAsync(
             firmId,
             request.From,
             request.To,
@@ -502,7 +513,13 @@ public sealed class StockDocumentQueryHandler
             request.WarehouseId is { } warehouse ? WarehouseId.From(warehouse) : null,
             request.Status,
             request.AwaitingBill,
-            cancellationToken));
+            await _visibility.DeliveryNotesEnteredByAsync(cancellationToken),
+            cancellationToken);
+
+        return Result.Success<IReadOnlyList<StockDocumentSummary>>(
+            await _costs.SeesCostAsync(cancellationToken)
+                ? documents
+                : [.. documents.Select(document => document with { TotalValue = 0m })]);
     }
 
     /// <inheritdoc />
@@ -520,12 +537,33 @@ public sealed class StockDocumentQueryHandler
         }
 
         StockDocumentDetail? document = await _reader.FindAsync(
-            firmId, StockDocumentId.From(request.StockDocumentId), cancellationToken);
+            firmId,
+            StockDocumentId.From(request.StockDocumentId),
+            await _visibility.DeliveryNotesEnteredByAsync(cancellationToken),
+            cancellationToken);
 
-        return document is null
-            ? Result.Failure<StockDocumentDetail>(Error.NotFound(
-                "StockDocument.NotFound", "No such stock document in the selected firm."))
-            : Result.Success(document);
+        if (document is null)
+        {
+            return Result.Failure<StockDocumentDetail>(Error.NotFound(
+                "StockDocument.NotFound", "No such stock document in the selected firm."));
+        }
+
+        // A delivery note's lines are at what the goods sell for; its movements are at what
+        // they cost.
+        return Result.Success(await _costs.SeesCostAsync(cancellationToken)
+            ? document
+            : document with
+            {
+                Movements =
+                [
+                    .. document.Movements.Select(movement => movement with
+                    {
+                        UnitCost = 0m,
+                        Value = 0m,
+                        BalanceAverageCost = 0m,
+                    }),
+                ],
+            });
     }
 }
 

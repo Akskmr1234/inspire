@@ -11,19 +11,14 @@ import { PageHeading } from '@/components/PageHeading';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
-import { productOption, stockByProduct } from '@/components/DocumentLines';
+import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { getPolicies, type FirmPolicies } from '@/lib/policies';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  createStockDocument,
-  fetchStockValuation,
-  StockDocumentType,
-  type StockValuationReport,
-} from '@/lib/stock';
+import { createStockDocument, StockDocumentType } from '@/lib/stock';
 import {
   approveStockTransfer,
   cancelStockTransfer,
@@ -50,6 +45,7 @@ import {
   trim,
 } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
+import { useOnHand } from '@/lib/onHand';
 
 /**
  * Transfers between branches.
@@ -120,6 +116,7 @@ export function StockTransfersPage(): React.JSX.Element {
 
   const run = (action: () => Promise<string | null>): void => {
     setError(null);
+    setNotice(null);
     mutation.mutate(action);
   };
 
@@ -828,23 +825,14 @@ function RequestForm({
 
   // What the sending warehouse holds, beside each product: the requester is asking for
   // what is on someone else's shelf, and should see whether it is there.
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', fromId],
-    queryFn: () => fetchStockValuation(fromId, '', true),
-    enabled: fromId !== '',
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(fromId, fromId !== '');
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
       (products.data ?? [])
         .filter((product) => product.itemType === 1)
-        .map((product) =>
-          productOption(product, onHand.get(product.id) ?? 0, thumbnails),
-        ),
+        .map((product) => productOption(product, onHand(product.id), thumbnails)),
     [products.data, onHand, thumbnails],
   );
 

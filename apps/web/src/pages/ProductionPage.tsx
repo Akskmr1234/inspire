@@ -27,7 +27,7 @@ import {
   SerialPickerDialog,
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
-import { productOption, stockByProduct } from '@/components/DocumentLines';
+import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import {
@@ -43,12 +43,7 @@ import {
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  fetchStockValuation,
-  StockDocumentType,
-  type StockLineInput,
-  type StockValuationReport,
-} from '@/lib/stock';
+import { StockDocumentType, type StockLineInput } from '@/lib/stock';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
 import { useGodownsOn } from '@/stores/settings';
@@ -59,6 +54,8 @@ import {
   type StockEntryProps,
 } from '@/pages/StockOperationsPage';
 import { today } from '@/lib/dates';
+import { useOnHand, type OnHand } from '@/lib/onHand';
+import { useSeesCost } from '@/lib/rights';
 
 /** Every stocked product of the firm, for the pickers. */
 function useStockedProducts(): readonly ProductSummary[] {
@@ -87,6 +84,7 @@ export function BomsPage(): React.JSX.Element {
   const thumbnails = useProductThumbnails();
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
 
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<BomDetail | 'new' | null>(null);
@@ -100,8 +98,11 @@ export function BomsPage(): React.JSX.Element {
 
   const mutation = useMutation<string, ApiError, () => Promise<string>>({
     mutationFn: (action) => action(),
-    onSuccess: async (message) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async (message) => {
       setEditing(null);
       setNotice(message);
       window.setTimeout(() => setNotice(null), 4000);
@@ -116,7 +117,11 @@ export function BomsPage(): React.JSX.Element {
 
   const open = async (id: string): Promise<void> => {
     setError(null);
-    setEditing(await getBom(id));
+    try {
+      setEditing(await getBom(id));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
   };
 
   const columns: readonly GridColumn<BomSummary>[] = [
@@ -160,7 +165,6 @@ export function BomsPage(): React.JSX.Element {
       value: (row) => row.estimatedCost,
       numeric: true,
       render: (row) => moneyAlways(row.estimatedCost),
-      requiredPermission: 'inventory:report:view',
     },
     {
       key: 'active',
@@ -186,7 +190,7 @@ export function BomsPage(): React.JSX.Element {
             <DataGrid
               gridKey="boms"
               rows={rows}
-              columns={columns}
+              columns={columns.filter((column) => seesCost || column.key !== 'cost')}
               rowKey={(row) => row.id}
               emptyMessage={t('boms.none')}
               filters={
@@ -200,7 +204,7 @@ export function BomsPage(): React.JSX.Element {
                 </label>
               }
               actions={
-                can('inventory:product:create') ? (
+                can('manufacturing:bom:create') ? (
                   <GridAction label={t('boms.new')} onClick={() => setEditing('new')} />
                 ) : undefined
               }
@@ -219,10 +223,12 @@ export function BomsPage(): React.JSX.Element {
           {error && <Alert tone="error">{error}</Alert>}
           <BomForm
             initial={editing === 'new' ? null : editing}
+            readOnly={editing !== 'new' && !can('manufacturing:bom:edit')}
+            seesCost={seesCost}
             busy={mutation.isPending}
             onCancel={() => setEditing(null)}
             onToggle={
-              editing === 'new' || !can('inventory:product:edit')
+              editing === 'new' || !can('manufacturing:bom:edit')
                 ? null
                 : () =>
                     mutation.mutate(async () => {
@@ -262,12 +268,18 @@ function blankComponent(): ComponentDraft {
 
 function BomForm({
   initial,
+  readOnly,
+  seesCost,
   busy,
   onCancel,
   onToggle,
   onSubmit,
 }: {
   readonly initial: BomDetail | null;
+  /** Opened by somebody who may read the bill and not change it. */
+  readonly readOnly: boolean;
+  /** Whether what the materials cost is for this user to know. */
+  readonly seesCost: boolean;
   readonly busy: boolean;
   readonly onCancel: () => void;
   readonly onToggle: (() => void) | null;
@@ -425,8 +437,14 @@ function BomForm({
                 {t('boms.component')}
               </th>
               <th className="px-2 py-2.5 text-end font-medium">{t('stock.quantity')}</th>
-              <th className="px-2 py-2.5 text-end font-medium">{t('boms.unitCost')}</th>
-              <th className="px-2 py-2.5 text-end font-medium">{t('boms.cost')}</th>
+              {seesCost && (
+                <>
+                  <th className="px-2 py-2.5 text-end font-medium">
+                    {t('boms.unitCost')}
+                  </th>
+                  <th className="px-2 py-2.5 text-end font-medium">{t('boms.cost')}</th>
+                </>
+              )}
               <th className="px-2 py-2.5 text-start font-medium">{t('stock.remarks')}</th>
               <th className="rounded-e-lg" />
             </tr>
@@ -458,20 +476,24 @@ function BomForm({
                     value={line.quantity}
                     onChange={(value) => update(line.key, { quantity: value })}
                   />
-                  <td
-                    data-label={t('boms.unitCost')}
-                    className="px-2 py-1 text-end font-mono text-ink-muted tabular-nums"
-                  >
-                    {line.productId ? moneyAlways(unitCost) : ''}
-                  </td>
-                  <td
-                    data-label={t('boms.cost')}
-                    className="px-2 py-1 text-end font-mono font-semibold text-ink tabular-nums"
-                  >
-                    {line.productId && Number(line.quantity) > 0
-                      ? moneyAlways(Number(line.quantity) * unitCost)
-                      : ''}
-                  </td>
+                  {seesCost && (
+                    <>
+                      <td
+                        data-label={t('boms.unitCost')}
+                        className="px-2 py-1 text-end font-mono text-ink-muted tabular-nums"
+                      >
+                        {line.productId ? moneyAlways(unitCost) : ''}
+                      </td>
+                      <td
+                        data-label={t('boms.cost')}
+                        className="px-2 py-1 text-end font-mono font-semibold text-ink tabular-nums"
+                      >
+                        {line.productId && Number(line.quantity) > 0
+                          ? moneyAlways(Number(line.quantity) * unitCost)
+                          : ''}
+                      </td>
+                    </>
+                  )}
                   <td data-label={t('stock.remarks')} className="px-2 py-1">
                     <input
                       value={line.remarks}
@@ -500,23 +522,25 @@ function BomForm({
         </table>
       </div>
 
-      <dl className="flex flex-wrap justify-end gap-x-8 gap-y-1 rounded-xl border border-line bg-surface-2/50 px-4 py-2 text-sm">
-        <div className="flex items-baseline gap-2">
-          <dt className="text-ink-muted">{t('boms.batchCost')}</dt>
-          <dd className="font-mono font-semibold text-ink tabular-nums">
-            {moneyAlways(batchCost)}
-          </dd>
-        </div>
-        <div className="flex items-baseline gap-2">
-          <dt className="text-ink-muted">{t('boms.costPerUnit')}</dt>
-          <dd className="font-mono font-bold text-brand-600 tabular-nums dark:text-brand-300">
-            {moneyAlways(perUnit)}
-          </dd>
-        </div>
-        <p className="basis-full text-end text-xs text-ink-muted">
-          {t('boms.costUpdatesProduct')}
-        </p>
-      </dl>
+      {seesCost && (
+        <dl className="flex flex-wrap justify-end gap-x-8 gap-y-1 rounded-xl border border-line bg-surface-2/50 px-4 py-2 text-sm">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-ink-muted">{t('boms.batchCost')}</dt>
+            <dd className="font-mono font-semibold text-ink tabular-nums">
+              {moneyAlways(batchCost)}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-ink-muted">{t('boms.costPerUnit')}</dt>
+            <dd className="font-mono font-bold text-brand-600 tabular-nums dark:text-brand-300">
+              {moneyAlways(perUnit)}
+            </dd>
+          </div>
+          <p className="basis-full text-end text-xs text-ink-muted">
+            {t('boms.costUpdatesProduct')}
+          </p>
+        </dl>
+      )}
 
       {problem && <Alert tone="error">{problem}</Alert>}
 
@@ -532,11 +556,13 @@ function BomForm({
           </button>
         )}
         <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
-          {t('products.cancel')}
+          {readOnly ? t('common.close') : t('products.cancel')}
         </button>
-        <button type="submit" disabled={busy} className="btn-primary">
-          {t('stock.save')}
-        </button>
+        {!readOnly && (
+          <button type="submit" disabled={busy} className="btn-primary">
+            {t('stock.save')}
+          </button>
+        )}
       </div>
     </form>
   );
@@ -609,17 +635,10 @@ function ProductionEntry({
     queryFn: () => listBoms(false),
   });
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', warehouseId],
-    queryFn: () => fetchStockValuation(warehouseId, '', true),
-    enabled: warehouseId !== '',
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(warehouseId, warehouseId !== '');
   const thumbnails = useProductThumbnails();
   const options = products.map((product) =>
-    productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+    productOption(product, onHand(product.id), thumbnails),
   );
   const batchRules = useBatchRules();
   const batched = (id: string): boolean =>
@@ -862,7 +881,7 @@ function RunLines({
   readonly batched: (productId: string) => boolean;
   readonly warehouseId: string;
   readonly outgoing: boolean;
-  readonly onHand?: ReadonlyMap<string, number>;
+  readonly onHand?: OnHand;
   readonly onChange: (lines: readonly RunLine[]) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -922,7 +941,7 @@ function RunLines({
           </thead>
           <tbody>
             {lines.map((line, index) => {
-              const held = onHand?.get(line.productId);
+              const held = line.productId ? onHand?.(line.productId) : undefined;
               const short =
                 outgoing && held !== undefined && Number(line.quantity) > held;
 

@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Inventory.Masters;
 using ERP.Application.Platform.Settings;
@@ -58,14 +59,17 @@ public sealed class ProductQueryHandler
 {
     private readonly IProductReader _reader;
     private readonly ITenantContext _tenantContext;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="ProductQueryHandler"/> class.</summary>
     /// <param name="reader">The product reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
-    public ProductQueryHandler(IProductReader reader, ITenantContext tenantContext)
+    /// <param name="costs">Whether the caller may see what a product costs.</param>
+    public ProductQueryHandler(IProductReader reader, ITenantContext tenantContext, ICostVisibility costs)
     {
         _reader = reader;
         _tenantContext = tenantContext;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -84,8 +88,13 @@ public sealed class ProductQueryHandler
 
         CategoryId? category = request.CategoryId is { } id ? CategoryId.From(id) : null;
 
-        return Result.Success(await _reader.ListAsync(
-            firm.Value, request.Search, category, request.IncludeInactive, cancellationToken));
+        IReadOnlyList<ProductSummary> products = await _reader.ListAsync(
+            firm.Value, request.Search, category, request.IncludeInactive, cancellationToken);
+
+        return Result.Success<IReadOnlyList<ProductSummary>>(
+            await _costs.SeesCostAsync(cancellationToken)
+                ? products
+                : [.. products.Select(product => product with { Cost = 0m })]);
     }
 
     /// <inheritdoc />
@@ -105,10 +114,22 @@ public sealed class ProductQueryHandler
         ProductDetail? product = await _reader.FindAsync(
             firm.Value, ProductId.From(request.ProductId), cancellationToken);
 
-        return product is null
-            ? Result.Failure<ProductDetail>(Error.NotFound(
-                "Product.NotFound", "No such product in the selected firm."))
-            : Result.Success(product);
+        if (product is null)
+        {
+            return Result.Failure<ProductDetail>(Error.NotFound(
+                "Product.NotFound", "No such product in the selected firm."));
+        }
+
+        // The percentages go with the cost: either one and the selling rate give it back.
+        return Result.Success(await _costs.SeesCostAsync(cancellationToken)
+            ? product
+            : product with
+            {
+                Cost = 0m,
+                ProfitPercentage = 0m,
+                CorPercentage = 0m,
+                Barcodes = [.. product.Barcodes.Select(barcode => barcode with { Cost = 0m })],
+            });
     }
 }
 

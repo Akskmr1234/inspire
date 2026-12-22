@@ -30,6 +30,7 @@ import {
   type BatchStockReport,
   type StockValuationReport,
 } from '@/lib/stock';
+import { useSeesCost } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
@@ -101,6 +102,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
   const godownsOn = useGodownsOn();
   const preferredWarehouseId = useSettings((state) => state.preferredWarehouseId);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -598,7 +600,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
               {anySerialised && (
                 <th className="px-3 py-2 text-start font-semibold">{t('stock.units')}</th>
               )}
-              {can('inventory:report:view') && (
+              {seesCost && (
                 <th className="px-3 py-2 text-end font-semibold">{t('stock.value')}</th>
               )}
             </tr>
@@ -673,7 +675,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                       )}
                     </td>
                   )}
-                  {can('inventory:report:view') && (
+                  {seesCost && (
                     <td data-label={t('stock.value')} className="cell-numeric">
                       {diff === null || diff === 0
                         ? ''
@@ -709,7 +711,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
             changed: changed.length,
           })}
         </span>
-        {can('inventory:report:view') && changed.length > 0 && (
+        {seesCost && changed.length > 0 && (
           <span className="text-xs text-ink-muted">
             {t('adjustment.gain')} {moneyAlways(gain)} · {t('adjustment.loss')}{' '}
             {moneyAlways(loss)}

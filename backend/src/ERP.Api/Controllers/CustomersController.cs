@@ -1,7 +1,10 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Parties;
 using ERP.Application.Sales;
+using ERP.Domain.Accounting;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
 using MediatR;
@@ -32,10 +35,16 @@ namespace ERP.Api.Controllers;
 public sealed class CustomersController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="CustomersController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public CustomersController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public CustomersController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists customers, or finds one by what a counter can read off a phone.</summary>
     /// <param name="search">Matched against code, name and mobile number.</param>
@@ -49,7 +58,7 @@ public sealed class CustomersController : ApiControllerBase
     /// into one box while a customer waits.
     /// </remarks>
     [HttpGet]
-    [RequiresPermission("sales", "customer", "view")]
+    [RequiresAnyPermission(Readers.Customers)]
     [ProducesResponseType(typeof(IReadOnlyList<CustomerResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(
         [FromQuery] string? search,
@@ -59,7 +68,22 @@ public sealed class CustomersController : ApiControllerBase
         Result<IReadOnlyList<CustomerResponse>> result = await _sender.Send(
             new GetCustomersQuery(search, activeOnly), cancellationToken);
 
-        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+        if (result.IsFailure)
+        {
+            return Problem(result.Error);
+        }
+
+        // Somebody who only names customers on a document is not shown what they may owe.
+        return Ok(await _access.MayAsync("sales:customer", "view", cancellationToken)
+            ? result.Value
+            : result.Value
+                .Select(customer => customer with
+                {
+                    Terms = new CustomerTerms(),
+                    OpeningBalance = 0m,
+                    OpeningSide = EntrySide.Debit,
+                })
+                .ToList());
     }
 
     /// <summary>Reads one customer.</summary>

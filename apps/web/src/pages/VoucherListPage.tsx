@@ -176,11 +176,13 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
               onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
             />
           )}
-          <RowAction
-            label={t('printing.print')}
-            disabled={false}
-            onClick={() => setPrintingId(row.voucherId)}
-          />
+          {can('accounting:voucher:print') && (
+            <RowAction
+              label={t('printing.print')}
+              disabled={false}
+              onClick={() => setPrintingId(row.voucherId)}
+            />
+          )}
           {isOpenToChange(row) && can('accounting:voucher:delete') && (
             <RowAction
               label={t('common.cancel')}

@@ -24,11 +24,18 @@ public sealed class StockDocumentReader : IStockDocumentReader
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
         bool awaitingBill = false,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default)
     {
         IQueryable<StockDocument> documents = _context.StockDocuments
             .Where(document =>
                 document.FirmId == firmId && document.Date >= from && document.Date <= to);
+
+        if (deliveryNotesBy is { } own)
+        {
+            documents = documents.Where(document =>
+                document.Type != StockDocumentType.DeliveryNote || document.CreatedBy == own);
+        }
 
         if (type is { } kind)
         {
@@ -158,10 +165,14 @@ public sealed class StockDocumentReader : IStockDocumentReader
     public async Task<StockDocumentDetail?> FindAsync(
         FirmId firmId,
         StockDocumentId documentId,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default)
     {
         var document = await _context.StockDocuments
-            .Where(row => row.Id == documentId && row.FirmId == firmId)
+            .Where(row => row.Id == documentId && row.FirmId == firmId
+                && (deliveryNotesBy == null
+                    || row.Type != StockDocumentType.DeliveryNote
+                    || row.CreatedBy == deliveryNotesBy))
             .Select(row => new
             {
                 row.Id,

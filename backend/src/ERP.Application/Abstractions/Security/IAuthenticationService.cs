@@ -292,6 +292,14 @@ public static class AuthenticationErrors
         "Auth.CurrentPasswordIncorrect",
         "The current password is incorrect.");
 
+    /// <summary>
+    /// The password proposed is the one being replaced: a starting password somebody else
+    /// chose has to go, not come back as the user's own.
+    /// </summary>
+    public static readonly Error PasswordUnchanged = Error.Validation(
+        "Auth.PasswordUnchanged",
+        "Choose a password different from the current one.");
+
     /// <summary>The proposed password does not meet the policy.</summary>
     /// <param name="detail">What specifically is wrong with it.</param>
     /// <returns>The error.</returns>

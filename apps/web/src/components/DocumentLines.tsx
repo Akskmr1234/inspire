@@ -9,7 +9,6 @@ import { useCurrency } from '@/lib/currency';
 import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
 import { ItemType, type ProductSummary } from '@/lib/products';
-import type { StockOnHandRow } from '@/lib/stock';
 import { moneyAlways, useMoney } from '@/lib/money';
 import { setupName, type ChargeDocument, type ChargeSetup } from '@/lib/charges';
 import { useChargesShown, useSettings, useTaxOn } from '@/stores/settings';
@@ -86,19 +85,6 @@ export function productOption(
       : { meta: `${onHand.toLocaleString(undefined, { maximumFractionDigits: 3 })}` }),
     keywords: product.descriptionArabic ?? '',
   };
-}
-
-/** Totals stock by product, so a picker can say what is on the shelf. */
-export function stockByProduct(
-  rows: readonly Pick<StockOnHandRow, 'productId' | 'quantity'>[] | undefined,
-): ReadonlyMap<string, number> {
-  const totals = new Map<string, number>();
-
-  for (const row of rows ?? []) {
-    totals.set(row.productId, (totals.get(row.productId) ?? 0) + row.quantity);
-  }
-
-  return totals;
 }
 
 /** One column a line grid can be told to show or hide. */

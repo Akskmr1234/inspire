@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Accounting.Ledgers;
 using ERP.Application.Accounting.Reports;
 using ERP.Application.Parties;
@@ -37,7 +38,7 @@ public sealed class LedgersController : ApiControllerBase
     /// <response code="200">The ledgers.</response>
     /// <response code="403">No firm is selected, or permission is lacking.</response>
     [HttpGet]
-    [RequiresPermission("accounting", "ledger", "view")]
+    [RequiresAnyPermission(Readers.Ledgers)]
     [ProducesResponseType(typeof(IReadOnlyList<LedgerSummary>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ListAsync(

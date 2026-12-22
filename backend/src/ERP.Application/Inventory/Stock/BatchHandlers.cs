@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Abstractions;
@@ -127,16 +128,23 @@ public sealed class BatchQueryHandler
     private readonly IBatchReader _reader;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="BatchQueryHandler"/> class.</summary>
     /// <param name="reader">The batch reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock, for judging what has expired.</param>
-    public BatchQueryHandler(IBatchReader reader, ITenantContext tenantContext, IClock clock)
+    /// <param name="costs">Whether the caller may see what a batch cost.</param>
+    public BatchQueryHandler(
+        IBatchReader reader,
+        ITenantContext tenantContext,
+        IClock clock,
+        ICostVisibility costs)
     {
         _reader = reader;
         _tenantContext = tenantContext;
         _clock = clock;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -151,13 +159,20 @@ public sealed class BatchQueryHandler
             return Result.Failure<IReadOnlyList<BatchStockRow>>(NoFirm);
         }
 
-        return Result.Success(await _reader.ForProductAsync(
+        IReadOnlyList<BatchStockRow> batches = await _reader.ForProductAsync(
             firmId,
             ProductId.From(request.ProductId),
             request.WarehouseId is { } warehouse ? WarehouseId.From(warehouse) : null,
             request.IncludeEmpty,
             Today,
-            cancellationToken));
+            cancellationToken);
+
+        // What a sale is picked from: a salesman needs the batches and what is in them, and
+        // not what was paid. The reports below are under their own right, which shows it.
+        return Result.Success<IReadOnlyList<BatchStockRow>>(
+            await _costs.SeesCostAsync(cancellationToken)
+                ? batches
+                : [.. batches.Select(batch => batch with { UnitCost = 0m, Value = 0m, PurchaseRate = 0m })]);
     }
 
     /// <inheritdoc />

@@ -133,24 +133,31 @@ export function PageHeading({
         that reads perfectly well under the name.
       */}
       <div className={inBar ? 'topbar-heading' : 'min-w-0'}>
-        <h1 className={inBar ? 'topbar-title' : 'page-title'}>{title}</h1>
+        {/* By its own letters: a product's English name on an Arabic screen is cut at its
+            end, where there is no room for it, and not at the code it starts with. */}
+        <h1 dir="auto" className={inBar ? 'topbar-title' : 'page-title'}>
+          {title}
+        </h1>
         {hasSubtitle && (
           <p className={inBar ? 'topbar-subtitle' : 'page-subtitle mt-0.5'}>{subtitle}</p>
         )}
       </div>
       {/*
-        Grouped rather than loose. In the bar the slot's own `gap` spaces them; on
-        the page `.page-header` justifies its children apart, which would leave two
-        buttons at opposite ends of the row with the heading between them.
+        Grouped rather than loose: `.page-header` justifies its children apart, which
+        would leave two buttons at opposite ends of the row with the heading between them.
+        In the bar they stay on its one line and it is the title that gives way; on the
+        page they go on to the next.
       */}
-      <div
-        className={clsx(
-          'flex min-w-0 flex-wrap items-center',
-          inBar ? 'contents' : 'gap-2',
-        )}
-      >
-        {actions}
-      </div>
+      {actions && (
+        <div
+          className={clsx(
+            'flex items-center gap-2',
+            inBar ? 'shrink-0' : 'min-w-0 flex-wrap',
+          )}
+        >
+          {actions}
+        </div>
+      )}
     </>
   );
 

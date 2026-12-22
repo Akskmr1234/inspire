@@ -41,6 +41,7 @@ import {
   type StockValuationRow,
 } from '@/lib/stock';
 import { moneyAlways, unitCost } from '@/lib/money';
+import { useSeesCost } from '@/lib/rights';
 import { SearchSelect } from '@/components/SearchSelect';
 import { today as currentDay } from '@/lib/dates';
 
@@ -924,6 +925,7 @@ function serialView(unit: SerialNumberView): Exclude<SerialView, 'all'> {
  */
 export function SerialStockPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const seesCost = useSeesCost();
 
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
@@ -1041,14 +1043,18 @@ export function SerialStockPage(): React.JSX.Element {
         />
       ),
     },
-    {
-      key: 'cost',
-      yields: 1,
-      header: t('stock.averageCost'),
-      value: (row) => row.unitCost,
-      numeric: true,
-      render: (row) => moneyAlways(row.unitCost),
-    },
+    ...(seesCost
+      ? [
+          {
+            key: 'cost',
+            yields: 1,
+            header: t('stock.averageCost'),
+            value: (row: SerialNumberView) => row.unitCost,
+            numeric: true,
+            render: (row: SerialNumberView) => moneyAlways(row.unitCost),
+          },
+        ]
+      : []),
     {
       key: 'warranty',
       header: t('stock.warrantyUntil'),

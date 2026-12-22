@@ -10,6 +10,10 @@ import {
   type DocumentTypeName,
 } from '@/lib/numbering';
 import { today as currentDay } from '@/lib/dates';
+import { Locked, LockedNotice } from '@/components/Locked';
+
+/** What it takes to change how a document is numbered. */
+const RIGHT = 'platform:numbering-series:edit';
 
 /**
  * The columns every row and the heading share from a laptop up, where the series read as
@@ -51,6 +55,7 @@ export function NumberingSettings(): React.JSX.Element {
         </h4>
       </div>
 
+      <LockedNotice right={RIGHT} />
       {query.isPending && <Spinner />}
       {query.isError && (
         <p className="alert-error text-xs">{query.error.detail || query.error.code}</p>
@@ -74,11 +79,13 @@ export function NumberingSettings(): React.JSX.Element {
               <span>{t('numbering.preview')}</span>
               <span />
             </div>
-            <ul className="divide-y divide-line">
-              {query.data.map((row) => (
-                <NumberingRow key={row.documentType} row={row} date={today} />
-              ))}
-            </ul>
+            <Locked right={RIGHT}>
+              <ul className="divide-y divide-line">
+                {query.data.map((row) => (
+                  <NumberingRow key={row.documentType} row={row} date={today} />
+                ))}
+              </ul>
+            </Locked>
           </div>
         </div>
       )}

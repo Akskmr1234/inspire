@@ -66,7 +66,7 @@ export function AdditionalLedgerList({
     return (
       <p className="py-1 text-xs text-ink-muted">
         {setup === undefined ? t('common.loading') : t('documents.noChargesSetUp')}{' '}
-        {setup !== undefined && can('platform:setting:view') && (
+        {setup !== undefined && can('accounting:additional-ledger:create') && (
           <Link to="/settings?tab=charges" className="font-medium underline">
             {t('documents.setUpCharges')}
           </Link>

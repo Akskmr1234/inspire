@@ -187,12 +187,22 @@ describe('a saved draft', () => {
     expect(within(window).queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
-  it('offers no Edit to somebody who may only read it', async () => {
-    const user = userEvent.setup();
-    const window = await openOrder(user, <SalesOrdersPage />, 'SO-1', [
-      'sales:order:view',
-    ]);
-    await within(window).findByRole('button', { name: /^Confirm/ });
-    expect(within(window).queryByRole('button', { name: 'Edit' })).toBeNull();
-  });
+  it.each([
+    ['only read it', ['sales:order:view'], []],
+    ['raise it', ['sales:order:view', 'sales:order:create'], ['Confirm order']],
+    ['correct it', ['sales:order:view', 'sales:order:edit'], ['Edit']],
+    ['close it', ['sales:order:view', 'sales:order:delete'], ['Close order']],
+  ])(
+    'offers somebody who may %s nothing they would be refused',
+    async (_, rights, offered) => {
+      const user = userEvent.setup();
+      const window = await openOrder(user, <SalesOrdersPage />, 'SO-1', rights);
+
+      expect(
+        ['Confirm order', 'Edit', 'Close order'].filter(
+          (name) => within(window).queryByRole('button', { name }) !== null,
+        ),
+      ).toEqual(offered);
+    },
+  );
 });

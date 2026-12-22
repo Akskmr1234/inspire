@@ -86,6 +86,7 @@ export function TaxRatesPage(): React.JSX.Element {
 
   return (
     <MasterFrame<TaxRate>
+      right="inventory:product"
       title={t('taxRates.title')}
       addTitle={t('taxRates.new')}
       editTitle={t('taxRates.edit')}

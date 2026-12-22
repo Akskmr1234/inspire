@@ -1787,6 +1787,8 @@ const en = {
     sampleHint:
       'Demonstration invoices, purchases, orders and vouchers to try the system on.',
     sampleRun: 'Generate samples',
+    sampleConfirm:
+      'Add made-up invoices, purchases, orders and vouchers to {{firm}}? They are posted like real ones.',
     sampleRunning: 'Generating…',
     sampleDone: 'Sample data created.',
     sampleFailed: 'Some samples failed.',
@@ -3232,6 +3234,7 @@ const en = {
     hint: 'A role decides which menus its users see and what they may do. A user with several roles gets everything any of them gives.',
     new: 'New role',
     choose: 'Select or create a role.',
+    chooseOnly: 'Select a role.',
     userCount_one: '{{count}} user',
     userCount_other: '{{count}} users',
     everything: 'everything',
@@ -3249,6 +3252,8 @@ const en = {
     delete: 'Delete role',
     savedNotice: 'Role {{name}} saved.',
     deletedNotice: 'Role {{name}} deleted.',
+    deleteConfirm: 'Delete the role {{name}}?',
+    notBelow: 'You can change only roles below your own.',
     verbs: {
       view: 'View',
       create: 'Create',
@@ -3257,6 +3262,71 @@ const en = {
       approve: 'Approve',
       print: 'Print',
       export: 'Export',
+    },
+    rights: {
+      platform: {
+        firm: 'Firms (edit also imports data, delete erases it)',
+        branch: 'Branches',
+        'financial-year': 'Financial years',
+        user: 'Users',
+        role: 'Roles',
+        menu: 'Menu',
+        setting: 'Settings',
+        'audit-log': 'Audit log',
+        'numbering-series': 'Document numbering',
+      },
+      accounting: {
+        'account-group': 'Account groups',
+        ledger: 'Ledgers, employees and agents',
+        'additional-ledger': 'Additional ledgers on documents',
+        voucher: 'Receipts, payments, journals and contras',
+        cheque: 'Cheques',
+        report: 'Accounting reports, cost and profit',
+      },
+      inventory: {
+        product: 'Products and tax rates',
+        category: 'Categories and brands',
+        unit: 'Units',
+        warehouse: 'Warehouses',
+        batch: 'Batch dates and selling rates',
+        'serial-number': 'Serial numbers',
+        'stock-adjustment': 'Stock entries and adjustments',
+        'stock-transfer': 'Stock transfers',
+        report: 'Stock reports and cost',
+      },
+      sales: {
+        quotation: 'Quotations',
+        order: 'Sales orders',
+        'delivery-note': 'Delivery notes',
+        invoice: 'Sales invoices',
+        return: 'Sales returns',
+        customer: 'Customers, areas and routes',
+        report: 'Sales report',
+        'all-documents': 'Other users’ sales documents',
+        pos: 'Point of sale (approve closes the day)',
+      },
+      purchase: {
+        order: 'Purchase orders',
+        'goods-receipt': 'Receipt notes',
+        invoice: 'Purchase invoices',
+        return: 'Purchase returns',
+        supplier: 'Suppliers',
+        report: 'Purchase report',
+      },
+      manufacturing: {
+        bom: 'Bills of materials',
+        production: 'Production',
+      },
+      service: {
+        'job-card': 'Job cards',
+        rma: 'RMA',
+      },
+      reporting: {
+        dashboard: 'Shared dashboards',
+      },
+      printing: {
+        template: 'Print layouts',
+      },
     },
     modules: {
       platform: 'Platform',
@@ -3654,6 +3724,9 @@ const en = {
       'Who may close the day is a role permission: Point of sale › Approve, under Roles.',
   },
   common: {
+    readOnlyRole: 'Your role can view this but not change it.',
+    notForRole:
+      'Your role does not allow this. Whoever looks after your users can change what the role may do.',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit Fullscreen',
     retry: 'Try again',
@@ -5521,6 +5594,8 @@ const ar = {
     sampleTitle: 'بيانات تجريبية',
     sampleHint: 'فواتير ومشتريات وأوامر وقيود تجريبية لتجربة النظام.',
     sampleRun: 'إنشاء بيانات تجريبية',
+    sampleConfirm:
+      'هل تضيف فواتير ومشتريات وأوامر وقيودًا تجريبية إلى {{firm}}؟ تُرحَّل كأنها حقيقية.',
     sampleRunning: 'جارٍ الإنشاء…',
     sampleDone: 'تم إنشاء بيانات تجريبية.',
     sampleFailed: 'تعذر إنشاء بعض البيانات.',
@@ -6971,6 +7046,7 @@ const ar = {
     hint: 'يحدد الدور القوائم التي يراها مستخدموه وما يمكنهم فعله. المستخدم ذو الأدوار المتعددة يحصل على كل ما تمنحه.',
     new: 'دور جديد',
     choose: 'اختر دوراً أو أنشئ واحداً.',
+    chooseOnly: 'اختر دوراً.',
     userCount_zero: 'لا مستخدمين',
     userCount_one: 'مستخدم واحد',
     userCount_two: 'مستخدمان',
@@ -6992,6 +7068,8 @@ const ar = {
     delete: 'حذف الدور',
     savedNotice: 'تم حفظ الدور {{name}}.',
     deletedNotice: 'تم حذف الدور {{name}}.',
+    deleteConfirm: 'هل تحذف الدور {{name}}؟',
+    notBelow: 'يمكنك تغيير الأدوار الأدنى من دورك فقط.',
     verbs: {
       view: 'عرض',
       create: 'إنشاء',
@@ -7000,6 +7078,71 @@ const ar = {
       approve: 'اعتماد',
       print: 'طباعة',
       export: 'تصدير',
+    },
+    rights: {
+      platform: {
+        firm: 'المنشآت (التعديل يشمل الاستيراد، والحذف يمسح البيانات)',
+        branch: 'الفروع',
+        'financial-year': 'السنوات المالية',
+        user: 'المستخدمون',
+        role: 'الأدوار',
+        menu: 'القائمة',
+        setting: 'الإعدادات',
+        'audit-log': 'سجل التدقيق',
+        'numbering-series': 'ترقيم المستندات',
+      },
+      accounting: {
+        'account-group': 'مجموعات الحسابات',
+        ledger: 'الحسابات والموظفون والوكلاء',
+        'additional-ledger': 'الحسابات الإضافية على المستندات',
+        voucher: 'المقبوضات والمدفوعات والقيود والتحويلات',
+        cheque: 'الشيكات',
+        report: 'التقارير المحاسبية والتكلفة والربح',
+      },
+      inventory: {
+        product: 'الأصناف ونسب الضريبة',
+        category: 'الفئات والعلامات التجارية',
+        unit: 'الوحدات',
+        warehouse: 'المستودعات',
+        batch: 'تواريخ الدفعات وأسعار بيعها',
+        'serial-number': 'الأرقام التسلسلية',
+        'stock-adjustment': 'حركات المخزون وتسوياته',
+        'stock-transfer': 'تحويلات المخزون',
+        report: 'تقارير المخزون والتكلفة',
+      },
+      sales: {
+        quotation: 'عروض الأسعار',
+        order: 'أوامر البيع',
+        'delivery-note': 'إشعارات التسليم',
+        invoice: 'فواتير البيع',
+        return: 'مرتجعات البيع',
+        customer: 'العملاء والمناطق وخطوط السير',
+        report: 'تقرير المبيعات',
+        'all-documents': 'مستندات البيع للمستخدمين الآخرين',
+        pos: 'نقطة البيع (الاعتماد يغلق اليوم)',
+      },
+      purchase: {
+        order: 'أوامر الشراء',
+        'goods-receipt': 'إشعارات الاستلام',
+        invoice: 'فواتير الشراء',
+        return: 'مرتجعات الشراء',
+        supplier: 'الموردون',
+        report: 'تقرير المشتريات',
+      },
+      manufacturing: {
+        bom: 'قوائم المواد',
+        production: 'الإنتاج',
+      },
+      service: {
+        'job-card': 'بطاقات العمل',
+        rma: 'مرتجعات الصيانة (RMA)',
+      },
+      reporting: {
+        dashboard: 'لوحات المعلومات المشتركة',
+      },
+      printing: {
+        template: 'تخطيطات الطباعة',
+      },
     },
     modules: {
       platform: 'النظام',
@@ -7420,6 +7563,8 @@ const ar = {
     dayCloseHint: 'إقفال اليوم صلاحية دور: نقطة البيع › اعتماد، ضمن الأدوار.',
   },
   common: {
+    readOnlyRole: 'يتيح لك دورك عرض هذا دون تغييره.',
+    notForRole: 'لا يتيح لك دورك هذا. يمكن لمن يدير المستخدمين تغيير صلاحيات الدور.',
     fullscreen: 'ملء الشاشة',
     exitFullscreen: 'الخروج من ملء الشاشة',
     retry: 'أعد المحاولة',
@@ -7470,8 +7615,15 @@ const ar = {
  * right; `reports.voucherCount` becomes "Voucher count", which is at least a
  * phrase. Neither is a substitute for the key existing — the console still says so
  * in development — but neither is a bug report from a user either.
+ *
+ * A caller that knows the words may be missing - a right or a module a firm added for
+ * itself - gives its own to fall back on, and those are used.
  */
-function readableFallback(key: string): string {
+function readableFallback(key: string, fallback?: string): string {
+  if (fallback !== undefined && fallback !== '' && fallback !== key) {
+    return fallback;
+  }
+
   const last = key.split('.').pop() ?? key;
 
   if (last === 'undefined' || last === 'null' || last === '') {
@@ -7512,8 +7664,10 @@ await i18next.use(initReactI18next).init({
   parseMissingKeyHandler: readableFallback,
   // Says so where a developer will see it, and nowhere the user will.
   saveMissing: import.meta.env.DEV,
-  missingKeyHandler: (_languages, _namespace, key) => {
-    if (import.meta.env.DEV) {
+  missingKeyHandler: (_languages, _namespace, key, _fallback, _update, options) => {
+    const expected = (options as { defaultValue?: string } | undefined)?.defaultValue;
+
+    if (import.meta.env.DEV && expected === undefined) {
       console.warn(`[i18n] no translation for "${key}"`);
     }
   },

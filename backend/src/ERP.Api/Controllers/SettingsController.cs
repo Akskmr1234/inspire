@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Platform.Settings;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
@@ -22,11 +23,19 @@ namespace ERP.Api.Controllers;
 [Produces("application/json")]
 public sealed class SettingsController : ApiControllerBase
 {
+    private const string PrintingBlock = "printing";
+
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="SettingsController"/> class.</summary>
     /// <param name="sender">The mediator.</param>
-    public SettingsController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public SettingsController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Reads the rules the firm chose that the server enforces.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -129,7 +138,7 @@ public sealed class SettingsController : ApiControllerBase
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>No content on success.</returns>
     [HttpPut("{key}")]
-    [RequiresPermission("platform", "setting", "edit")]
+    [RequiresAnyPermission("platform:setting:edit", "printing:template:edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SaveAsync(
@@ -138,6 +147,16 @@ public sealed class SettingsController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        // How documents print is one block, designed under a right of its own.
+        string right = string.Equals(key, PrintingBlock, StringComparison.OrdinalIgnoreCase)
+            ? "printing:template"
+            : "platform:setting";
+
+        if (await RefusalAsync(_access, right, "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         Result result = await _sender.Send(
             new SaveFirmSettingCommand(key, request.Value), cancellationToken);

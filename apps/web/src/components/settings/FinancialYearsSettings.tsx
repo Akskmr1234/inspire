@@ -12,7 +12,7 @@ import {
   type FinancialYearInput,
   type FinancialYearSummary,
 } from '@/lib/financialYears';
-import { useSession } from '@/stores/session';
+import { useMay } from '@/lib/rights';
 
 /**
  * The firm's financial years: add one, move its dates, close it to postings.
@@ -24,7 +24,7 @@ import { useSession } from '@/stores/session';
 export function FinancialYearsSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const editable = useSession((state) => state.can)('platform:setting:edit');
+  const may = useMay('platform:financial-year');
 
   const [editing, setEditing] = useState<FinancialYearSummary | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function FinancialYearsSettings(): React.JSX.Element {
                   />
                 </td>
                 <td className="px-3 py-2 text-end whitespace-nowrap">
-                  {editable && year.status !== FinancialYearStatus.locked && (
+                  {may('edit') && year.status !== FinancialYearStatus.locked && (
                     <span className="inline-flex gap-1">
                       <button
                         type="button"
@@ -134,7 +134,7 @@ export function FinancialYearsSettings(): React.JSX.Element {
         />
       )}
 
-      {editable && editing === null && (
+      {may('create') && editing === null && (
         <button
           type="button"
           onClick={() => setEditing('new')}

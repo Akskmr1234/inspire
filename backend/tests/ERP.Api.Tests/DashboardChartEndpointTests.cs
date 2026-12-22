@@ -195,8 +195,12 @@ public sealed class DashboardChartEndpointTests
         DashboardChartsResponse his = (await seller.GetFromJsonAsync<DashboardChartsResponse>(
             $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
 
-        his.DailySales.ShouldNotBeNull();
         his.Employees.ShouldBeNull();
+        his.DailySales.ShouldNotBeNull().Sum(day => day.Sales).ShouldBe(30m);
+        his.DailySales.Sum(day => day.Bills).ShouldBe(1);
+        his.PaymentModes.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
+        his.TopProducts.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
+        his.TopCategories.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
     }
 
     [Fact]

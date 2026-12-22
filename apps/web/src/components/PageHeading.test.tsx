@@ -61,6 +61,28 @@ describe('inside the shell', () => {
     ).toBe(true);
   });
 
+  it('keeps several of them apart, as one group', () => {
+    render(
+      <Shell>
+        <PageHeading
+          title="Product"
+          actions={
+            <>
+              <span>Active</span>
+              <button type="button">Back</button>
+            </>
+          }
+        />
+      </Shell>,
+    );
+
+    const group = screen.getByRole('button', { name: 'Back' }).parentElement;
+    expect(group?.contains(screen.getByText('Active'))).toBe(true);
+    // `contents` beside `flex` takes the group's box away or its gap, whichever sorts last.
+    expect(group?.classList.contains('gap-2')).toBe(true);
+    expect(group?.classList.contains('contents')).toBe(false);
+  });
+
   it('leaves a copy in the page for paper, since the bar does not print', () => {
     render(
       <Shell>

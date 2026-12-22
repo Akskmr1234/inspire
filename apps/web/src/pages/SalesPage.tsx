@@ -53,6 +53,7 @@ import {
   RemoveLineButton,
   useLineAttention,
   ValueField,
+  type InvoiceAction,
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
 import { MovedUnits } from '@/components/invoice/MovedUnits';
@@ -66,12 +67,10 @@ import {
   productDetailColumns,
   shownProductDetails,
   productOption,
-  stockByProduct,
   useLineColumns,
   type LineColumn,
 } from '@/components/DocumentLines';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
-import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
   salesPaymentModeOf,
@@ -173,6 +172,8 @@ import { MENU_CHOSEN_EVENT } from '@/lib/shell';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { daysAgo, today as currentDay } from '@/lib/dates';
 import { useEver } from '@/lib/useEver';
+import { useOnHand } from '@/lib/onHand';
+import { salesRight, useMay } from '@/lib/rights';
 
 const PAGE_SIZE = 25;
 
@@ -309,6 +310,8 @@ export function SalesPage({
   const queryClient = useQueryClient();
 
   const isSalesReturn = isReturn(kind);
+  const right = salesRight(isSalesReturn);
+  const may = useMay(right);
   const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
@@ -529,6 +532,7 @@ export function SalesPage({
       key: 'actions',
       header: '',
       value: () => '',
+      requiredPermission: `${right}:print`,
       render: (row) => (
         <button
           type="button"
@@ -600,24 +604,26 @@ export function SalesPage({
               rowKey={(row) => row.salesInvoiceId}
               emptyMessage={isSalesReturn ? t('sales.noReturns') : t('sales.none')}
               actions={
-                <>
-                  {holdOn && held.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowingHeld(true)}
-                      className="btn-secondary btn-sm shrink-0 max-sm:min-h-9"
-                    >
-                      <IconClock className="size-3.5" />
-                      {t('sales.heldBills', { count: held.length })}
-                    </button>
-                  )}
-                  <GridAction
-                    label={
-                      isSalesReturn ? t('sales.newSalesReturn') : t('sales.newInvoice')
-                    }
-                    onClick={() => setEntering(true)}
-                  />
-                </>
+                may('create') && (
+                  <>
+                    {holdOn && held.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowingHeld(true)}
+                        className="btn-secondary btn-sm shrink-0 max-sm:min-h-9"
+                      >
+                        <IconClock className="size-3.5" />
+                        {t('sales.heldBills', { count: held.length })}
+                      </button>
+                    )}
+                    <GridAction
+                      label={
+                        isSalesReturn ? t('sales.newSalesReturn') : t('sales.newInvoice')
+                      }
+                      onClick={() => setEntering(true)}
+                    />
+                  </>
+                )
               }
               paging={{
                 page: result.page,
@@ -907,6 +913,7 @@ function EntryDialog({
   const start = held?.draft;
 
   const [kind] = useState<number>(held?.kind ?? initialKind);
+  const mayPrint = useMay(salesRight(isReturn(kind)))('print');
   const [date, setDate] = useState(editing?.date ?? start?.date ?? today);
 
   // The number the server will give this document, read from its own series. A
@@ -1388,14 +1395,7 @@ function EntryDialog({
     lineColumnList,
   );
 
-  // Quantities only: a salesman may see what is in stock, not what it cost.
-  const valuation = useQuery<StockOnHand, ApiError>({
-    queryKey: ['stock-valuation', 'on-hand', warehouseId],
-    queryFn: () => fetchStockOnHand(warehouseId),
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(warehouseId);
 
   // The counter's item search leaves out what the master hides from it. A line that
   // already holds such an item still shows it, and its code or barcode still finds it.
@@ -1410,9 +1410,7 @@ function EntryDialog({
             isReturn(kind) ||
             lines.some((line) => line.productId === product.id),
         )
-        .map((product) =>
-          productOption(product, onHand.get(product.id) ?? 0, thumbnails),
-        ),
+        .map((product) => productOption(product, onHand(product.id), thumbnails)),
     [products.data, onHand, lines, kind, thumbnails],
   );
 
@@ -1634,6 +1632,7 @@ function EntryDialog({
         {
           key: 'salesInvoice',
           label: t('references.salesInvoice'),
+          right: 'sales:invoice',
           list: (search) => postedSales(search),
         },
       ]
@@ -1643,25 +1642,30 @@ function EntryDialog({
             key: 'quotation',
             kind: SalesOrderKind.quotation,
             label: t('references.quotation'),
+            right: 'sales:quotation',
           },
           {
             key: 'salesOrder',
             kind: SalesOrderKind.order,
             label: t('references.salesOrder'),
+            right: 'sales:order',
           },
         ].map((source): ReferenceSource => ({
           key: source.key,
           label: source.label,
+          right: source.right,
           list: (search) => openSalesOrders(source.kind, t('sales.draft'), search),
         })),
         {
           key: 'purchase',
           label: t('references.purchase'),
+          right: 'purchase:invoice',
           list: (search) => postedPurchases(search),
         },
         {
           key: 'deliveryNote',
           label: t('references.deliveryNote'),
+          right: 'sales:delivery-note',
           list: () => unbilledNotes(StockDocumentType.deliveryNote),
         },
       ];
@@ -2454,6 +2458,13 @@ function EntryDialog({
     />
   );
   const chargesInCard = showCharges && !chargesInBill;
+
+  const saveOnly: InvoiceAction = {
+    label: busy && !mayPrint ? t('common.saving') : t('sales.save'),
+    onClick: () => void save(true),
+    shortcut: 'save',
+    disabled: busy,
+  };
   const ratesCard = rateChange || taxOn || chargesInCard;
 
   return (
@@ -3330,20 +3341,19 @@ function EntryDialog({
                 },
               ]
             : []),
-          {
-            label: t('sales.save'),
-            onClick: () => void save(true),
-            shortcut: 'save',
-            disabled: busy,
-          },
+          ...(mayPrint ? [saveOnly] : []),
         ]}
-        primary={{
-          label: busy ? t('common.saving') : t('sales.saveAndPrint'),
-          icon: <IconPrinter className="size-4" />,
-          onClick: () => void save(true, true),
-          shortcut: 'print',
-          disabled: busy,
-        }}
+        primary={
+          mayPrint
+            ? {
+                label: busy ? t('common.saving') : t('sales.saveAndPrint'),
+                icon: <IconPrinter className="size-4" />,
+                onClick: () => void save(true, true),
+                shortcut: 'print',
+                disabled: busy,
+              }
+            : saveOnly
+        }
       />
     </InvoiceWindow>
   );
@@ -3967,6 +3977,8 @@ function DocumentDialog({
   });
 
   const document = query.data;
+  const may = useMay(salesRight(document !== undefined && isReturn(document.kind)));
+  const printing = activeTab === 'print' && may('print');
 
   const matchedCustomer = useMemo(
     () =>
@@ -3982,7 +3994,7 @@ function DocumentDialog({
     <Modal
       title={
         document?.header.number
-          ? `${document.header.number} — ${activeTab === 'print' ? t('sales.print') : t('sales.document')}`
+          ? `${document.header.number} — ${printing ? t('sales.print') : t('sales.document')}`
           : t('sales.document')
       }
       onClose={onClose}
@@ -4006,33 +4018,35 @@ function DocumentDialog({
         <div className="space-y-4">
           {/* View Tab Switcher & Status */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-            <div className="inline-flex rounded-xl bg-surface-2 p-1 border border-line">
-              <button
-                type="button"
-                onClick={() => setActiveTab('details')}
-                className={clsx(
-                  'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
-                  activeTab === 'details'
-                    ? 'bg-surface text-ink shadow-sm'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                {t('sales.documentDetails')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('print')}
-                className={clsx(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
-                  activeTab === 'print'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                <IconPrinter className="size-3.5" />
-                <span>{t('sales.printInvoice')}</span>
-              </button>
-            </div>
+            {may('print') && (
+              <div className="inline-flex rounded-xl bg-surface-2 p-1 border border-line">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('details')}
+                  className={clsx(
+                    'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
+                    !printing
+                      ? 'bg-surface text-ink shadow-sm'
+                      : 'text-ink-muted hover:text-ink',
+                  )}
+                >
+                  {t('sales.documentDetails')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('print')}
+                  className={clsx(
+                    'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
+                    printing
+                      ? 'bg-primary-600 text-white shadow-sm'
+                      : 'text-ink-muted hover:text-ink',
+                  )}
+                >
+                  <IconPrinter className="size-3.5" />
+                  <span>{t('sales.printInvoice')}</span>
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <StatusBadge
@@ -4043,7 +4057,7 @@ function DocumentDialog({
             </div>
           </div>
 
-          {activeTab === 'print' ? (
+          {printing ? (
             <PrintCenter
               document={printableSale(
                 document,
@@ -4233,14 +4247,16 @@ function DocumentDialog({
 
               <div className="form-actions items-end justify-between gap-3 max-sm:justify-start">
                 {outcome}
-                <div className="flex items-center gap-2">
-                  <ModalButton onClick={() => setActiveTab('print')}>
-                    <span className="inline-flex items-center gap-1.5">
-                      <IconPrinter className="size-4" />
-                      {t('sales.print')}
-                    </span>
-                  </ModalButton>
-                </div>
+                {may('print') && (
+                  <div className="flex items-center gap-2">
+                    <ModalButton onClick={() => setActiveTab('print')}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <IconPrinter className="size-4" />
+                        {t('sales.print')}
+                      </span>
+                    </ModalButton>
+                  </div>
+                )}
 
                 {/*
                   On a phone the two groups flow as one row of buttons, and the
@@ -4249,37 +4265,40 @@ function DocumentDialog({
                   the screen, below a button it had nothing to do with.
                 */}
                 <div className="flex flex-wrap items-end gap-2 max-sm:contents">
-                  {document.header.status !== SalesInvoiceStatus.cancelled && (
-                    <ModalButton disabled={busy} onClick={() => onEdit(document)}>
-                      {t('sales.edit')}
-                    </ModalButton>
-                  )}
-
-                  {document.header.status === SalesInvoiceStatus.draft && (
-                    <ModalButton primary disabled={busy} onClick={() => onPost(id)}>
-                      {t('sales.post')}
-                    </ModalButton>
-                  )}
-
-                  {document.header.status !== SalesInvoiceStatus.cancelled && (
-                    <div className="flex flex-wrap items-end justify-end gap-2 max-sm:order-last max-sm:w-full max-sm:flex-nowrap">
-                      <div className="max-sm:min-w-0 max-sm:flex-1">
-                        <Field label={t('sales.cancelReason')}>
-                          <input
-                            value={reason}
-                            onChange={(event) => setReason(event.target.value)}
-                            className="field-input-sm"
-                          />
-                        </Field>
-                      </div>
-                      <ModalButton
-                        disabled={busy || reason.trim() === ''}
-                        onClick={() => onCancel(id, reason.trim())}
-                      >
-                        {t('sales.cancel')}
+                  {document.header.status !== SalesInvoiceStatus.cancelled &&
+                    may('edit') && (
+                      <ModalButton disabled={busy} onClick={() => onEdit(document)}>
+                        {t('sales.edit')}
                       </ModalButton>
-                    </div>
-                  )}
+                    )}
+
+                  {document.header.status === SalesInvoiceStatus.draft &&
+                    may('create') && (
+                      <ModalButton primary disabled={busy} onClick={() => onPost(id)}>
+                        {t('sales.post')}
+                      </ModalButton>
+                    )}
+
+                  {document.header.status !== SalesInvoiceStatus.cancelled &&
+                    may('delete') && (
+                      <div className="flex flex-wrap items-end justify-end gap-2 max-sm:order-last max-sm:w-full max-sm:flex-nowrap">
+                        <div className="max-sm:min-w-0 max-sm:flex-1">
+                          <Field label={t('sales.cancelReason')}>
+                            <input
+                              value={reason}
+                              onChange={(event) => setReason(event.target.value)}
+                              className="field-input-sm"
+                            />
+                          </Field>
+                        </div>
+                        <ModalButton
+                          disabled={busy || reason.trim() === ''}
+                          onClick={() => onCancel(id, reason.trim())}
+                        >
+                          {t('sales.cancel')}
+                        </ModalButton>
+                      </div>
+                    )}
 
                   <ModalButton onClick={onClose}>{t('sales.close')}</ModalButton>
                 </div>

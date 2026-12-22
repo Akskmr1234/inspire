@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Parties;
 using ERP.Domain.Parties;
 using ERP.Identity.Authorization;
@@ -34,7 +35,7 @@ public sealed class PlacesController : ApiControllerBase
     /// <returns>The countries, by name.</returns>
     /// <response code="200">The countries.</response>
     [HttpGet("countries")]
-    [RequiresPermission("sales", "customer", "view")]
+    [RequiresAnyPermission(Readers.Customers, Readers.Suppliers)]
     [ProducesResponseType(typeof(IReadOnlyList<CountrySummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListCountriesAsync(
         [FromQuery] bool includeInactive,
@@ -109,7 +110,7 @@ public sealed class PlacesController : ApiControllerBase
     /// <returns>The states, by name.</returns>
     /// <response code="200">The states.</response>
     [HttpGet("states")]
-    [RequiresPermission("sales", "customer", "view")]
+    [RequiresAnyPermission(Readers.Customers, Readers.Suppliers)]
     [ProducesResponseType(typeof(IReadOnlyList<StateSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListStatesAsync(
         [FromQuery] Guid? countryId,
@@ -187,7 +188,7 @@ public sealed class PlacesController : ApiControllerBase
     /// <returns>The areas and routes, by name.</returns>
     /// <response code="200">The areas and routes.</response>
     [HttpGet("territories")]
-    [RequiresPermission("sales", "customer", "view")]
+    [RequiresAnyPermission(Readers.Customers, Readers.Suppliers)]
     [ProducesResponseType(typeof(IReadOnlyList<TerritorySummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListTerritoriesAsync(
         [FromQuery] TerritoryKind? kind,

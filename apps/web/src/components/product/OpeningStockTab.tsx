@@ -6,8 +6,9 @@ import { ApiError } from '@/lib/api';
 import { listMaster, type UnitSummary, type WarehouseSummary } from '@/lib/inventory';
 import { moneyAlways } from '@/lib/money';
 import type { ProductDetail } from '@/lib/products';
+import { stockRight, useMay } from '@/lib/rights';
 import {
-  cancelStockDocument,
+  correctOpeningStock,
   createStockDocument,
   fetchStockLedger,
   getStockDocument,
@@ -77,6 +78,8 @@ export function OpeningStockTab({
   readonly units: readonly UnitSummary[];
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const may = useMay(stockRight(StockDocumentType.openingStock));
+  const mayCorrect = may('create') && may('delete');
   const named = useCurrency();
   const queryClient = useQueryClient();
   const { preferredWarehouseId } = useSettings();
@@ -187,6 +190,7 @@ export function OpeningStockTab({
   const run = async (work: () => Promise<string>): Promise<void> => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       setNotice(await work());
       await refresh();
@@ -288,7 +292,8 @@ export function OpeningStockTab({
     await refresh();
   });
 
-  // A correction: cancel the document and post it again, this line as now typed.
+  // A correction leaves the entry as it was where it is refused, and the other products
+  // on it as they were where it is not: the server does both in one step.
   const saveEdit = (): void => {
     if (!editing) return;
     const problem = problemIn(editing.row);
@@ -297,57 +302,14 @@ export function OpeningStockTab({
       return;
     }
     const { entry, row } = editing;
-    const document = entry.document;
 
     void run(async () => {
-      const others: StockLineInput[] = document.lines
-        .filter((line) => line.id !== entry.lineId)
-        .map((line) => ({
-          productId: line.productId,
-          quantity: line.quantity,
-          rate: line.rate,
-          remarks: line.remarks,
-          batchId: null,
-          batchNumber: line.batchNumber,
-          expiresOn: line.expiresOn,
-          serialNumbers: line.serialNumbers?.length ? line.serialNumbers : null,
-          warrantyUntil: null,
-        }));
-      const sameHeader =
-        row.date === document.date && row.warehouseId === document.warehouseId;
-
-      await cancelStockDocument(document.id, t('openingStock.correctedReason'));
-
-      if (sameHeader) {
-        await createStockDocument({
-          type: StockDocumentType.openingStock,
-          date: document.date,
-          warehouseId: document.warehouseId,
-          referenceNumber: document.referenceNumber,
-          narration: document.narration,
-          postImmediately: true,
-          lines: [...others, lineOf(row)],
-        });
-      } else {
-        if (others.length > 0) {
-          await createStockDocument({
-            type: StockDocumentType.openingStock,
-            date: document.date,
-            warehouseId: document.warehouseId,
-            referenceNumber: document.referenceNumber,
-            narration: document.narration,
-            postImmediately: true,
-            lines: others,
-          });
-        }
-        await createStockDocument({
-          type: StockDocumentType.openingStock,
-          date: row.date,
-          warehouseId: row.warehouseId,
-          postImmediately: true,
-          lines: [lineOf(row)],
-        });
-      }
+      await correctOpeningStock(entry.document.id, entry.lineId, {
+        reason: t('openingStock.correctedReason'),
+        date: row.date,
+        warehouseId: row.warehouseId,
+        line: lineOf(row),
+      });
       setEditing(null);
       return t('openingStock.updated');
     });
@@ -355,33 +317,12 @@ export function OpeningStockTab({
 
   const removeEntry = (entry: Entry): void => {
     if (!window.confirm(t('openingStock.confirmRemove'))) return;
-    const document = entry.document;
+
     void run(async () => {
-      const others: StockLineInput[] = document.lines
-        .filter((line) => line.id !== entry.lineId)
-        .map((line) => ({
-          productId: line.productId,
-          quantity: line.quantity,
-          rate: line.rate,
-          remarks: line.remarks,
-          batchId: null,
-          batchNumber: line.batchNumber,
-          expiresOn: line.expiresOn,
-          serialNumbers: line.serialNumbers?.length ? line.serialNumbers : null,
-          warrantyUntil: null,
-        }));
-      await cancelStockDocument(document.id, t('openingStock.correctedReason'));
-      if (others.length > 0) {
-        await createStockDocument({
-          type: StockDocumentType.openingStock,
-          date: document.date,
-          warehouseId: document.warehouseId,
-          referenceNumber: document.referenceNumber,
-          narration: document.narration,
-          postImmediately: true,
-          lines: others,
-        });
-      }
+      await correctOpeningStock(entry.document.id, entry.lineId, {
+        reason: t('openingStock.correctedReason'),
+        line: null,
+      });
       return t('openingStock.removed');
     });
   };
@@ -628,37 +569,41 @@ export function OpeningStockTab({
                         {entry.document.number}
                       </td>
                       <td className="px-2 py-1.5 text-end whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={busy || editing !== null}
-                          onClick={() =>
-                            setEditing({
-                              entry,
-                              row: {
-                                key: entry.lineId,
-                                date: entry.document.date,
-                                warehouseId: entry.document.warehouseId,
-                                quantity: String(entry.quantity),
-                                rate: String(entry.rate),
-                                batchNumber: entry.batchNumber ?? '',
-                                expiresOn: entry.expiresOn ?? '',
-                                serialNumbers: entry.serialNumbers.join('\n'),
-                                remarks: entry.remarks ?? '',
-                              },
-                            })
-                          }
-                          className="row-action row-action-neutral"
-                        >
-                          {t('common.edit')}
-                        </button>{' '}
-                        <button
-                          type="button"
-                          disabled={busy || editing !== null}
-                          onClick={() => removeEntry(entry)}
-                          className="row-action row-action-neutral"
-                        >
-                          {t('common.remove')}
-                        </button>
+                        {mayCorrect && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy || editing !== null}
+                              onClick={() =>
+                                setEditing({
+                                  entry,
+                                  row: {
+                                    key: entry.lineId,
+                                    date: entry.document.date,
+                                    warehouseId: entry.document.warehouseId,
+                                    quantity: String(entry.quantity),
+                                    rate: String(entry.rate),
+                                    batchNumber: entry.batchNumber ?? '',
+                                    expiresOn: entry.expiresOn ?? '',
+                                    serialNumbers: entry.serialNumbers.join('\n'),
+                                    remarks: entry.remarks ?? '',
+                                  },
+                                })
+                              }
+                              className="row-action row-action-neutral"
+                            >
+                              {t('common.edit')}
+                            </button>{' '}
+                            <button
+                              type="button"
+                              disabled={busy || editing !== null}
+                              onClick={() => removeEntry(entry)}
+                              className="row-action row-action-neutral"
+                            >
+                              {t('common.remove')}
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ),
@@ -669,81 +614,83 @@ export function OpeningStockTab({
         )}
       </section>
 
-      <section className="card space-y-3 p-4">
-        <h3 className="text-sm font-semibold text-ink">{t('openingStock.add')}</h3>
-        <div className="table-wrap">
-          <table className="table text-sm">
-            <thead>
-              <tr>
-                {headings}
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.key}>
-                  {rowFields(row, (patch) =>
-                    setRows((current) =>
-                      current.map((other) =>
-                        other.key === row.key ? { ...other, ...patch } : other,
-                      ),
-                    ),
-                  )}
-                  <td className="px-2 py-1.5 text-end">
-                    {rows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRows((current) =>
-                            current.filter((other) => other.key !== row.key),
-                          )
-                        }
-                        aria-label={t('common.remove')}
-                        className="row-action row-action-neutral"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </td>
+      {may('create') && (
+        <section className="card space-y-3 p-4">
+          <h3 className="text-sm font-semibold text-ink">{t('openingStock.add')}</h3>
+          <div className="table-wrap">
+            <table className="table text-sm">
+              <thead>
+                <tr>
+                  {headings}
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setRows((current) => {
-                const last = current[current.length - 1];
-                // A new row starts like the last one, so a run of dated batches is quick.
-                return [
-                  ...current,
-                  last
-                    ? {
-                        ...blankRow(),
-                        date: last.date,
-                        warehouseId: last.warehouseId,
-                        rate: last.rate,
-                      }
-                    : blankRow(),
-                ];
-              })
-            }
-            className="btn-secondary btn-sm"
-          >
-            {t('openingStock.addRow')}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={saveRows}
-            className="btn-primary btn-sm ms-auto"
-          >
-            {busy ? t('common.saving') : t('openingStock.save')}
-          </button>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.key}>
+                    {rowFields(row, (patch) =>
+                      setRows((current) =>
+                        current.map((other) =>
+                          other.key === row.key ? { ...other, ...patch } : other,
+                        ),
+                      ),
+                    )}
+                    <td className="px-2 py-1.5 text-end">
+                      {rows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRows((current) =>
+                              current.filter((other) => other.key !== row.key),
+                            )
+                          }
+                          aria-label={t('common.remove')}
+                          className="row-action row-action-neutral"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setRows((current) => {
+                  const last = current[current.length - 1];
+                  // A new row starts like the last one, so a run of dated batches is quick.
+                  return [
+                    ...current,
+                    last
+                      ? {
+                          ...blankRow(),
+                          date: last.date,
+                          warehouseId: last.warehouseId,
+                          rate: last.rate,
+                        }
+                      : blankRow(),
+                  ];
+                })
+              }
+              className="btn-secondary btn-sm"
+            >
+              {t('openingStock.addRow')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={saveRows}
+              className="btn-primary btn-sm ms-auto"
+            >
+              {busy ? t('common.saving') : t('openingStock.save')}
+            </button>
+          </div>
+        </section>
+      )}
 
       {naming && (
         <SerialPickerDialog

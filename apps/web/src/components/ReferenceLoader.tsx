@@ -6,11 +6,14 @@ import { Field } from '@/components/Form';
 import { IconDownload } from '@/components/icons';
 import type { ReferenceOption } from '@/lib/loadFrom';
 import { moneyAlways } from '@/lib/money';
+import { useSession } from '@/stores/session';
 
 /** A kind of document a new one can be loaded from: a quotation, an order, an invoice. */
 export interface ReferenceSource {
   readonly key: string;
   readonly label: string;
+  /** What it takes to read one: a kind this user may not see is not offered. */
+  readonly right: string;
   /** The recent documents of this kind that answer what was typed, newest first. */
   readonly list: (search: string) => Promise<readonly ReferenceOption[]>;
 }
@@ -145,9 +148,13 @@ export function LoadFromButton({
   readonly sources: readonly ReferenceSource[];
   readonly onLoad: (sourceKey: string, id: string) => Promise<void>;
   readonly disabled?: boolean;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
   const [open, setOpen] = useState(false);
+  const readable = sources.filter((source) => can(`${source.right}:view`));
+
+  if (readable.length === 0) return null;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -173,7 +180,7 @@ export function LoadFromButton({
         >
           <ReferenceLoader
             asField
-            sources={sources}
+            sources={readable}
             onLoad={async (sourceKey, id) => {
               await onLoad(sourceKey, id);
               setOpen(false);

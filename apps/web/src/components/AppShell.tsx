@@ -430,8 +430,12 @@ export function AppShell(): React.JSX.Element {
         {/*
           Sticky, so the theme switch and the sign-out stay reachable at the bottom
           of a four-thousand-row stock ledger.
+
+          Its parts unfold by its own width (`@…/bar`), not the window's: the sidebar
+          beside it is 256px open and a quarter of that folded, and what is left is what
+          there is to share with the screen's title.
         */}
-        <header className="app-topbar no-print sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-3 py-1 glass sm:gap-3 sm:px-4">
+        <header className="app-topbar @container/bar no-print sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-3 py-1 glass sm:gap-3 sm:px-4">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -487,7 +491,7 @@ export function AppShell(): React.JSX.Element {
               onClick={() => setPaletteOpen(true)}
               aria-label={t('palette.open')}
               title={t('palette.open')}
-              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 2xl:w-56 2xl:justify-between"
+              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 @[92rem]/bar:w-56 @[92rem]/bar:justify-between"
             >
               <span className="flex items-center gap-2">
                 <svg
@@ -502,22 +506,22 @@ export function AppShell(): React.JSX.Element {
                   <circle cx="11" cy="11" r="7" />
                   <path d="m20 20-3.6-3.6" />
                 </svg>
-                <span className="hidden text-xs text-ink-muted 2xl:inline">
+                <span className="hidden text-xs text-ink-muted @[92rem]/bar:inline">
                   {t('palette.searchModule')}
                 </span>
               </span>
-              <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[0.65rem] font-semibold tracking-wide text-ink-muted xl:inline">
+              <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[0.65rem] font-semibold tracking-wide text-ink-muted @[80rem]/bar:inline">
                 {t('palette.shortcut')}
               </kbd>
             </button>
 
             {/*
-              User profile trigger and menu. Below 1280px it is the avatar alone and
-              the menu it opens carries the theme, the language and signing out,
-              because the bar cannot hold those as well as the screen's own title
-              and button: at 360px they pushed the button under themselves and slid
-              the whole page sideways, and on a 768px tablet they cut every title to
-              a few letters and sat on top of the screen's own button.
+              User profile trigger and menu. In a narrow bar the menu it opens carries
+              the theme, the language and signing out, because the bar cannot hold those
+              as well as the screen's own title and button: at 360px they pushed the
+              button under themselves and slid the whole page sideways, and on a 768px
+              tablet they cut every title to a few letters and sat on top of the screen's
+              own button. A laptop's holds them, but not the user's name as well.
             */}
             <div className="app-context-switchers contents max-sm:hidden">
               <FirmSwitcher />
@@ -534,7 +538,7 @@ export function AppShell(): React.JSX.Element {
               onSignOut={() => void signOut()}
             />
 
-            <div className="hidden items-center gap-2 xl:flex">
+            <div className="hidden items-center gap-2 @[62rem]/bar:flex">
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new Event(SHOW_SHORTCUTS_EVENT))}
@@ -639,8 +643,9 @@ export function AppShell(): React.JSX.Element {
  * The signed-in user's menu: who they are, their profile, and — on a phone, where the
  * bar has no room for them — the theme, the language and signing out.
  *
- * The trigger is the avatar alone below `md`. A name truncated to three letters says
- * less than the initials do, and the width it took was the screen's own title's.
+ * The trigger is the avatar alone until the bar has room to spare. A name truncated to
+ * three letters says less than the initials do, and the width it took was the screen's
+ * own title's.
  */
 function UserProfileDropdown({
   displayName,
@@ -703,20 +708,20 @@ function UserProfileDropdown({
         aria-label={`${effectiveName} - ${t('profile.title')}`}
         title={effectiveName}
         className={clsx(
-          'flex items-center gap-2 rounded-full border border-line/80 bg-surface-2/90 p-0.5 text-xs font-medium transition duration-150 hover:border-line-strong hover:bg-surface-3 active:scale-95 xl:rounded-lg xl:px-2.5 xl:py-1.5',
+          'flex items-center gap-2 rounded-full border border-line/80 bg-surface-2/90 p-0.5 text-xs font-medium transition duration-150 hover:border-line-strong hover:bg-surface-3 active:scale-95 @[80rem]/bar:rounded-lg @[80rem]/bar:px-2.5 @[80rem]/bar:py-1.5',
           open && 'border-brand-500 bg-surface-3 ring-2 ring-brand-500/20 shadow-xs',
         )}
       >
-        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-indigo-700 text-[11px] font-bold text-white shadow-xs xl:size-6 xl:text-[10px]">
+        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-indigo-700 text-[11px] font-bold text-white shadow-xs @[80rem]/bar:size-6 @[80rem]/bar:text-[10px]">
           {initials}
           <span className="absolute -bottom-0.5 -end-0.5 size-2 rounded-full border-2 border-surface bg-emerald-500" />
         </span>
-        <span className="hidden max-w-44 truncate font-semibold text-ink xl:inline">
+        <span className="hidden max-w-44 truncate font-semibold text-ink @[80rem]/bar:inline">
           {effectiveName}
         </span>
         <IconChevron
           className={clsx(
-            'hidden size-3.5 text-ink-muted transition-transform duration-200 xl:block',
+            'hidden size-3.5 text-ink-muted transition-transform duration-200 @[80rem]/bar:block',
             open && 'rotate-180',
           )}
         />
@@ -755,11 +760,11 @@ function UserProfileDropdown({
           </div>
 
           {/*
-            The switches the bar shows beside the avatar from `xl` up. Below that the
-            bar is the screen's title and its button, and these are rows here with a
+            The switches the bar shows beside the avatar where it is wide enough. Below
+            that the bar is the screen's title and its button, and these are rows here with a
             word each, which a thumb finds more easily than two glyphs anyway.
           */}
-          <div className="space-y-2 border-t border-line px-2.5 py-2.5 xl:hidden">
+          <div className="space-y-2 border-t border-line px-2.5 py-2.5 @[62rem]/bar:hidden">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-ink">{t('common.theme')}</span>
               <Switch<Theme>

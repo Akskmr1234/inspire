@@ -101,6 +101,7 @@ export function WarehousesPage(): React.JSX.Element {
 
   return (
     <MasterFrame<WarehouseSummary>
+      right="inventory:warehouse"
       title={t('nav.warehouses')}
       addTitle={t('masters.newWarehouse')}
       editTitle={t('masters.editWarehouse')}

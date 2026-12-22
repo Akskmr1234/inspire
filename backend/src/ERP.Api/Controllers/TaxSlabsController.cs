@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Inventory.Masters;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
@@ -30,7 +31,7 @@ public sealed class TaxSlabsController : ApiControllerBase
     /// <returns>Every rate, lowest percentage first.</returns>
     /// <response code="200">The list.</response>
     [HttpGet]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(IReadOnlyList<TaxSlabSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(
         [FromQuery] bool includeInactive,

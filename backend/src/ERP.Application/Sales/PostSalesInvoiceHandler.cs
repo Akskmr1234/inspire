@@ -41,6 +41,7 @@ public sealed class PostSalesInvoiceCommandHandler
     private readonly IStockDocumentRepository _documents;
     private readonly IStockLedgerRepository _stockLedger;
     private readonly IStockBalanceRepository _balances;
+    private readonly IBatchBalanceRepository _batchBalances;
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
     private readonly IBatchRepository _batches;
@@ -117,6 +118,7 @@ public sealed class PostSalesInvoiceCommandHandler
         _documents = documents;
         _stockLedger = ledger;
         _balances = balances;
+        _batchBalances = batchBalances;
         _masters = masters;
         _products = products;
         _batches = batches;
@@ -444,7 +446,7 @@ public sealed class PostSalesInvoiceCommandHandler
             return Result.Failure<StockDocument?>(number.Error);
         }
 
-        Result<IReadOnlyDictionary<ProductId, decimal>> costs = await ReturnCostsAsync(
+        Result<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>> costs = await ReturnCostsAsync(
             invoice, cancellationToken);
 
         if (costs.IsFailure)
@@ -720,19 +722,25 @@ public sealed class PostSalesInvoiceCommandHandler
     /// return of something that invoice never sold, which is a mistake worth allowing and
     /// reporting rather than a reason to refuse goods somebody is holding.
     /// </para>
+    /// <para>
+    /// Batch by batch where the goods are batched, because that is how they left: one sale
+    /// can take from two batches at two costs, and a batch put back at the average of every
+    /// other would be worth something it never was.
+    /// </para>
     /// </remarks>
-    private async Task<Result<IReadOnlyDictionary<ProductId, decimal>>> ReturnCostsAsync(
+    private async Task<Result<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>> ReturnCostsAsync(
         SalesInvoice invoice,
         CancellationToken cancellationToken)
     {
-        Dictionary<ProductId, decimal> costs = [];
+        Dictionary<(ProductId Product, BatchId? Batch), decimal> costs = [];
 
         if (!invoice.IsReturn)
         {
-            return Result.Success<IReadOnlyDictionary<ProductId, decimal>>(costs);
+            return Result.Success<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(costs);
         }
 
-        List<ProductId> productIds = [.. invoice.Lines.Select(line => line.ProductId).Distinct()];
+        List<(ProductId Product, BatchId? Batch)> returned =
+            [.. invoice.Lines.Select(line => (line.ProductId, line.BatchId)).Distinct()];
 
         if (invoice.ReturnsInvoiceId is { } originalId)
         {
@@ -740,9 +748,10 @@ public sealed class PostSalesInvoiceCommandHandler
 
             if (original is null || original.FirmId != invoice.FirmId)
             {
-                return Result.Failure<IReadOnlyDictionary<ProductId, decimal>>(Error.NotFound(
-                    "SalesReturn.InvoiceNotFound",
-                    "The invoice this return is against does not exist in the selected firm."));
+                return Result.Failure<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(
+                    Error.NotFound(
+                        "SalesReturn.InvoiceNotFound",
+                        "The invoice this return is against does not exist in the selected firm."));
             }
 
             if (original.StockDocumentId is { } issuedOn)
@@ -750,30 +759,95 @@ public sealed class PostSalesInvoiceCommandHandler
                 IReadOnlyList<StockLedgerEntry> movements =
                     await _stockLedger.ForDocumentAsync(issuedOn, cancellationToken);
 
-                foreach (StockLedgerEntry movement in movements)
+                foreach ((ProductId Product, BatchId? Batch) goods in returned)
                 {
-                    costs[movement.ProductId] = movement.UnitCost;
+                    if (CostLeftAt(movements, goods.Product, goods.Batch) is { } cost)
+                    {
+                        costs[goods] = cost;
+                    }
                 }
             }
         }
 
-        List<ProductId> unpriced = [.. productIds.Where(id => !costs.ContainsKey(id))];
+        await AddCurrentCostsAsync(
+            invoice, [.. returned.Where(goods => !costs.ContainsKey(goods))], costs, cancellationToken);
 
-        if (unpriced.Count > 0)
+        return Result.Success<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(costs);
+    }
+
+    /// <summary>What a sale's own movements took a product, or one batch of it, off the shelf at.</summary>
+    /// <param name="movements">The movements the sale made.</param>
+    /// <param name="product">The product coming back.</param>
+    /// <param name="batch">The batch it comes back into, where it is batched.</param>
+    /// <returns>
+    /// The cost of one unit, averaged over whatever left; null where the sale never moved it.
+    /// </returns>
+    private static decimal? CostLeftAt(
+        IReadOnlyList<StockLedgerEntry> movements,
+        ProductId product,
+        BatchId? batch)
+    {
+        List<StockLedgerEntry> sold = [.. movements.Where(movement => movement.ProductId == product)];
+        List<StockLedgerEntry> sameBatch = [.. sold.Where(movement => movement.BatchId == batch)];
+
+        // Into a batch that sale did not take from: a mistake at the counter, and what the
+        // sale did take is still the nearest thing to what these cost.
+        List<StockLedgerEntry> left = sameBatch.Count > 0 ? sameBatch : sold;
+        decimal quantity = left.Sum(movement => Math.Abs(movement.Quantity));
+
+        return quantity == 0m
+            ? null
+            : decimal.Round(
+                left.Sum(movement => Math.Abs(movement.Quantity) * movement.UnitCost) / quantity,
+                StockBalance.CostScale,
+                MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>Adds what goods no sale can price are carried at now, where they come back to.</summary>
+    /// <param name="invoice">The return being posted.</param>
+    /// <param name="unpriced">What has no cost yet.</param>
+    /// <param name="costs">The costs, added to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes once every one of them has a cost.</returns>
+    private async Task AddCurrentCostsAsync(
+        SalesInvoice invoice,
+        List<(ProductId Product, BatchId? Batch)> unpriced,
+        Dictionary<(ProductId Product, BatchId? Batch), decimal> costs,
+        CancellationToken cancellationToken)
+    {
+        if (unpriced.Count == 0)
         {
-            IReadOnlyDictionary<ProductId, StockBalance> positions =
-                await _balances.GetPositionsAsync(
-                    invoice.FirmId, invoice.WarehouseId, unpriced, cancellationToken);
-
-            foreach (ProductId id in unpriced)
-            {
-                costs[id] = positions.TryGetValue(id, out StockBalance? position)
-                    ? position.AverageCost
-                    : 0m;
-            }
+            return;
         }
 
-        return Result.Success<IReadOnlyDictionary<ProductId, decimal>>(costs);
+        IReadOnlyDictionary<ProductId, StockBalance> positions =
+            await _balances.GetPositionsAsync(
+                invoice.FirmId,
+                invoice.WarehouseId,
+                [.. unpriced.Select(goods => goods.Product).Distinct()],
+                cancellationToken);
+
+        List<BatchId> batchIds =
+            [.. unpriced.Where(goods => goods.Batch is not null).Select(goods => goods.Batch!.Value).Distinct()];
+
+        IReadOnlyDictionary<BatchId, BatchBalance> batchPositions = batchIds.Count == 0
+            ? new Dictionary<BatchId, BatchBalance>()
+            : await _batchBalances.GetPositionsAsync(
+                invoice.FirmId, invoice.WarehouseId, batchIds, cancellationToken);
+
+        foreach ((ProductId Product, BatchId? Batch) goods in unpriced)
+        {
+            decimal average = positions.TryGetValue(goods.Product, out StockBalance? position)
+                ? position.AverageCost
+                : 0m;
+
+            // An emptied batch still says what the last of it was worth, so a batch sold out
+            // and coming back is worth that again.
+            costs[goods] = goods.Batch is { } batch
+                && batchPositions.TryGetValue(batch, out BatchBalance? held)
+                    ? held.UnitCost
+                    : average;
+        }
     }
 
     /// <summary>Puts what the customer owes into their outstanding.</summary>

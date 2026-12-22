@@ -639,15 +639,15 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>, IFirmScoped, IAudi
             {
                 return Result.Failure(Error.Validation(
                     "SalesOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was invoiced for {quantity}."));
+                    $"Line {line.LineNumber} was invoiced for {quantity:0.######}."));
             }
 
             if (quantity > line.OutstandingQuantity)
             {
                 return Result.Failure(Error.BusinessRule(
                     "SalesOrder.OverInvoiced",
-                    $"Line {line.LineNumber} has {line.OutstandingQuantity} left to invoice "
-                    + $"and {quantity} was asked for."));
+                    $"Line {line.LineNumber} has {line.OutstandingQuantity:0.######} left to invoice "
+                    + $"and {quantity:0.######} was asked for."));
             }
         }
 

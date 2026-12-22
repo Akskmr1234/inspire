@@ -680,6 +680,11 @@ public sealed partial class AuthenticationService : IAuthenticationService
             return policy;
         }
 
+        if (string.Equals(newPassword, currentPassword, StringComparison.Ordinal))
+        {
+            return Result.Failure(AuthenticationErrors.PasswordUnchanged);
+        }
+
         Result applied = user.SetPassword(_passwordHasher.Hash(newPassword), now);
 
         if (applied.IsFailure)
@@ -742,6 +747,11 @@ public sealed partial class AuthenticationService : IAuthenticationService
             if (policy.IsFailure)
             {
                 return Result.Failure<AuthenticationResponse>(policy.Error);
+            }
+
+            if (string.Equals(request.NewPassword, request.CurrentPassword, StringComparison.Ordinal))
+            {
+                return Result.Failure<AuthenticationResponse>(AuthenticationErrors.PasswordUnchanged);
             }
         }
 

@@ -17,6 +17,8 @@ export function renderPage(
   element: React.ReactNode,
   /** The URL the screen opens at, for a page that reads the query string. */
   at = '/',
+  /** What the user may do: everything, unless the test is about what they may not. */
+  permissions: readonly string[] = ['*'],
 ): RenderResult {
   // Retries would turn one deliberate failure into three, and a stale cache would
   // let a later test read an earlier test's fixture.
@@ -32,7 +34,7 @@ export function renderPage(
   useSession.setState({
     status: 'signedIn',
     displayName: 'Test User',
-    permissions: new Set<string>(['*']),
+    permissions: new Set(permissions),
   });
 
   return render(

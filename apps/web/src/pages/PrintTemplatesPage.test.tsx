@@ -39,6 +39,7 @@ vi.mock('@/lib/api', async () => {
 
 const { request } = await import('@/lib/api');
 const { PrintTemplatesPage } = await import('@/pages/PrintTemplatesPage');
+const { useSession } = await import('@/stores/session');
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -50,6 +51,7 @@ beforeEach(() => {
     },
   );
   vi.mocked(request).mockClear();
+  useSession.setState({ permissions: new Set(['*']) });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <PrintTemplatesPage />

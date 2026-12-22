@@ -378,13 +378,15 @@ export function VoucherReportPage(): React.JSX.Element {
                                   {t('vouchers.edit')}
                                 </button>
                               )}
-                            <button
-                              type="button"
-                              onClick={() => setPrintingId(voucher.voucherId)}
-                              className="row-action row-action-neutral"
-                            >
-                              {t('printing.print')}
-                            </button>
+                            {can('accounting:voucher:print') && (
+                              <button
+                                type="button"
+                                onClick={() => setPrintingId(voucher.voucherId)}
+                                className="row-action row-action-neutral"
+                              >
+                                {t('printing.print')}
+                              </button>
+                            )}
                             {isOpenToChange(voucher) &&
                               can('accounting:voucher:delete') && (
                                 <button

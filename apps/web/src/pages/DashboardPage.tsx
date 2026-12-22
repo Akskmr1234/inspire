@@ -125,13 +125,26 @@ export function DashboardPage(): React.JSX.Element {
 
   if (!dashboard) {
     return (
-      <>
-        <div className="flex">{customizeButton}</div>
-        <EmptyState message={t('dashboard.none')} />
-        {/* The charts are nobody's arrangement, so a reader with no dashboard still has them. */}
-        <DashboardCharts />
+      <section className="page">
+        <PageHeading title={t('nav.dashboard')} />
+        {dashboards.isError && (
+          <div role="alert" className="alert-error">
+            {dashboards.error.detail || dashboards.error.code}
+          </div>
+        )}
+        <Shortcuts>{customizeButton}</Shortcuts>
+        {/*
+          The charts are nobody's arrangement, so a reader with no dashboard still has
+          them - and is told they have none only where there is nothing else to show.
+        */}
+        <DashboardCharts
+          otherwise={
+            dashboards.isError ? null : <EmptyState message={t('dashboard.none')} />
+          }
+        />
+        <NeedsAttention />
         {customizer}
-      </>
+      </section>
     );
   }
 
@@ -168,43 +181,7 @@ export function DashboardPage(): React.JSX.Element {
         </div>
       )}
 
-      {/*
-        Quick Navigation Action Chips. One row on a phone, scrolled sideways, rather
-        than two and a half rows pushing the figures down; Customize stays beside it.
-      */}
-      <div className="flex items-center gap-2">
-        <div className="no-scrollbar -my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 max-sm:flex-nowrap sm:flex-wrap">
-          <Link
-            to="/accounting/journals/new"
-            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
-          >
-            <span className="size-2 rounded-full bg-brand-500" />
-            {t('voucherList.newJournal')}
-          </Link>
-          <Link
-            to="/accounting/day-book"
-            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
-          >
-            <span className="size-2 rounded-full bg-emerald-500" />
-            {t('nav.dayBook')}
-          </Link>
-          <Link
-            to="/sales/invoices"
-            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
-          >
-            <span className="size-2 rounded-full bg-sky-500" />
-            {t('nav.sales')}
-          </Link>
-          <Link
-            to="/inventory/valuation"
-            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
-          >
-            <span className="size-2 rounded-full bg-amber-500" />
-            {t('nav.stockValuation')}
-          </Link>
-        </div>
-        {customizeButton}
-      </div>
+      <Shortcuts>{customizeButton}</Shortcuts>
 
       {dashboard.widgets.length === 0 && (
         <EmptyState message={t('dashboard.noneWidgets')} />
@@ -250,6 +227,68 @@ export function DashboardPage(): React.JSX.Element {
       <NeedsAttention />
       {customizer}
     </section>
+  );
+}
+
+/** The screens a day starts from, and the right each one asks for. */
+const SHORTCUTS = [
+  {
+    to: '/accounting/journals/new',
+    label: 'voucherList.newJournal',
+    right: 'accounting:voucher:create',
+    dot: 'bg-brand-500',
+  },
+  {
+    to: '/accounting/day-book',
+    label: 'nav.dayBook',
+    right: 'accounting:report:view',
+    dot: 'bg-emerald-500',
+  },
+  {
+    to: '/sales/invoices',
+    label: 'nav.sales',
+    right: 'sales:invoice:view',
+    dot: 'bg-sky-500',
+  },
+  {
+    to: '/inventory/valuation',
+    label: 'nav.stockValuation',
+    right: 'inventory:report:view',
+    dot: 'bg-amber-500',
+  },
+] as const;
+
+/**
+ * Those screens, one click away. One row on a phone, scrolled sideways, rather than two
+ * and a half rows pushing the figures down; whatever is handed to it stays beside them.
+ */
+function Shortcuts({
+  children,
+}: {
+  readonly children: React.ReactNode;
+}): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const can = useSession((state) => state.can);
+  const shown = SHORTCUTS.filter((shortcut) => can(shortcut.right));
+
+  if (shown.length === 0 && !children) return null;
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="no-scrollbar -my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 max-sm:flex-nowrap sm:flex-wrap">
+        {shown.map((shortcut) => (
+          <Link
+            key={shortcut.to}
+            to={shortcut.to}
+            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
+          >
+            <span className={clsx('size-2 rounded-full', shortcut.dot)} />
+            {t(shortcut.label)}
+          </Link>
+        ))}
+      </div>
+      {children}
+    </div>
   );
 }
 

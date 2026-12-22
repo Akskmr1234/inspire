@@ -51,7 +51,6 @@ import {
   DocumentTotals,
   chargeTotal,
   productOption,
-  stockByProduct,
   useDefaultCharges,
   productDetailColumns,
   ProductDetailCells,
@@ -69,7 +68,6 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { PurchaseTaxMode } from '@/lib/purchase';
 import type { PagedResult } from '@/lib/sales';
 import {
@@ -104,6 +102,7 @@ import {
   useSettings,
   useTaxOn,
 } from '@/stores/settings';
+import { orderRight, useMay } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
@@ -121,6 +120,7 @@ import { useEver } from '@/lib/useEver';
 import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
+import { useOnHand } from '@/lib/onHand';
 
 /**
  * Purchase orders and sales orders.
@@ -271,6 +271,7 @@ function OrdersPage({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const words = useOrderWords(quotation);
+  const may = useMay(orderRight(kind, quotation));
   const queryClient = useQueryClient();
   const pageSize = useSettings((state) => state.pageSize);
 
@@ -546,7 +547,9 @@ function OrdersPage({
               rowKey={(row) => row.id}
               emptyMessage={words('none')}
               actions={
-                <GridAction label={words('new')} onClick={() => setEntering(true)} />
+                may('create') && (
+                  <GridAction label={words('new')} onClick={() => setEntering(true)} />
+                )
               }
               paging={{
                 page: result.page,
@@ -773,20 +776,13 @@ function OrderEntryDialog({
     chargeSetup,
   );
 
-  // Quantities only: whoever raises an order may see what is in stock, not what it cost.
-  const valuation = useQuery<StockOnHand, ApiError>({
-    queryKey: ['stock-valuation', 'on-hand', draft.warehouseId],
-    queryFn: () => fetchStockOnHand(draft.warehouseId),
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(draft.warehouseId);
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
       (products.data ?? []).map((product) =>
-        productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+        productOption(product, onHand(product.id), thumbnails),
       ),
     [products.data, onHand, thumbnails],
   );
@@ -1070,6 +1066,7 @@ function OrderEntryDialog({
         {
           key: 'quotation',
           label: t('references.quotation'),
+          right: 'sales:quotation',
           list: (search) =>
             openSalesOrders(SalesOrderKind.quotation, t('orders.draft'), search),
         },
@@ -1636,7 +1633,8 @@ function OrderDialog({
   const { t } = useTranslation();
   const words = useOrderWords(quotation);
   const [reason, setReason] = useState('');
-  const mayEdit = useSession((state) => state.can)(`${kind}:order:edit`);
+  const may = useMay(orderRight(kind, quotation));
+  const mayConvert = useSession((state) => state.can)(`${kind}:invoice:create`);
 
   const query = useQuery<OrderDocument, ApiError>({
     queryKey: [`${kind}-orders-detail`, id],
@@ -1899,7 +1897,7 @@ function OrderDialog({
       {/* Everything that can be done with the order, along the foot. */}
       <div className="form-actions items-end">
         {outcome}
-        {order?.sales && (
+        {order?.sales && may('print') && (
           <ModalButton onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />
             {t('printing.print')}
@@ -1907,6 +1905,7 @@ function OrderDialog({
         )}
         <div className="ms-auto flex flex-wrap items-end justify-end gap-2">
           {order &&
+            may('delete') &&
             (order.status === OrderStatus.draft ||
               order.status === OrderStatus.confirmed) && (
               <>
@@ -1926,17 +1925,17 @@ function OrderDialog({
               </>
             )}
           <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
-          {order?.status === OrderStatus.draft && mayEdit && (
+          {order?.status === OrderStatus.draft && may('edit') && (
             <ModalButton disabled={busy} onClick={() => onEdit(order)}>
               {t('purchase.edit')}
             </ModalButton>
           )}
-          {order?.status === OrderStatus.draft && (
+          {order?.status === OrderStatus.draft && may('create') && (
             <ModalButton primary disabled={busy} onClick={() => onConfirm(id)}>
               {words('confirm')}
             </ModalButton>
           )}
-          {order?.status === OrderStatus.confirmed && (
+          {order?.status === OrderStatus.confirmed && mayConvert && (
             <ModalButton primary disabled={busy} onClick={() => onConvert(id)}>
               {kind === 'purchase'
                 ? t('orders.convertPurchase')

@@ -6,7 +6,7 @@ import { GridAction } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
-import { CheckField, TextField } from '@/components/Form';
+import { CheckField, Field, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
 import { IconEye, IconEyeOff } from '@/components/icons';
 import {
@@ -29,6 +29,7 @@ import {
   type UserSummary,
 } from '@/lib/users';
 import { listFirms, type FirmSummary } from '@/lib/firms';
+import { useMay } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 
 /**
@@ -41,10 +42,12 @@ import { useSession } from '@/stores/session';
 export function UsersPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const may = useMay('platform:user');
 
   const [editing, setEditing] = useState<UserSummary | 'new' | null>(null);
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const users = useQuery<readonly UserSummary[], ApiError>({
     queryKey: ['platform-users'],
@@ -107,6 +110,7 @@ export function UsersPage(): React.JSX.Element {
   const done = (message: string): void => {
     setEditing(null);
     setResetting(null);
+    setError(null);
     setNotice(message);
     void queryClient.invalidateQueries({ queryKey: ['platform-users'] });
     void queryClient.invalidateQueries({ queryKey: ['platform-roles'] });
@@ -116,45 +120,52 @@ export function UsersPage(): React.JSX.Element {
   const lastLogin = (user: UserSummary): string =>
     user.lastLoginAtUtc ? new Date(user.lastLoginAtUtc).toLocaleString() : '—';
 
-  const actions = (user: UserSummary): React.JSX.Element => (
-    <>
-      <button
-        type="button"
-        onClick={() => setEditing(user)}
-        className="row-action row-action-neutral"
-      >
-        {t('common.edit')}
-      </button>
-      <button
-        type="button"
-        onClick={() => setResetting(user)}
-        className="row-action row-action-neutral"
-      >
-        {t('users.resetPassword')}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          if (!window.confirm(t('users.resetMfaConfirm', { name: user.displayName })))
-            return;
-          void resetMfa(user.userId).then(
-            ({ removed }) => setNotice(t('users.resetMfaDone', { count: removed })),
-            (cause: unknown) =>
-              setNotice(cause instanceof Error ? cause.message : String(cause)),
-          );
-        }}
-        className="row-action row-action-neutral"
-      >
-        {t('users.resetMfa')}
-      </button>
-    </>
-  );
+  const actions = (user: UserSummary): React.ReactNode =>
+    may('edit') && (
+      <>
+        <button
+          type="button"
+          onClick={() => setEditing(user)}
+          className="row-action row-action-neutral"
+        >
+          {t('common.edit')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setResetting(user)}
+          className="row-action row-action-neutral"
+        >
+          {t('users.resetPassword')}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!window.confirm(t('users.resetMfaConfirm', { name: user.displayName })))
+              return;
+            setError(null);
+            setNotice(null);
+            void resetMfa(user.userId).then(
+              ({ removed }) => setNotice(t('users.resetMfaDone', { count: removed })),
+              (cause: unknown) =>
+                setError(cause instanceof Error ? cause.message : String(cause)),
+            );
+          }}
+          className="row-action row-action-neutral"
+        >
+          {t('users.resetMfa')}
+        </button>
+      </>
+    );
 
   return (
     <section className="page">
       <PageHeading
         title={t('users.title')}
-        actions={<GridAction label={t('users.new')} onClick={() => setEditing('new')} />}
+        actions={
+          may('create') && (
+            <GridAction label={t('users.new')} onClick={() => setEditing('new')} />
+          )
+        }
       />
 
       {notice && (
@@ -167,6 +178,12 @@ export function UsersPage(): React.JSX.Element {
           >
             {t('common.dismiss')}
           </button>
+        </p>
+      )}
+
+      {error && (
+        <p role="alert" className="alert-error">
+          {error}
         </p>
       )}
 
@@ -261,7 +278,7 @@ export function UsersPage(): React.JSX.Element {
             (firm) => firmFilter === '' || firm.firmId === firmFilter,
           )}
           branchFilter={branchFilter}
-          onOpen={setEditing}
+          onOpen={may('edit') ? setEditing : null}
         />
       )}
 
@@ -326,9 +343,11 @@ export function UsersPage(): React.JSX.Element {
 
                 {(user.mustChangePassword || user.isLockedOut) && <Flags user={user} />}
 
-                <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                  {actions(user)}
-                </div>
+                {may('edit') && (
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                    {actions(user)}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -421,7 +440,8 @@ function Hierarchy({
   readonly roles: readonly RoleSummary[];
   readonly firms: readonly FirmSummary[];
   readonly branchFilter: string;
-  readonly onOpen: (user: UserSummary) => void;
+  /** Null for somebody who may see the people and not change them. */
+  readonly onOpen: ((user: UserSummary) => void) | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const level = (user: UserSummary): RoleLevel => levelOf(user.roleIds, roles);
@@ -447,8 +467,9 @@ function Hierarchy({
             <li key={user.userId}>
               <button
                 type="button"
-                onClick={() => onOpen(user)}
-                className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-start transition hover:border-brand-500 hover:bg-surface-2"
+                disabled={onOpen === null}
+                onClick={() => onOpen?.(user)}
+                className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-start transition enabled:hover:border-brand-500 enabled:hover:bg-surface-2"
                 title={roleNames(user)}
               >
                 <span
@@ -929,10 +950,7 @@ function StartingPassword({
   const [shown, setShown] = useState(false);
 
   return (
-    <div className={`field ${className}`}>
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
+    <Field label={label} required htmlFor={id} className={className}>
       <div className="relative">
         <input
           id={id}
@@ -958,6 +976,6 @@ function StartingPassword({
         </button>
       </div>
       <span className="field-hint">{t('users.passwordHint')}</span>
-    </div>
+    </Field>
   );
 }

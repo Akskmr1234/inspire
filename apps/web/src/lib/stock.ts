@@ -394,6 +394,30 @@ export function cancelStockDocument(id: string, reason: string): Promise<void> {
   });
 }
 
+/**
+ * Puts one line of a posted opening stock entry right, or takes it out.
+ *
+ * The entry is cancelled and entered again with everything else on it unchanged, in one
+ * step: where the line as it should be is refused, the entry is still there as it was.
+ */
+export function correctOpeningStock(
+  documentId: string,
+  lineId: string,
+  body: {
+    readonly reason: string;
+    /** The entry's own where left out. */
+    readonly date?: string;
+    readonly warehouseId?: string;
+    /** The line as it should be; null takes it out. */
+    readonly line: StockLineInput | null;
+  },
+): Promise<void> {
+  return request<void>(`${STOCK}/documents/${documentId}/lines/${lineId}/correct`, {
+    method: 'POST',
+    body,
+  });
+}
+
 /** One product's quantity in one warehouse, without its cost. */
 export interface StockOnHandRow {
   readonly productId: string;

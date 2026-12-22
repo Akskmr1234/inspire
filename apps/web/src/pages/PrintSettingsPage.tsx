@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
+import { Locked, LockedNotice } from '@/components/Locked';
+import { useSession } from '@/stores/session';
 import type { ApiError } from '@/lib/api';
 import {
   PRINT_DOCUMENTS,
@@ -18,6 +20,9 @@ import {
   type PrintSetup,
   type PrintTemplate,
 } from '@/lib/printing';
+
+/** What it takes to change how documents print. */
+const RIGHT = 'printing:template:edit';
 
 /** Vouchers have no tax mode, so only one row each. */
 const MODES_FOR: Readonly<Record<PrintDocumentType, readonly PrintMode[]>> = {
@@ -43,6 +48,7 @@ const MODES_FOR: Readonly<Record<PrintDocumentType, readonly PrintMode[]>> = {
 export function PrintSettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
   const gulfMode = useSettings((state) => state.gulfMode);
+  const mayEdit = useSession((state) => state.can)(RIGHT);
   const queryClient = useQueryClient();
   const { setup, loading, error } = usePrintSetup();
   const [draft, setDraft] = useState<PrintSetup | null>(null);
@@ -93,17 +99,20 @@ export function PrintSettingsPage(): React.JSX.Element {
       <PageHeading
         title={t('printing.settingsTitle')}
         actions={
-          <button
-            type="button"
-            disabled={save.isPending}
-            onClick={() => save.mutate(draft)}
-            className="btn-primary btn-sm"
-          >
-            {save.isPending ? t('common.saving') : t('common.save')}
-          </button>
+          mayEdit && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => save.mutate(draft)}
+              className="btn-primary btn-sm"
+            >
+              {save.isPending ? t('common.saving') : t('common.save')}
+            </button>
+          )
         }
       />
 
+      <LockedNotice right={RIGHT} />
       {saved && <p className="alert-success">{t('printing.savedNotice')}</p>}
       {save.isError && (
         <p role="alert" className="alert-error">
@@ -117,108 +126,113 @@ export function PrintSettingsPage(): React.JSX.Element {
         was wider than the screen at every size short of a wide monitor: the second
         print's printer and copies were off the edge even on a laptop.
       */}
-      <ul className="grid gap-3 lg:grid-cols-2">
-        {PRINT_DOCUMENTS.flatMap((type) =>
-          MODES_FOR[type].map((mode) => {
-            const profile = profileFor(draft, type, mode);
+      <Locked right={RIGHT} className="space-y-3">
+        <ul className="grid gap-3 lg:grid-cols-2">
+          {PRINT_DOCUMENTS.flatMap((type) =>
+            MODES_FOR[type].map((mode) => {
+              const profile = profileFor(draft, type, mode);
 
-            return (
-              <li key={`${type}.${mode}`} className="card card-body space-y-3 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <h2 className="text-sm font-semibold text-ink">
-                    {t(`printing.documents.${type}`)}
-                    {MODES_FOR[type].length > 1 && (
-                      <span className="ms-1.5 text-xs font-normal text-ink-muted">
-                        {t(`printing.modes.${mode}`)}
-                      </span>
-                    )}
-                  </h2>
-                  <label className="field-check text-sm">
-                    <input
-                      type="checkbox"
-                      checked={profile.preview}
-                      onChange={(event) =>
-                        setProfile(type, mode, {
-                          ...profile,
-                          preview: event.target.checked,
-                        })
-                      }
-                    />
-                    <span>{t('printing.preview')}</span>
-                  </label>
-                </div>
-
-                <JobFields
-                  label={t('printing.print')}
-                  caption={
-                    <span className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-                      {t('printing.print')}
-                    </span>
-                  }
-                  job={profile.first}
-                  templates={draft.templates}
-                  onChange={(first) => setProfile(type, mode, { ...profile, first })}
-                />
-
-                <JobFields
-                  label={t('printing.secondPrint')}
-                  caption={
-                    <label className="field-check text-xs font-semibold tracking-wide text-ink-muted uppercase">
+              return (
+                <li key={`${type}.${mode}`} className="card card-body space-y-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {t(`printing.documents.${type}`)}
+                      {MODES_FOR[type].length > 1 && (
+                        <span className="ms-1.5 text-xs font-normal text-ink-muted">
+                          {t(`printing.modes.${mode}`)}
+                        </span>
+                      )}
+                    </h2>
+                    <label className="field-check text-sm">
                       <input
                         type="checkbox"
-                        checked={profile.second.enabled}
+                        checked={profile.preview}
                         onChange={(event) =>
                           setProfile(type, mode, {
                             ...profile,
-                            second: { ...profile.second, enabled: event.target.checked },
+                            preview: event.target.checked,
                           })
                         }
                       />
-                      <span>{t('printing.secondPrint')}</span>
+                      <span>{t('printing.preview')}</span>
                     </label>
-                  }
-                  job={profile.second}
-                  templates={draft.templates}
-                  disabled={!profile.second.enabled}
-                  onChange={(second) =>
-                    setProfile(type, mode, {
-                      ...profile,
-                      second: { ...second, enabled: profile.second.enabled },
-                    })
-                  }
-                />
-              </li>
-            );
-          }),
-        )}
-      </ul>
+                  </div>
 
-      <label className="field-check text-sm">
-        <input
-          type="checkbox"
-          checked={draft.copyLabels}
-          onChange={(event) => {
-            setSaved(false);
-            setDraft({ ...draft, copyLabels: event.target.checked });
-          }}
-        />
-        <span>{t('printing.copyLabels')}</span>
-      </label>
+                  <JobFields
+                    label={t('printing.print')}
+                    caption={
+                      <span className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                        {t('printing.print')}
+                      </span>
+                    }
+                    job={profile.first}
+                    templates={draft.templates}
+                    onChange={(first) => setProfile(type, mode, { ...profile, first })}
+                  />
 
-      {/* Offered where the firm works in Gulf mode, and applied only there. */}
-      {gulfMode && (
+                  <JobFields
+                    label={t('printing.secondPrint')}
+                    caption={
+                      <label className="field-check text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                        <input
+                          type="checkbox"
+                          checked={profile.second.enabled}
+                          onChange={(event) =>
+                            setProfile(type, mode, {
+                              ...profile,
+                              second: {
+                                ...profile.second,
+                                enabled: event.target.checked,
+                              },
+                            })
+                          }
+                        />
+                        <span>{t('printing.secondPrint')}</span>
+                      </label>
+                    }
+                    job={profile.second}
+                    templates={draft.templates}
+                    disabled={!profile.second.enabled}
+                    onChange={(second) =>
+                      setProfile(type, mode, {
+                        ...profile,
+                        second: { ...second, enabled: profile.second.enabled },
+                      })
+                    }
+                  />
+                </li>
+              );
+            }),
+          )}
+        </ul>
+
         <label className="field-check text-sm">
           <input
             type="checkbox"
-            checked={draft.bilingual}
+            checked={draft.copyLabels}
             onChange={(event) => {
               setSaved(false);
-              setDraft({ ...draft, bilingual: event.target.checked });
+              setDraft({ ...draft, copyLabels: event.target.checked });
             }}
           />
-          <span>{t('printing.bilingual')}</span>
+          <span>{t('printing.copyLabels')}</span>
         </label>
-      )}
+
+        {/* Offered where the firm works in Gulf mode, and applied only there. */}
+        {gulfMode && (
+          <label className="field-check text-sm">
+            <input
+              type="checkbox"
+              checked={draft.bilingual}
+              onChange={(event) => {
+                setSaved(false);
+                setDraft({ ...draft, bilingual: event.target.checked });
+              }}
+            />
+            <span>{t('printing.bilingual')}</span>
+          </label>
+        )}
+      </Locked>
     </section>
   );
 }

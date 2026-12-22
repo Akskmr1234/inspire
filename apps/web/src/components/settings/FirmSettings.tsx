@@ -57,7 +57,7 @@ export function FirmSettings(): React.JSX.Element {
 
   return (
     <div className="grid grid-cols-1 gap-4">
-      <SettingsCard title={t('firms.title')} wide>
+      <SettingsCard title={t('firms.title')} right={null} wide>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-muted">{t('firms.hint')}</p>
           {companyAdministrator && (

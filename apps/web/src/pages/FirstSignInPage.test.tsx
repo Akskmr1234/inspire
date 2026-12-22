@@ -42,9 +42,9 @@ describe('the first sign-in', () => {
     await user.type(screen.getByLabelText(/^First name/), 'Aisha');
     await user.type(screen.getByLabelText(/^Last name/), 'Rahman');
     await user.type(screen.getByLabelText(/^Email address/), 'aisha@example.com');
-    await user.type(screen.getByLabelText('Password you were given'), 'Given1');
-    await user.type(screen.getByLabelText('New password'), 'Mine22');
-    await user.type(screen.getByLabelText('Confirm new password'), 'Mine22');
+    await user.type(screen.getByLabelText(/^Password you were given/), 'Given1');
+    await user.type(screen.getByLabelText(/^New password/), 'Mine22');
+    await user.type(screen.getByLabelText(/^Confirm new password/), 'Mine22');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() =>
@@ -65,7 +65,7 @@ describe('the first sign-in', () => {
     const user = userEvent.setup();
     renderPage(<FirstSignInPage />);
 
-    expect(screen.queryByLabelText('New password')).toBeNull();
+    expect(screen.queryByLabelText(/^New password/)).toBeNull();
 
     await user.type(screen.getByLabelText(/^First name/), 'Omar');
     await user.type(screen.getByLabelText(/^Last name/), 'Haddad');
@@ -87,9 +87,9 @@ describe('the first sign-in', () => {
     await user.type(screen.getByLabelText(/^First name/), 'Aisha');
     await user.type(screen.getByLabelText(/^Last name/), 'Rahman');
     await user.type(screen.getByLabelText(/^Email address/), 'aisha@example.com');
-    await user.type(screen.getByLabelText('Password you were given'), 'Given1');
-    await user.type(screen.getByLabelText('New password'), 'Mine22');
-    await user.type(screen.getByLabelText('Confirm new password'), 'Other3');
+    await user.type(screen.getByLabelText(/^Password you were given/), 'Given1');
+    await user.type(screen.getByLabelText(/^New password/), 'Mine22');
+    await user.type(screen.getByLabelText(/^Confirm new password/), 'Other3');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByText('Passwords differ.')).toBeTruthy();

@@ -80,8 +80,10 @@ public sealed class DashboardChartReader : IDashboardChartReader
 
         if (access.Sales)
         {
-            (daily, modes) = await ReadRecentSalesAsync(firmId, dailyStart, periodStart, asAt, cancellationToken);
-            (products, categories) = await ReadBestSellersAsync(firmId, periodStart, asAt, cancellationToken);
+            (daily, modes) = await ReadRecentSalesAsync(
+                firmId, dailyStart, periodStart, asAt, access.SalesEnteredBy, cancellationToken);
+            (products, categories) = await ReadBestSellersAsync(
+                firmId, periodStart, asAt, access.SalesEnteredBy, cancellationToken);
         }
 
         if (access.Sales && access.Employees)
@@ -176,6 +178,7 @@ public sealed class DashboardChartReader : IDashboardChartReader
             DateOnly dailyStart,
             DateOnly periodStart,
             DateOnly asAt,
+            UserId? enteredBy,
             CancellationToken cancellationToken)
     {
         DateOnly from = Earlier(dailyStart, periodStart);
@@ -183,7 +186,10 @@ public sealed class DashboardChartReader : IDashboardChartReader
         TransactionReport report = await _reports.ReadAsync(
             firmId,
             new GetTransactionReportQuery(
-                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Bill),
+                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Bill)
+            {
+                EnteredBy = enteredBy,
+            },
             cancellationToken);
 
         List<SalesInvoiceId> ids =
@@ -243,12 +249,16 @@ public sealed class DashboardChartReader : IDashboardChartReader
             FirmId firmId,
             DateOnly from,
             DateOnly asAt,
+            UserId? enteredBy,
             CancellationToken cancellationToken)
     {
         TransactionReport report = await _reports.ReadAsync(
             firmId,
             new GetTransactionReportQuery(
-                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Item),
+                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Item)
+            {
+                EnteredBy = enteredBy,
+            },
             cancellationToken);
 
         List<RankedSales> products =

@@ -300,7 +300,7 @@ public sealed class ConvertSalesOrderCommandHandler
             {
                 return Result.Failure<IReadOnlyList<Conversion>>(Error.Validation(
                     "SalesOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was asked for {quantity}."));
+                    $"Line {line.LineNumber} was asked for {quantity:0.######}."));
             }
 
             chosen.Add(new Conversion(

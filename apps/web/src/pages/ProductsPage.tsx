@@ -25,6 +25,8 @@ import { createProduct, listProducts, type ProductSummary } from '@/lib/products
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
 import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
+import { useSeesCost } from '@/lib/rights';
+import { useSession } from '@/stores/session';
 
 /**
  * The product master.
@@ -38,6 +40,8 @@ import { moneyAlways } from '@/lib/money';
  */
 export function ProductsPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
   const thumbnails = useProductThumbnails();
   const queryClient = useQueryClient();
   const serialsOn = useSerialNumbersEnabled();
@@ -182,10 +186,6 @@ export function ProductsPage(): React.JSX.Element {
       value: (row) => row.cost,
       numeric: true,
       render: (row) => moneyAlways(row.cost),
-      // Cost is what the firm pays, and plenty of people who may see a price list
-      // may not see it. A courtesy rather than a boundary — the figure is already in
-      // the response — but the right default.
-      requiredPermission: 'inventory:product:edit',
     },
     {
       key: 'retail',
@@ -290,7 +290,9 @@ export function ProductsPage(): React.JSX.Element {
             <DataGrid
               gridKey="products"
               rows={rows}
-              columns={columns}
+              // Cost is what the firm pays, and plenty of people who may see a price
+              // list may not see it; the server leaves the figure out for them.
+              columns={columns.filter((column) => seesCost || column.key !== 'cost')}
               rowKey={(row) => row.id}
               emptyMessage={t('products.noneFound')}
               hideSearch
@@ -305,7 +307,9 @@ export function ProductsPage(): React.JSX.Element {
                 />
               }
               actions={
-                <GridAction label={t('products.new')} onClick={() => setAdding(true)} />
+                can('inventory:product:create') && (
+                  <GridAction label={t('products.new')} onClick={() => setAdding(true)} />
+                )
               }
             />
           </div>

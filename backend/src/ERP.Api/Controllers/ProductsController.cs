@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Inventory.Products;
 using ERP.Application.Parties;
 using ERP.Domain.Inventory;
@@ -49,7 +50,7 @@ public sealed class ProductsController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The products.</response>
     [HttpGet]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(IReadOnlyList<ProductSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAsync(
         [FromQuery] string? search,
@@ -70,7 +71,7 @@ public sealed class ProductsController : ApiControllerBase
     /// <response code="200">The product, with its barcodes.</response>
     /// <response code="404">No such product in the selected firm.</response>
     [HttpGet("{id:guid}")]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(ProductDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetByIdAsync(
@@ -386,7 +387,7 @@ public sealed class ProductsController : ApiControllerBase
     /// <response code="200">The photographs.</response>
     /// <response code="404">No such product in the selected firm.</response>
     [HttpGet("{id:guid}/photos")]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(PhotoSetResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPhotosAsync(Guid id, CancellationToken cancellationToken)
@@ -402,7 +403,7 @@ public sealed class ProductsController : ApiControllerBase
     /// <returns>Small pictures as data URLs, by product; products without one are left out.</returns>
     /// <response code="200">The thumbnails.</response>
     [HttpGet("thumbnails")]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.Products)]
     [ProducesResponseType(typeof(IReadOnlyDictionary<Guid, string>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetThumbnailsAsync(CancellationToken cancellationToken)
     {

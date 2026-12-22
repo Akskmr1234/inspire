@@ -58,7 +58,6 @@ import {
   ProductDetailHeaders,
   shownProductDetails,
   productOption,
-  stockByProduct,
   useDefaultCharges,
   useLineColumns,
   type DraftCharge,
@@ -71,12 +70,7 @@ import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import {
-  fetchStockValuation,
-  getStockDocument,
-  StockDocumentType,
-  type StockValuationReport,
-} from '@/lib/stock';
+import { getStockDocument, StockDocumentType } from '@/lib/stock';
 import type { PagedResult } from '@/lib/sales';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
@@ -140,6 +134,8 @@ import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
 import { useEver } from '@/lib/useEver';
+import { useOnHand } from '@/lib/onHand';
+import { purchaseRight, useMay } from '@/lib/rights';
 
 /** A line as the screen holds it, before it is worth sending. */
 interface DraftLine {
@@ -248,6 +244,7 @@ export function PurchasePage({
   const pageSize = useSettings((state) => state.pageSize);
 
   const isReturn = isPurchaseReturn(kind);
+  const may = useMay(purchaseRight(isReturn));
 
   const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
@@ -460,10 +457,12 @@ export function PurchasePage({
               rowKey={(row) => row.purchaseInvoiceId}
               emptyMessage={isReturn ? t('purchase.noReturns') : t('purchase.none')}
               actions={
-                <GridAction
-                  label={isReturn ? t('purchase.newReturn') : t('purchase.newInvoice')}
-                  onClick={() => setEntering(true)}
-                />
+                may('create') && (
+                  <GridAction
+                    label={isReturn ? t('purchase.newReturn') : t('purchase.newInvoice')}
+                    onClick={() => setEntering(true)}
+                  />
+                )
               }
               paging={{
                 page: result.page,
@@ -723,19 +722,13 @@ function EntryDialog({
   // What is on the shelf, for the product picker. One call for the whole master
   // rather than one per line, and stale for a minute: a purchase being keyed in is
   // not a stock take, and the figure is context rather than a control.
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', draft.warehouseId],
-    queryFn: () => fetchStockValuation(draft.warehouseId, '', true),
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(draft.warehouseId);
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
       (products.data ?? []).map((product) =>
-        productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+        productOption(product, onHand(product.id), thumbnails),
       ),
     [products.data, onHand, thumbnails],
   );
@@ -1099,6 +1092,7 @@ function EntryDialog({
         {
           key: 'purchaseInvoice',
           label: t('references.purchaseInvoice'),
+          right: 'purchase:invoice',
           list: (search) => postedPurchases(search),
         },
       ]
@@ -1106,11 +1100,13 @@ function EntryDialog({
         {
           key: 'purchaseOrder',
           label: t('references.purchaseOrder'),
+          right: 'purchase:order',
           list: (search) => openPurchaseOrders(t('purchase.draft'), search),
         },
         {
           key: 'receiptNote',
           label: t('references.receiptNote'),
+          right: 'purchase:goods-receipt',
           list: () => unbilledNotes(StockDocumentType.receiptNote),
         },
       ];
@@ -2257,6 +2253,7 @@ function DocumentDialog({
   });
 
   const document = query.data;
+  const may = useMay(purchaseRight(document?.kind === PurchaseDocumentKind.return));
   const supplier = suppliers.data?.find(
     (candidate) => candidate.supplierId === document?.supplierLedgerId,
   );
@@ -2468,7 +2465,7 @@ function DocumentDialog({
       {/* Everything that can be done with the document, along the foot. */}
       <div className="form-actions items-end">
         {outcome}
-        {document && (
+        {document && may('print') && (
           <ModalButton onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />
             {t('printing.print')}
@@ -2477,30 +2474,38 @@ function DocumentDialog({
         <div className="ms-auto flex flex-wrap items-end justify-end gap-2">
           {document && document.header.status !== PurchaseInvoiceStatus.cancelled && (
             <>
-              <ModalButton disabled={busy} onClick={() => onEdit(document)}>
-                {t('purchase.edit')}
-              </ModalButton>
-              <TextField
-                label={t('purchase.cancelReason')}
-                className="max-sm:min-w-0 max-sm:flex-1"
-                size="sm"
-                value={reason}
-                onChange={setReason}
-              />
-              <ModalButton
-                disabled={busy || reason.trim() === ''}
-                onClick={() => onCancel(id, reason.trim())}
-              >
-                {t('purchase.cancelDocument')}
-              </ModalButton>
+              {may('edit') && (
+                <ModalButton disabled={busy} onClick={() => onEdit(document)}>
+                  {t('purchase.edit')}
+                </ModalButton>
+              )}
+              {may('delete') && (
+                <>
+                  <TextField
+                    label={t('purchase.cancelReason')}
+                    className="max-sm:min-w-0 max-sm:flex-1"
+                    size="sm"
+                    value={reason}
+                    onChange={setReason}
+                  />
+                  <ModalButton
+                    disabled={busy || reason.trim() === ''}
+                    onClick={() => onCancel(id, reason.trim())}
+                  >
+                    {t('purchase.cancelDocument')}
+                  </ModalButton>
+                </>
+              )}
             </>
           )}
           <ModalButton onClick={onClose}>{t('purchase.close')}</ModalButton>
-          {document && document.header.status === PurchaseInvoiceStatus.draft && (
-            <ModalButton primary disabled={busy} onClick={() => onPost(id)}>
-              {t('purchase.post')}
-            </ModalButton>
-          )}
+          {document &&
+            document.header.status === PurchaseInvoiceStatus.draft &&
+            may('create') && (
+              <ModalButton primary disabled={busy} onClick={() => onPost(id)}>
+                {t('purchase.post')}
+              </ModalButton>
+            )}
         </div>
       </div>
     </Modal>

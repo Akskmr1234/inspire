@@ -4,6 +4,7 @@ import { BranchSettings } from '@/components/settings/BranchSettings';
 import { FirmSettings } from '@/components/settings/FirmSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { useSearchParams } from 'react-router-dom';
+import { LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
 import { PageTabs } from '@/components/PageTabs';
 import {
@@ -17,6 +18,7 @@ import {
   PurchaseSettings,
   SalesSettings,
 } from '@/components/settings/SettingsSections';
+import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
 
 /**
@@ -56,22 +58,31 @@ type Tab = (typeof TABS)[number];
  */
 export function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
   const sync = useSettings((state) => state.sync);
   const [params, setParams] = useSearchParams();
 
+  // The firms and their branches are a register of their own, which not everybody may
+  // read; the rest are settings, which everybody may.
+  const seesFirms = can('platform:firm:view') || can('platform:user:view');
+  const tabs = TABS.filter(
+    (value) => seesFirms || !['firms', 'branches'].includes(value),
+  );
+
   const asked = params.get('tab');
-  const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : 'general';
+  const tab: Tab = tabs.includes(asked as Tab) ? (asked as Tab) : 'general';
 
   return (
     <section className="page">
       <PageHeading title={t('settings.title')} />
 
+      <LockedNotice right="platform:setting:edit" />
       {sync === 'read-only' && (
         <p className="alert-warn text-sm">{t('settings.storedReadOnly')}</p>
       )}
 
       <PageTabs
-        tabs={TABS.map((value) => ({ value, label: t(`prefs.tabs.${value}`) }))}
+        tabs={tabs.map((value) => ({ value, label: t(`prefs.tabs.${value}`) }))}
         value={tab}
         onChange={(next) =>
           setParams(next === 'general' ? {} : { tab: next }, { replace: true })
@@ -92,7 +103,7 @@ export function SettingsPage(): React.JSX.Element {
       {tab === 'numbering' && <NumberingTab />}
       {tab === 'data' && <DataSettings />}
 
-      {/* Only when something is out of the ordinary; read-only is said at the top. */}
+      {/* Only when something is out of the ordinary; who may not change them is told at the top. */}
       {sync !== 'firm' && sync !== 'read-only' && (
         <p className="alert-warn text-xs">{t('settings.storedLocally')}</p>
       )}
