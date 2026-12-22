@@ -133,6 +133,30 @@ export function PolicySettings({
           onChange={(allowZeroValueSales) => change({ allowZeroValueSales })}
         />
       )}
+      {shows('batchManagement') && (
+        <>
+          <CheckField
+            label={t('policies.batchManagement')}
+            checked={policies.batchManagement}
+            disabled={disabled}
+            onChange={(batchManagement) => change({ batchManagement })}
+          />
+          <CheckField
+            label={t('policies.autoBatchNumbers')}
+            checked={policies.batchManagement && policies.autoBatchNumbers}
+            disabled={disabled || !policies.batchManagement}
+            onChange={(autoBatchNumbers) => change({ autoBatchNumbers })}
+            className="ps-6"
+          />
+          <CheckField
+            label={t('policies.batchExpiry')}
+            checked={policies.batchManagement && policies.batchExpiry}
+            disabled={disabled || !policies.batchManagement}
+            onChange={(batchExpiry) => change({ batchExpiry })}
+            className="ps-6"
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -93,6 +93,7 @@ import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { TouchProductGrid } from '@/components/product/TouchProductGrid';
+import { isSellable, shareAmount, shareOut, type BatchShare } from '@/lib/batches';
 import { useProductThumbnails } from '@/lib/photos';
 import {
   fetchProductBatches,
@@ -1665,7 +1666,7 @@ function EntryDialog({
             batchNumber: line.batchNumber ?? '',
             batchId: line.batchId ?? undefined,
             expiresOn: line.expiresOn ?? '',
-            serialNumbers: [],
+            serialNumbers: line.serialNumbers ?? [],
           };
         }),
       );
@@ -1725,15 +1726,48 @@ function EntryDialog({
     lineAttention.attend('last', { focus: true });
   };
 
+  /** Makes one line into several, each out of a batch of its own. */
+  const splitLine = (index: number, shares: readonly BatchShare[]): void =>
+    setLines((previous) =>
+      previous.flatMap((line, at) => {
+        if (at !== index) return [line];
+
+        const discounts = shareAmount(
+          Number(line.discount) || 0,
+          shares.map((share) => share.quantity),
+        );
+
+        return shares.map((share, part) => ({
+          ...line,
+          batchId: undefined,
+          batchNumber: share.batchNumber,
+          expiresOn: share.expiresOn,
+          quantity: String(share.quantity),
+          freeQuantity: part === 0 ? (line.freeQuantity ?? '0') : '0',
+          discount: String(discounts[part] ?? 0),
+          serialNumbers: share.serialNumbers,
+        }));
+      }),
+    );
+
   const serialsOn = settings.enableSerialNumbers;
 
   /** Adds one unit of a product to the invoice, with its serial number if it has one. */
-  const addScanned = (found: ProductSummary, serial: string | null): void => {
+  const addScanned = (
+    found: ProductSummary,
+    serial: string | null,
+    batchNumber = '',
+  ): void => {
     const defaultTax = lineTaxRate(taxMode, found, settings.defaultTaxRate);
     const baseRate = masterRate(found, rateType);
     const incRate = (baseRate * (1 + defaultTax / 100)).toFixed(2);
 
-    const existingIndex = lines.findIndex((l) => l.productId === found.id);
+    // A unit out of another batch cannot join a line that takes this one.
+    const existingIndex = lines.findIndex(
+      (l) =>
+        l.productId === found.id &&
+        (batchNumber === '' || l.batchNumber === '' || l.batchNumber === batchNumber),
+    );
     const existing = existingIndex >= 0 ? lines[existingIndex] : undefined;
 
     if (existing && serial && existing.serialNumbers.includes(serial)) {
@@ -1748,7 +1782,11 @@ function EntryDialog({
       const counted = Number(existing.quantity || '0');
       const nextQty = serial && serialNumbers.length <= counted ? counted : counted + 1;
 
-      change(existingIndex, { quantity: String(nextQty), serialNumbers });
+      change(existingIndex, {
+        quantity: String(nextQty),
+        serialNumbers,
+        ...(batchNumber && existing.batchNumber === '' ? { batchNumber } : {}),
+      });
       lineAttention.attend(existingIndex);
       setBarcodeNotice(`${found.code}${serial ? ` · ${serial}` : ''} (Qty: ${nextQty})`);
     } else {
@@ -1761,7 +1799,7 @@ function EntryDialog({
         inclusiveRate: incRate,
         taxPercentage: String(defaultTax),
         discount: '0',
-        batchNumber: '',
+        batchNumber,
         expiresOn: '',
         serialNumbers: serial ? [serial] : [],
       };
@@ -1815,7 +1853,7 @@ function EntryDialog({
         const product = unit ? all.find((p) => p.id === unit.productId) : undefined;
 
         if (unit && product) {
-          addScanned(product, unit.number);
+          addScanned(product, unit.number, unit.batchNumber ?? '');
           return;
         }
 
@@ -2552,6 +2590,15 @@ function EntryDialog({
                         picked={pickFor?.index === index ? pickFor : null}
                         onPicked={() => setPickFor(null)}
                         onChange={(patch) => change(index, patch)}
+                        takenBatches={lines
+                          .filter(
+                            (other, at) =>
+                              at !== index &&
+                              other.productId === line.productId &&
+                              other.batchNumber !== '',
+                          )
+                          .map((other) => other.batchNumber)}
+                        onSplit={(shares) => splitLine(index, shares)}
                         onRemove={() =>
                           setLines((previous) => previous.filter((_, at) => at !== index))
                         }
@@ -3079,6 +3126,8 @@ function LineRow({
   removable,
   picked = null,
   onPicked,
+  takenBatches,
+  onSplit,
   onChange,
   onRemove,
 }: {
@@ -3089,6 +3138,10 @@ function LineRow({
   readonly picked?: PickRequest | null;
   /** The choice has been made, and is not to be made again. */
   readonly onPicked?: () => void;
+  /** The batches other lines of the same product already sell from. */
+  readonly takenBatches: readonly string[];
+  /** Shares the line out over several batches, each on a line of its own. */
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
   readonly products: readonly ProductSummary[];
   readonly productOptions: ReturnType<typeof productOption>[];
   readonly warehouseId: string;
@@ -3132,9 +3185,11 @@ function LineRow({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [offerPicker, setOfferPicker] = useState(false);
 
+  // Goods coming back may belong to a batch nothing is left of, so a return offers those.
+  const comingBack = serialDirection === 'back';
   const batches = useQuery<readonly BatchStockRow[], ApiError>({
-    queryKey: ['sales-line-batches', line.productId, warehouseId],
-    queryFn: () => fetchProductBatches(line.productId, warehouseId),
+    queryKey: ['sales-line-batches', line.productId, warehouseId, comingBack],
+    queryFn: () => fetchProductBatches(line.productId, warehouseId, comingBack),
     enabled: needsBatch && line.productId !== '' && warehouseId !== '',
   });
 
@@ -3252,7 +3307,18 @@ function LineRow({
       batches.data &&
       batches.data.length > 0
     ) {
-      const available = batches.data.find((b) => b.quantity > 0) ?? batches.data[0];
+      // A sale takes the soonest to expire that can still be sold, passing over one that
+      // another line already takes. What a customer brings back is not the firm's to
+      // guess: it is filled in only where there is one batch it could be.
+      const available = comingBack
+        ? batches.data.length === 1
+          ? batches.data[0]
+          : undefined
+        : (batches.data.find(
+            (b) => isSellable(b) && !takenBatches.includes(b.batchNumber),
+          ) ??
+          batches.data.find(isSellable) ??
+          batches.data[0]);
       if (available) {
         onChange({
           batchNumber: available.batchNumber,
@@ -3262,6 +3328,36 @@ function LineRow({
       }
     }
   }, [autoBatch, needsBatch, line.batchNumber, batches.data]);
+
+  // A batch named by a scan brings its number alone; its expiry is read off the shelf.
+  useEffect(() => {
+    if (!line.batchNumber || line.expiresOn) return;
+
+    const named = batches.data?.find((b) => b.batchNumber === line.batchNumber);
+
+    if (named?.expiresOn) onChange({ expiresOn: named.expiresOn });
+  }, [line.batchNumber, line.expiresOn, batches.data]);
+
+  // More than the batch holds. A batch cannot go below nothing, so the rest has to come
+  // out of others, each on a line of its own.
+  const batchHolds = batches.data?.find(
+    (b) => b.batchNumber === line.batchNumber,
+  )?.quantity;
+  const overBatch =
+    !comingBack && needsBatch && batchHolds !== undefined && wanted > batchHolds;
+  const shares = overBatch
+    ? shareOut({
+        batches: (batches.data ?? []).filter(
+          (b) => !takenBatches.includes(b.batchNumber),
+        ),
+        quantity: wanted,
+        serials: line.serialNumbers.map((number) => ({
+          number,
+          batchNumber: line.batchNumber,
+        })),
+        preferred: line.batchNumber,
+      })
+    : null;
 
   const handleProductSelect = (value: string): void => {
     const chosen = products.find((candidate) => candidate.id === value);
@@ -3449,6 +3545,8 @@ function LineRow({
                         onChange({
                           batchNumber: String(value),
                           expiresOn: chosen?.expiresOn ?? '',
+                          // Units belong to a batch: those of another do not carry over.
+                          serialNumbers: [],
                           ...batchRate(String(value)),
                         });
                       }}
@@ -3480,7 +3578,22 @@ function LineRow({
                     </div>
                   )}
 
-                  {autoBatch && (
+                  {overBatch && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                      {t('sales.batchHolds', { count: batchHolds })}
+                      {shares && (
+                        <button
+                          type="button"
+                          onClick={() => onSplit(shares)}
+                          className="btn-secondary btn-xs"
+                        >
+                          {t('sales.splitBatches')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {autoBatch && !comingBack && (
                     <div className="mt-4">
                       <span className="rounded bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
                         {t('sales.autoBatch')} (FIFO)
@@ -3510,6 +3623,7 @@ function LineRow({
           direction={serialDirection}
           chosen={line.serialNumbers}
           quantity={wanted}
+          batchNumber={needsBatch ? line.batchNumber : ''}
           onClose={() => setPickerOpen(false)}
           onDone={(serialNumbers, quantity) => {
             onChange({ serialNumbers, quantity: String(quantity) });
@@ -3759,10 +3873,10 @@ function DocumentDialog({
                             <span className="font-medium text-ink">
                               {prod?.description || prod?.code || line.productId}
                             </span>
-                            {line.serialNumberIds && line.serialNumberIds.length > 0 && (
+                            {(line.serialNumbers ?? []).length > 0 && (
                               <div className="mt-0.5 flex flex-wrap gap-1">
                                 <span className="text-[10px] text-purple-700 bg-purple-50 dark:bg-purple-950/40 dark:text-purple-300 px-1 rounded tabular-nums">
-                                  IMEI/Serial: {line.serialNumberIds.join(', ')}
+                                  IMEI/Serial: {(line.serialNumbers ?? []).join(', ')}
                                 </span>
                               </div>
                             )}

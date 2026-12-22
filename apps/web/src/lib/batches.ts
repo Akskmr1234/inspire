@@ -1,0 +1,88 @@
+import type { BatchStockRow } from '@/lib/stock';
+
+/** How much of a line one batch supplies, and which of its units. */
+export interface BatchShare {
+  readonly batchId: string;
+  readonly batchNumber: string;
+  readonly expiresOn: string;
+  readonly quantity: number;
+  readonly serialNumbers: readonly string[];
+}
+
+/** Whether a batch can still be sold: something is left of it, and it has not expired. */
+export function isSellable(batch: BatchStockRow): boolean {
+  return batch.quantity > 0 && !(batch.daysToExpiry !== null && batch.daysToExpiry < 0);
+}
+
+/**
+ * Shares a quantity out over the batches on the shelf.
+ *
+ * The units named go out of the batches they are in, and the rest comes from the batch
+ * asked for and then from the others in the order the server lists them - the soonest to
+ * expire first. Null where the batches do not hold enough, which is for the screen to say:
+ * a batch is never allowed below zero, so there is no share to give.
+ */
+export function shareOut({
+  batches,
+  quantity,
+  serials = [],
+  preferred = '',
+}: {
+  readonly batches: readonly BatchStockRow[];
+  readonly quantity: number;
+  readonly serials?: readonly {
+    readonly number: string;
+    readonly batchNumber: string | null;
+  }[];
+  readonly preferred?: string;
+}): readonly BatchShare[] | null {
+  const usable = batches.filter(isSellable);
+  const ordered = [
+    ...usable.filter((batch) => batch.batchNumber === preferred),
+    ...usable.filter((batch) => batch.batchNumber !== preferred),
+  ];
+  let left = Math.max(quantity - serials.length, 0);
+  const shares: BatchShare[] = [];
+
+  for (const batch of ordered) {
+    const named = serials
+      .filter((serial) => serial.batchNumber === batch.batchNumber)
+      .map((serial) => serial.number);
+    const free = Math.max(batch.quantity - named.length, 0);
+    const taken = Math.min(free, left);
+
+    left -= taken;
+
+    if (named.length + taken > 0) {
+      shares.push({
+        batchId: batch.batchId,
+        batchNumber: batch.batchNumber,
+        expiresOn: batch.expiresOn ?? '',
+        quantity: named.length + taken,
+        serialNumbers: named,
+      });
+    }
+  }
+
+  const placed = shares.reduce((sum, share) => sum + share.serialNumbers.length, 0);
+
+  return left > 0 || placed < serials.length ? null : shares;
+}
+
+/**
+ * Divides a line's discount between the lines it became, in proportion to what each
+ * takes, with whatever rounding leaves over on the last.
+ */
+export function shareAmount(amount: number, parts: readonly number[]): readonly number[] {
+  const whole = parts.reduce((sum, part) => sum + part, 0);
+  let left = amount;
+
+  return parts.map((part, index) => {
+    const share =
+      index === parts.length - 1
+        ? Math.round(left * 100) / 100
+        : Math.round(((amount * part) / whole) * 100) / 100;
+    left -= share;
+    return share;
+  });
+}

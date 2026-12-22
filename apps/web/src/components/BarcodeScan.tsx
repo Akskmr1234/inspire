@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Field } from '@/components/Form';
 import { IconBarcode } from '@/components/icons';
 import { listProducts, type ProductSummary } from '@/lib/products';
+import { findSerial, type SerialNumberView } from '@/lib/stock';
 
 /**
  * The product a scanned code names, most exact first.
@@ -85,6 +86,7 @@ export function addScanned<
 export function BarcodeScan({
   products,
   onScan,
+  onScanUnits,
   disabled = false,
   asField = false,
   className,
@@ -95,6 +97,14 @@ export function BarcodeScan({
    * where this document cannot take it, the reason why.
    */
   readonly onScan: (product: ProductSummary) => number | string;
+  /**
+   * Adds one of the units a scanned serial number names, and answers as `onScan` does.
+   * Given only where the document takes serial numbers; one number can be on several
+   * products, so it is handed every unit that has it.
+   */
+  readonly onScanUnits?: (
+    units: readonly SerialNumberView[],
+  ) => { readonly code: string; readonly added: number } | string;
   readonly disabled?: boolean;
   /** As one field among the others - a caption over the box - not a strip. */
   readonly asField?: boolean;
@@ -111,6 +121,8 @@ export function BarcodeScan({
   // screen by then, not the one there was when the code was scanned.
   const latest = useRef(onScan);
   latest.current = onScan;
+  const latestUnits = useRef(onScanUnits);
+  latestUnits.current = onScanUnits;
 
   const say = (text: string, found: boolean): void => {
     window.clearTimeout(timer.current);
@@ -124,6 +136,30 @@ export function BarcodeScan({
     if (!scanned) return;
 
     setCode('');
+
+    // A product's own code first; then a unit whose number it is, so an IMEI adds the
+    // very handset; and only then whatever the server's search makes of it.
+    if (
+      latestUnits.current &&
+      !products.some((product) => product.code.toLowerCase() === scanned.toLowerCase())
+    ) {
+      const units = await findSerial(scanned).catch(() => []);
+      const answer = units.length > 0 ? latestUnits.current(units) : null;
+
+      if (answer !== null) {
+        say(
+          typeof answer === 'string'
+            ? answer
+            : t('stock.barcodeAdded', {
+                code: `${answer.code} · ${scanned}`,
+                qty: answer.added,
+              }),
+          typeof answer !== 'string',
+        );
+        return;
+      }
+    }
+
     const product = await findScanned(scanned, products);
 
     if (product) {

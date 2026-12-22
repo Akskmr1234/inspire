@@ -10,6 +10,11 @@ import { productOption } from '@/components/DocumentLines';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import { useProductThumbnails } from '@/lib/photos';
 import { BarcodeScan } from '@/components/BarcodeScan';
+import {
+  SerialLineSummary,
+  SerialPickerDialog,
+  useSerialNumbersEnabled,
+} from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
 import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
 import { useGodownsOn, useSettings } from '@/stores/settings';
@@ -18,9 +23,11 @@ import { listProducts, type ProductSummary } from '@/lib/products';
 import { downloadCsv, readSpreadsheet, type SheetRows } from '@/lib/spreadsheet';
 import {
   createStockDocument,
+  fetchBatchStock,
   fetchStockValuation,
   StockDocumentType,
   StockHistoryKind,
+  type BatchStockReport,
   type StockValuationReport,
 } from '@/lib/stock';
 import { useSession } from '@/stores/session';
@@ -29,9 +36,14 @@ import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
 /** How many rows the count grid draws at once. A shop's whole master would be thousands. */
 const PAGE = 200;
 
-/** One product on the count, with the figures it is judged by. */
+/** One product on the count - or one batch of it - with the figures it is judged by. */
 interface CountRow {
+  /** The product, and its batch where it is held in them. */
+  readonly key: string;
   readonly product: ProductSummary;
+  readonly batchId: string | null;
+  readonly batchNumber: string;
+  readonly expiresOn: string | null;
   readonly system: number;
   readonly averageCost: number;
 }
@@ -52,8 +64,8 @@ interface UploadResult {
  * posting is one physical verification document, so the history, the stock ledger and
  * the accounts all carry the same correction.
  *
- * Batch-tracked products are counted batch by batch on the stock operations screen: a
- * product's total says nothing about which lot is short.
+ * A batch-tracked product has a row for each of its batches: a product's total says
+ * nothing about which lot is short.
  */
 export function StockAdjustmentPage(): React.JSX.Element {
   const { t } = useTranslation();
@@ -101,6 +113,10 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   const [show, setShow] = useState<'all' | 'counted' | 'differences'>('all');
   const [counted, setCounted] = useState<ReadonlyMap<string, string>>(new Map());
   const [extra, setExtra] = useState<readonly string[]>([]);
+  // The units found or missing on each row, and the row they are being chosen for.
+  const [units, setUnits] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
+  const [naming, setNaming] = useState<string | null>(null);
+  const serialsOn = useSerialNumbersEnabled();
   const [upload, setUpload] = useState<UploadResult | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -125,10 +141,17 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
     enabled: place !== '',
   });
 
+  // What each batch holds, for the products counted by batch rather than in all.
+  const batchStock = useQuery<BatchStockReport, ApiError>({
+    queryKey: ['batch-stock', 'count', place],
+    queryFn: () => fetchBatchStock(place, '', true),
+    enabled: place !== '',
+  });
+
   const countable = useMemo(
     () =>
       (products.data ?? []).filter(
-        (product) => product.itemType === 1 && !product.tracksBatches && product.isActive,
+        (product) => product.itemType === 1 && product.isActive,
       ),
     [products.data],
   );
@@ -150,35 +173,66 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
       countable
         .filter(
           (product) =>
+            product.tracksBatches ||
             positions.has(product.id) ||
             counted.has(product.id) ||
             extra.includes(product.id),
         )
-        .map((product) => ({
-          product,
-          system: positions.get(product.id)?.quantity ?? 0,
-          averageCost: positions.get(product.id)?.averageCost ?? product.cost,
-        })),
-    [countable, positions, counted, extra],
+        .flatMap((product): readonly CountRow[] =>
+          product.tracksBatches
+            ? (batchStock.data?.rows ?? [])
+                .filter((batch) => batch.productId === product.id)
+                .map((batch) => ({
+                  key: `${product.id}|${batch.batchId}`,
+                  product,
+                  batchId: batch.batchId,
+                  batchNumber: batch.batchNumber,
+                  expiresOn: batch.expiresOn,
+                  system: batch.quantity,
+                  averageCost: batch.unitCost,
+                }))
+            : [
+                {
+                  key: product.id,
+                  product,
+                  batchId: null,
+                  batchNumber: '',
+                  expiresOn: null,
+                  system: positions.get(product.id)?.quantity ?? 0,
+                  averageCost: positions.get(product.id)?.averageCost ?? product.cost,
+                },
+              ],
+        ),
+    [countable, positions, batchStock.data, counted, extra],
   );
+  const anyBatched = rows.some((row) => row.batchId !== null);
+  const anySerialised =
+    serialsOn && rows.some((row) => row.product.tracksSerialNumbers === true);
 
   const difference = (row: CountRow): number | null => {
-    const entered = counted.get(row.product.id);
+    const entered = counted.get(row.key);
     return entered === undefined || entered.trim() === ''
       ? null
       : Number(entered) - row.system;
   };
+
+  // A batch that sold out long ago is kept off the sheet, which would fill up with them;
+  // finding its product brings it back, for goods that turn up in one after all.
+  const soldOut = (row: CountRow): boolean =>
+    row.batchId !== null && row.system === 0 && !counted.has(row.key);
 
   const filtered = rows.filter((row) => {
     const term = search.trim().toLowerCase();
     const matches =
       !term ||
       row.product.code.toLowerCase().includes(term) ||
-      row.product.description.toLowerCase().includes(term);
+      row.product.description.toLowerCase().includes(term) ||
+      row.batchNumber.toLowerCase().includes(term);
     const diff = difference(row);
 
     return (
       matches &&
+      (term !== '' || !soldOut(row)) &&
       (show === 'all' ||
         (show === 'counted' && diff !== null) ||
         (show === 'differences' && diff !== null && diff !== 0))
@@ -196,16 +250,23 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
     0,
   );
 
-  const setCount = (productId: string, value: string): void =>
+  const setCount = (key: string, value: string): void =>
     setCounted((current) => {
       const next = new Map(current);
       if (value === '') {
-        next.delete(productId);
+        next.delete(key);
       } else {
-        next.set(productId, value);
+        next.set(key, value);
       }
       return next;
     });
+
+  /** The units named on a row, while it still differs; a row put right names none. */
+  const unitsOf = (row: CountRow): readonly string[] =>
+    serialsOn && row.product.tracksSerialNumbers && (difference(row) ?? 0) !== 0
+      ? (units.get(row.key) ?? [])
+      : [];
+  const namedRow = rows.find((row) => row.key === naming);
 
   const mutation = useMutation<string, ApiError>({
     mutationFn: async () => {
@@ -217,7 +278,9 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
         postImmediately: true,
         lines: countedRows.map((row) => ({
           productId: row.product.id,
-          quantity: Number(counted.get(row.product.id)),
+          quantity: Number(counted.get(row.key)),
+          batchId: row.batchId,
+          serialNumbers: unitsOf(row).length > 0 ? unitsOf(row) : null,
         })),
       });
 
@@ -226,10 +289,14 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
     onSuccess: async () => {
       setReviewing(false);
       setCounted(new Map());
+      setUnits(new Map());
       setExtra([]);
       setUpload(null);
       setReason('');
       await queryClient.invalidateQueries({ queryKey: ['stock-valuation'] });
+      await queryClient.invalidateQueries({ queryKey: ['batch-stock'] });
+      await queryClient.invalidateQueries({ queryKey: ['product-batches'] });
+      await queryClient.invalidateQueries({ queryKey: ['serial-picker'] });
       await queryClient.invalidateQueries({ queryKey: ['stock-history'] });
       await queryClient.invalidateQueries({ queryKey: ['stock-documents'] });
       onPosted();
@@ -256,6 +323,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
     let countColumn = byName(/count|actual|physical/i);
     if (countColumn < 0) countColumn = byName(/qty|quantity/i);
 
+    const batchColumn = byName(/batch|lot|دفعة/i);
     const byCode = new Map(
       countable.map((product) => [product.code.trim().toLowerCase(), product]),
     );
@@ -279,6 +347,28 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
 
       if (!product) {
         unmatched.push(code);
+        continue;
+      }
+
+      if (product.tracksBatches) {
+        const named = batchColumn >= 0 ? (row[batchColumn] ?? '').trim() : '';
+        const lots = rows.filter((candidate) => candidate.product.id === product.id);
+        // A sheet that does not say which batch says enough where there is only one.
+        const lot = named
+          ? lots.find(
+              (candidate) => candidate.batchNumber.toLowerCase() === named.toLowerCase(),
+            )
+          : lots.length === 1
+            ? lots[0]
+            : undefined;
+
+        if (!lot) {
+          unmatched.push(named ? `${code} / ${named}` : code);
+          continue;
+        }
+
+        next.set(lot.key, quantity);
+        matched++;
         continue;
       }
 
@@ -311,17 +401,21 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
       [
         t('adjustment.colCode'),
         t('adjustment.colDescription'),
+        ...(anyBatched ? [t('stock.batch')] : []),
         t('adjustment.colUnit'),
         t('adjustment.colSystem'),
         t('adjustment.colCounted'),
       ],
-      ...rows.map((row) => [
-        row.product.code,
-        row.product.description,
-        row.product.stockUnitCode,
-        String(row.system),
-        counted.get(row.product.id) ?? '',
-      ]),
+      ...rows
+        .filter((row) => !soldOut(row))
+        .map((row) => [
+          row.product.code,
+          row.product.description,
+          ...(anyBatched ? [row.batchNumber] : []),
+          row.product.stockUnitCode,
+          String(row.system),
+          counted.get(row.key) ?? '',
+        ]),
     ]);
 
   const quantity = (value: number): string =>
@@ -346,6 +440,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
             onChange={(next) => {
               setWarehouseId(next);
               setCounted(new Map());
+              setUnits(new Map());
               setExtra([]);
               setUpload(null);
             }}
@@ -404,7 +499,11 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
             placeholder={t('stock.choose')}
             options={countable
               .filter(
-                (product) => !positions.has(product.id) && !extra.includes(product.id),
+                (product) =>
+                  // A batch has to have come in before it can be counted.
+                  !product.tracksBatches &&
+                  !positions.has(product.id) &&
+                  !extra.includes(product.id),
               )
               .map((product) => productOption(product, 0, thumbnails))}
           />
@@ -418,9 +517,24 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                 return t('adjustment.notCountable', { code: product.code });
               }
 
-              const next = (Number(counted.get(product.id)) || 0) + 1;
-              setExtra((current) => [...new Set([...current, product.id])]);
-              setCount(product.id, String(next));
+              const lots = rows.filter(
+                (row) => row.product.id === product.id && row.batchId !== null,
+              );
+
+              if (product.tracksBatches && lots.length !== 1) {
+                setSearch(product.code);
+                return t(
+                  lots.length === 0 ? 'adjustment.noBatches' : 'adjustment.whichBatch',
+                  { code: product.code },
+                );
+              }
+
+              const key = lots[0]?.key ?? product.id;
+              const next = (Number(counted.get(key)) || 0) + 1;
+              if (!product.tracksBatches) {
+                setExtra((current) => [...new Set([...current, product.id])]);
+              }
+              setCount(key, String(next));
               return next;
             }}
           />
@@ -463,6 +577,9 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
           <thead className="bg-surface-2 text-[13px] text-ink-muted">
             <tr>
               <th className="px-3 py-2 text-start font-semibold">{t('stock.product')}</th>
+              {anyBatched && (
+                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
+              )}
               <th className="px-3 py-2 text-end font-semibold">
                 {t('adjustment.colSystem')}
               </th>
@@ -472,6 +589,9 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
               <th className="px-3 py-2 text-end font-semibold">
                 {t('history.adjusted')}
               </th>
+              {anySerialised && (
+                <th className="px-3 py-2 text-start font-semibold">{t('stock.units')}</th>
+              )}
               {can('inventory:report:view') && (
                 <th className="px-3 py-2 text-end font-semibold">{t('stock.value')}</th>
               )}
@@ -482,7 +602,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
               const diff = difference(row);
 
               return (
-                <tr key={row.product.id} className="border-t border-line">
+                <tr key={row.key} className="border-t border-line">
                   <td data-label={t('stock.product')} className="px-3 py-1.5">
                     <ProductPictureLabel
                       productId={row.product.id}
@@ -495,6 +615,16 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                       {row.product.description}
                     </ProductPictureLabel>
                   </td>
+                  {anyBatched && (
+                    <td data-label={t('stock.batch')} className="px-3 py-1.5">
+                      <span className="font-mono text-xs">{row.batchNumber}</span>
+                      {row.expiresOn && (
+                        <span className="block text-xs text-ink-muted">
+                          {t('stock.expiresOn')} {row.expiresOn}
+                        </span>
+                      )}
+                    </td>
+                  )}
                   <td data-label={t('adjustment.colSystem')} className="cell-numeric">
                     {quantity(row.system)} {row.product.stockUnitCode}
                   </td>
@@ -506,8 +636,8 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                       type="number"
                       step="any"
                       min="0"
-                      value={counted.get(row.product.id) ?? ''}
-                      onChange={(event) => setCount(row.product.id, event.target.value)}
+                      value={counted.get(row.key) ?? ''}
+                      onChange={(event) => setCount(row.key, event.target.value)}
                       aria-label={t('adjustment.colCounted')}
                       className="field-input-sm w-28 text-end font-mono tabular-nums"
                     />
@@ -524,6 +654,17 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                   >
                     {diff === null ? '' : `${diff > 0 ? '+' : ''}${quantity(diff)}`}
                   </td>
+                  {anySerialised && (
+                    <td data-label={t('stock.units')} className="px-3 py-1.5">
+                      {row.product.tracksSerialNumbers && diff !== null && diff !== 0 && (
+                        <SerialLineSummary
+                          chosen={unitsOf(row)}
+                          quantity={Math.abs(diff)}
+                          onOpen={() => setNaming(row.key)}
+                        />
+                      )}
+                    </td>
+                  )}
                   {can('inventory:report:view') && (
                     <td data-label={t('stock.value')} className="cell-numeric">
                       {diff === null || diff === 0
@@ -536,7 +677,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-sm text-ink-muted">
+                <td colSpan={7} className="px-3 py-6 text-center text-sm text-ink-muted">
                   {place
                     ? t('adjustment.nothingToCount')
                     : t('adjustment.chooseWarehouse')}
@@ -580,6 +721,24 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
         </button>
       </div>
 
+      {namedRow && (
+        <SerialPickerDialog
+          productId={namedRow.product.id}
+          productLabel={`${namedRow.product.code} — ${namedRow.product.description}`}
+          warehouseId={place}
+          direction={(difference(namedRow) ?? 0) > 0 ? 'in' : 'out'}
+          chosen={unitsOf(namedRow)}
+          quantity={Math.abs(difference(namedRow) ?? 0)}
+          fixedQuantity
+          batchNumber={(difference(namedRow) ?? 0) > 0 ? '' : namedRow.batchNumber}
+          onClose={() => setNaming(null)}
+          onDone={(numbers) => {
+            setUnits((current) => new Map(current).set(namedRow.key, numbers));
+            setNaming(null);
+          }}
+        />
+      )}
+
       {reviewing && (
         <Modal
           title={t('adjustment.reviewTitle')}
@@ -619,18 +778,28 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                   {changed.map((row) => {
                     const diff = difference(row) ?? 0;
                     return (
-                      <tr key={row.product.id} className="border-t border-line">
+                      <tr key={row.key} className="border-t border-line">
                         <td data-label={t('stock.product')} className="px-3 py-1.5">
                           <span className="font-mono text-xs text-ink-muted">
                             {row.product.code}
                           </span>{' '}
                           {row.product.description}
+                          {row.batchNumber && (
+                            <span className="block font-mono text-xs text-ink-muted">
+                              {row.batchNumber}
+                            </span>
+                          )}
+                          {unitsOf(row).length > 0 && (
+                            <span className="block font-mono text-xs break-words text-ink-muted">
+                              {unitsOf(row).join(', ')}
+                            </span>
+                          )}
                         </td>
                         <td data-label={t('history.previous')} className="cell-numeric">
                           {quantity(row.system)}
                         </td>
                         <td data-label={t('history.actual')} className="cell-numeric">
-                          {counted.get(row.product.id)}
+                          {counted.get(row.key)}
                         </td>
                         <td
                           data-label={t('history.adjusted')}

@@ -21,6 +21,12 @@ export interface FirmPolicies {
   readonly purchasesUpdateProductRates: boolean;
   /** Whether a sale may be posted at a total of nothing: free samples, replacements. */
   readonly allowZeroValueSales: boolean;
+  /** Whether products may be put on batch tracking. */
+  readonly batchManagement: boolean;
+  /** Whether goods arriving with no batch number are given the next one. */
+  readonly autoBatchNumbers: boolean;
+  /** Whether the screens ask for a batch's expiry date. */
+  readonly batchExpiry: boolean;
 }
 
 /** What a firm starts with. */
@@ -31,6 +37,9 @@ export const DEFAULT_POLICIES: FirmPolicies = {
   editsRequireApproval: false,
   purchasesUpdateProductRates: false,
   allowZeroValueSales: false,
+  batchManagement: true,
+  autoBatchNumbers: true,
+  batchExpiry: true,
 };
 
 /** Reads the firm's policies. */

@@ -30,6 +30,7 @@ import {
 } from '@/components/product/PendingSaves';
 import { useConfirm } from '@/components/ConfirmPrompt';
 import { useSettings, useTaxOn } from '@/stores/settings';
+import { useBatchRules } from '@/components/BatchPick';
 import { useSerialNumbersEnabled } from '@/components/SerialNumbers';
 
 type EditorTab = 'description' | 'details' | 'barcodes' | 'openingStock' | 'photos';
@@ -774,6 +775,9 @@ function DetailsFields({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const serialsOn = useSerialNumbersEnabled();
+  const batchRules = useBatchRules();
+  // Read once: unticking the box must not take it away before the change is saved.
+  const [wasBatched] = useState(form.tracksBatches);
 
   const text = (key: keyof ProductForm, label: string): React.JSX.Element => (
     <Field key={key} label={label}>
@@ -841,11 +845,15 @@ function DetailsFields({
       </Section>
 
       <Section title={t('products.tracking')}>
-        <Check
-          label={t('products.tracksBatches')}
-          checked={form.tracksBatches}
-          onChange={(value) => set({ tracksBatches: value })}
-        />
+        {/* A product already on batches keeps the box with batch management off, so it
+            can still be seen to be, and taken off them once its stock is gone. */}
+        {(batchRules.managed || wasBatched) && (
+          <Check
+            label={t('products.tracksBatches')}
+            checked={form.tracksBatches}
+            onChange={(value) => set({ tracksBatches: value })}
+          />
+        )}
         {/* Both at once is allowed and normal: a handset arrives in a batch and still
             carries its own IMEI. Offered only where the firm has switched serial
             numbers on in Settings. */}
@@ -867,7 +875,7 @@ function DetailsFields({
           onChange={(value) => set({ hideInPos: value })}
         />
 
-        {form.tracksBatches && (
+        {form.tracksBatches && batchRules.expiry && (
           <NumberField
             label={t('products.shelfLifeDays')}
             value={form.shelfLifeDays}

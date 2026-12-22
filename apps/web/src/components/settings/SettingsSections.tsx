@@ -11,6 +11,7 @@ import {
   TextField,
 } from '@/components/Form';
 import { NumberingSettings } from '@/components/NumberingSettings';
+import { useBatchRules } from '@/components/BatchPick';
 import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -932,6 +933,8 @@ export function InventorySettings(): React.JSX.Element {
     queryFn: () => listMaster<BrandSummary>('brands', false),
   });
 
+  const batchRules = useBatchRules();
+
   const coded = (
     rows: readonly { id: string; code: string; name: string }[] | undefined,
   ): readonly { value: string; label: string }[] =>
@@ -961,18 +964,6 @@ export function InventorySettings(): React.JSX.Element {
           />
         )}
         <CheckField
-          label={t('settings.enableAutoBatch')}
-          hint={t('settings.enableAutoBatchHint')}
-          checked={settings.enableAutoBatch}
-          onChange={(checked) => settings.update({ enableAutoBatch: checked })}
-        />
-        <CheckField
-          label={t('settings.enableSerialNumbers')}
-          hint={t('settings.enableSerialNumbersHint')}
-          checked={settings.enableSerialNumbers}
-          onChange={(checked) => settings.update({ enableSerialNumbers: checked })}
-        />
-        <CheckField
           label={t('settings.enableDeviceAttributes')}
           hint={t('settings.enableDeviceAttributesHint')}
           checked={settings.enableDeviceAttributes}
@@ -987,6 +978,28 @@ export function InventorySettings(): React.JSX.Element {
             value: String(choice),
             label: t('prefs.decimalPlaces', { count: choice }),
           }))}
+        />
+      </SettingsCard>
+
+      {/* Two features that stand on their own: a product may use either, both or none. */}
+      <SettingsCard title={t('prefs.batchesTitle')}>
+        <PolicySettings only={['batchManagement']} />
+        <CheckField
+          label={t('settings.enableAutoBatch')}
+          hint={t('settings.enableAutoBatchHint')}
+          checked={batchRules.managed && settings.enableAutoBatch}
+          disabled={!batchRules.managed}
+          onChange={(checked) => settings.update({ enableAutoBatch: checked })}
+          className="ps-6"
+        />
+      </SettingsCard>
+
+      <SettingsCard title={t('prefs.serialsTitle')}>
+        <CheckField
+          label={t('settings.enableSerialNumbers')}
+          hint={t('settings.enableSerialNumbersHint')}
+          checked={settings.enableSerialNumbers}
+          onChange={(checked) => settings.update({ enableSerialNumbers: checked })}
         />
       </SettingsCard>
 

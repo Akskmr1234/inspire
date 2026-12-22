@@ -4,7 +4,15 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Modal, ModalButton } from '@/components/Modal';
 import type { ApiError } from '@/lib/api';
-import { fetchProductSerials, SerialStatus, type SerialNumberView } from '@/lib/stock';
+import {
+  fetchProductBatches,
+  fetchProductSerials,
+  fetchStockValuation,
+  SerialStatus,
+  type BatchStockRow,
+  type SerialNumberView,
+  type StockValuationReport,
+} from '@/lib/stock';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 
 /**
@@ -26,9 +34,11 @@ export function useSerialNumbersEnabled(): boolean {
  * `out` - a sale, a return to a supplier, an issue: the units are on the shelf, so they
  * are picked from what the warehouse holds. `back` - a customer's return: the units are
  * ones the firm sold, so they are picked from those. `in` - a purchase or a receipt: the
- * units are new, so their numbers are typed or scanned.
+ * units are new, so their numbers are typed or scanned. `count` - a stock count: the
+ * units on the shelf that are missing are ticked, and ones found that the shelf was not
+ * thought to hold are typed.
  */
-export type SerialDirection = 'out' | 'back' | 'in';
+export type SerialDirection = 'out' | 'back' | 'in' | 'count';
 
 /**
  * The serial numbers of one line: a summary, and the button that opens the picker.
@@ -43,16 +53,31 @@ export function SerialLineSummary({
   onOpen,
 }: {
   readonly chosen: readonly string[];
-  readonly quantity: number;
+  /** How many units the line moves; null where the numbers are not limited by it. */
+  readonly quantity: number | null;
   readonly onOpen: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const most = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 0;
+  const most =
+    quantity === null
+      ? chosen.length
+      : Number.isFinite(quantity) && quantity > 0
+        ? Math.floor(quantity)
+        : 0;
+  // The quantity was brought down after the units were chosen. Said here rather than
+  // left for the save to refuse, because this is the line it has to be put right on.
+  const short = chosen.length > most;
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="font-medium text-ink-muted">
+      <span
+        className={clsx(
+          'font-medium',
+          short ? 'text-red-600 dark:text-red-400' : 'text-ink-muted',
+        )}
+      >
         {t('serials.summary', { chosen: chosen.length, most })}
+        {short && ` — ${t('serials.tooMany')}`}
       </span>
 
       {chosen.slice(0, 4).map((number) => (
@@ -77,9 +102,9 @@ export function SerialLineSummary({
  *
  * For goods going out it lists the units the warehouse holds and lets somebody tick the
  * ones in their hand, or scan one to tick it; for goods coming in it takes numbers as
- * they are typed or scanned. Either way the count is free from none up to the line's
- * quantity, and choosing more than the quantity raises the quantity to match, because
- * somebody who has scanned three handsets is selling three.
+ * they are typed or scanned. The quantity follows the numbers - three handsets scanned
+ * are three being sold - and can be raised past them by hand, for units that have no
+ * number to give.
  */
 export function SerialPickerDialog({
   productId,
@@ -88,6 +113,8 @@ export function SerialPickerDialog({
   direction,
   chosen,
   quantity,
+  batchNumber = '',
+  fixedQuantity = false,
   onDone,
   onClose,
 }: {
@@ -97,6 +124,10 @@ export function SerialPickerDialog({
   readonly direction: SerialDirection;
   readonly chosen: readonly string[];
   readonly quantity: number;
+  /** The batch the line takes, whose units are the only ones it can name. */
+  readonly batchNumber?: string;
+  /** The quantity is settled elsewhere - a count's difference - and is not asked here. */
+  readonly fixedQuantity?: boolean;
   readonly onDone: (serials: readonly string[], quantity: number) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
@@ -107,6 +138,28 @@ export function SerialPickerDialog({
   const [typed, setTyped] = useState('');
   const [filter, setFilter] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [total, setTotal] = useState(
+    String(Math.max(Number.isFinite(quantity) ? quantity : 0, chosen.length)),
+  );
+  const counting = direction === 'count';
+  // Numbers may be new to the system on goods arriving, and on goods a count turned up.
+  const takesNew = direction === 'in' || counting;
+  const batch = batchNumber.trim().toLowerCase();
+
+  /**
+   * Takes a new set of numbers, and the quantity with them.
+   *
+   * Up as far as the numbers need; and back down with them only while they are all the
+   * line has, since a quantity raised by hand is counting units that have no number.
+   */
+  const take = (next: readonly string[]): void => {
+    setTotal((current) => {
+      const now = Number(current);
+      const followed = !Number.isFinite(now) || now <= picked.length;
+      return String(followed ? Math.max(next.length, 1) : Math.max(now, next.length));
+    });
+    setPicked(next);
+  };
 
   const units = useQuery<readonly SerialNumberView[], ApiError>({
     queryKey: [
@@ -125,14 +178,44 @@ export function SerialPickerDialog({
   // What may be picked: on the shelf for goods going out, sold for a customer return.
   const offered = useMemo(
     () =>
-      (units.data ?? []).filter((unit) =>
-        direction === 'back'
-          ? unit.status === SerialStatus.issued
-          : unit.status === SerialStatus.inStock ||
-            unit.status === SerialStatus.returnedFromCustomer,
+      (units.data ?? []).filter(
+        (unit) =>
+          (batch === '' || (unit.batchNumber ?? '').toLowerCase() === batch) &&
+          (direction === 'back'
+            ? unit.status === SerialStatus.issued
+            : unit.status === SerialStatus.inStock ||
+              unit.status === SerialStatus.returnedFromCustomer),
       ),
-    [units.data, direction],
+    [units.data, direction, batch],
   );
+
+  // What the shelf holds altogether, so the units nobody has a number for can be told
+  // from the ones that have: by batch where the line takes one, and by product otherwise.
+  const leaving = direction === 'out' && productId !== '' && warehouseId !== '';
+  const batches = useQuery<readonly BatchStockRow[], ApiError>({
+    queryKey: ['product-batches', productId, warehouseId],
+    queryFn: () => fetchProductBatches(productId, warehouseId),
+    enabled: leaving && batch !== '',
+  });
+  const valuation = useQuery<StockValuationReport, ApiError>({
+    queryKey: ['stock-valuation', 'picker', warehouseId],
+    queryFn: () => fetchStockValuation(warehouseId, '', true),
+    staleTime: 60 * 1000,
+    enabled: leaving && batch === '',
+  });
+  const held =
+    batch === ''
+      ? valuation.data?.rows
+          .filter((row) => row.productId === productId)
+          .reduce((sum, row) => sum + row.quantity, 0)
+      : batches.data
+          ?.filter((row) => row.batchNumber.toLowerCase() === batch)
+          .reduce((sum, row) => sum + row.quantity, 0);
+
+  const unnumbered =
+    held === undefined || !units.isSuccess ? null : Math.max(held - offered.length, 0);
+  const wanted = Number(total);
+  const without = Number.isFinite(wanted) ? Math.max(wanted - picked.length, 0) : 0;
 
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -142,51 +225,63 @@ export function SerialPickerDialog({
   }, [offered, filter]);
 
   const toggle = (number: string): void =>
-    setPicked((current) =>
-      current.includes(number)
-        ? current.filter((n) => n !== number)
-        : [...current, number],
+    take(
+      picked.includes(number) ? picked.filter((n) => n !== number) : [...picked, number],
     );
 
   // A scan or a typed number. Going out, it has to be a unit the shelf holds - a
   // number that is not there is a mistyped number, and saying so now is kinder than
   // the server saying it on save. Coming in, any new number is taken.
-  const enter = (): void => {
-    const number = typed.trim();
+  // Several at once where they were pasted out of a spreadsheet.
+  const read = (): { next: readonly string[]; refused: string | null } => {
+    const next = [...picked];
+    let refused: string | null = null;
 
-    if (number === '') {
-      return;
+    for (const number of typed.split(/[\s,;]+/).filter((part) => part !== '')) {
+      if (next.some((n) => n.toLowerCase() === number.toLowerCase())) {
+        refused = t('serials.alreadyChosen', { number });
+        continue;
+      }
+
+      const unit = offered.find(
+        (candidate) => candidate.number.toLowerCase() === number.toLowerCase(),
+      );
+
+      if (unit) {
+        next.push(unit.number);
+      } else if (takesNew) {
+        next.push(number);
+      } else {
+        refused = t(direction === 'back' ? 'serials.notSold' : 'serials.notOnShelf', {
+          number,
+        });
+      }
     }
+
+    return { next, refused };
+  };
+
+  const enter = (): void => {
+    const { next, refused } = read();
 
     setTyped('');
-    setNotice(null);
+    setNotice(refused);
 
-    if (picked.some((n) => n.toLowerCase() === number.toLowerCase())) {
-      setNotice(t('serials.alreadyChosen', { number }));
-      return;
-    }
-
-    if (direction === 'in') {
-      setPicked((current) => [...current, number]);
-      return;
-    }
-
-    const unit = offered.find(
-      (candidate) => candidate.number.toLowerCase() === number.toLowerCase(),
-    );
-
-    if (unit) {
-      setPicked((current) => [...current, unit.number]);
-    } else {
-      setNotice(
-        t(direction === 'back' ? 'serials.notSold' : 'serials.notOnShelf', { number }),
-      );
+    if (next.length !== picked.length) {
+      take(next);
     }
   };
 
+  // A number still in the box counts: Done straight after typing one means it was meant.
   const done = (): void => {
-    const wanted = Number.isFinite(quantity) ? quantity : 0;
-    onDone(picked, Math.max(wanted, picked.length));
+    const { next, refused } = read();
+
+    if (refused !== null) {
+      enter();
+      return;
+    }
+
+    onDone(next, Math.max(Number.isFinite(wanted) ? wanted : 0, next.length));
   };
 
   return (
@@ -215,6 +310,7 @@ export function SerialPickerDialog({
         </button>
       </div>
 
+      {counting && <p className="text-xs text-ink-muted">{t('serials.countHint')}</p>}
       {notice && <p className="alert-warn text-xs">{notice}</p>}
 
       {picked.length > 0 && (
@@ -243,7 +339,12 @@ export function SerialPickerDialog({
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-ink">
               {direction === 'back' ? t('serials.soldUnits') : t('serials.onShelf')}{' '}
-              <span className="font-normal text-ink-muted">({offered.length})</span>
+              <span className="font-normal text-ink-muted">
+                ({offered.length})
+                {unnumbered !== null &&
+                  unnumbered > 0 &&
+                  ` · ${t('serials.stockWithout', { count: unnumbered })}`}
+              </span>
             </h4>
             {offered.length > 8 && (
               <input
@@ -302,13 +403,46 @@ export function SerialPickerDialog({
         </div>
       )}
 
+      {unnumbered !== null && without > unnumbered && (
+        <p className="alert-warn text-xs">
+          {t('serials.tooManyWithout', { count: unnumbered })}
+        </p>
+      )}
+
       <div className="form-actions justify-between">
-        <span className="text-xs text-ink-muted">
-          {t('serials.pickedOf', {
-            chosen: picked.length,
-            quantity: Math.max(quantity || 0, picked.length),
-          })}
-        </span>
+        {counting || fixedQuantity ? (
+          <span className="text-xs text-ink-muted">
+            {t('serials.summary', {
+              chosen: picked.length,
+              most: counting ? picked.length : quantity,
+            })}
+          </span>
+        ) : (
+          <label className="flex items-center gap-2 text-xs text-ink-muted">
+            {t('serials.quantity')}
+            <input
+              type="number"
+              min={Math.max(picked.length, 1)}
+              step="1"
+              inputMode="numeric"
+              value={total}
+              onChange={(event) => setTotal(event.target.value)}
+              onBlur={() =>
+                setTotal((current) =>
+                  String(Math.max(Number(current) || 0, picked.length)),
+                )
+              }
+              className="field-input-sm w-20 text-end tabular-nums"
+            />
+            <span>
+              {t('serials.pickedOf', {
+                chosen: picked.length,
+                quantity: Math.max(Number.isFinite(wanted) ? wanted : 0, picked.length),
+              })}
+              {without > 0 && ` · ${t('serials.withoutNumber', { count: without })}`}
+            </span>
+          </label>
+        )}
         <div className="flex gap-2">
           <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>
           <ModalButton primary onClick={done}>

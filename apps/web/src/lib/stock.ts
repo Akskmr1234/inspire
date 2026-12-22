@@ -109,6 +109,7 @@ export interface StockDocumentLineView {
   readonly batchId: string | null;
   readonly batchNumber: string | null;
   readonly expiresOn: string | null;
+  readonly serialNumbers?: readonly string[] | null;
 }
 
 /** One movement a document produced. */
@@ -262,6 +263,9 @@ export interface SerialNumberView {
   readonly issuedOn: string | null;
   readonly warrantyUntil: string | null;
   readonly isUnderWarranty: boolean;
+  /** The kind of document that last moved it, which says whether it was sold. */
+  readonly lastDocumentType?: number | null;
+  readonly lastDocumentNumber?: string | null;
 }
 
 /** What is held of one batch in one warehouse. */

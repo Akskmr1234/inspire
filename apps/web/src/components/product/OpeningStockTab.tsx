@@ -19,7 +19,12 @@ import {
 } from '@/lib/stock';
 import { useGodownsOn, useSettings } from '@/stores/settings';
 import { usePendingSave } from '@/components/product/PendingSaves';
-import { useSerialNumbersEnabled } from '@/components/SerialNumbers';
+import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
+import {
+  SerialLineSummary,
+  SerialPickerDialog,
+  useSerialNumbersEnabled,
+} from '@/components/SerialNumbers';
 
 /** A row being typed: one dated quantity, in one warehouse, of one batch. */
 interface Row {
@@ -43,6 +48,7 @@ interface Entry {
   readonly batchNumber: string | null;
   readonly expiresOn: string | null;
   readonly remarks: string | null;
+  readonly serialNumbers: readonly string[];
 }
 
 const today = (): string => new Date().toISOString().slice(0, 10);
@@ -77,6 +83,8 @@ export function OpeningStockTab({
   const godownsOn = useGodownsOn();
   const serialsOn = useSerialNumbersEnabled() && product.tracksSerialNumbers;
   const batched = product.tracksBatches;
+  const batchRules = useBatchRules();
+  const expiryShown = batched && batchRules.expiry;
   const stockUnit = units.find((unit) => unit.id === product.stockUnitId)?.code ?? '';
 
   const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
@@ -105,6 +113,11 @@ export function OpeningStockTab({
   });
 
   const [rows, setRows] = useState<Row[]>(() => [blankRow()]);
+  // The row whose serial numbers are being chosen, and what to do with them.
+  const [naming, setNaming] = useState<{
+    row: Row;
+    change: (patch: Partial<Row>) => void;
+  } | null>(null);
   const [editing, setEditing] = useState<{ entry: Entry; row: Row } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +172,7 @@ export function OpeningStockTab({
           batchNumber: line.batchNumber,
           expiresOn: line.expiresOn,
           remarks: line.remarks,
+          serialNumbers: line.serialNumbers ?? [],
         })),
     )
     .sort((a, b) => a.document.date.localeCompare(b.document.date));
@@ -211,6 +225,10 @@ export function OpeningStockTab({
     if (Number(row.rate) < 0) return t('openingStock.rateNotNegative');
     if (!row.warehouseId) return t('openingStock.warehouseRequired');
     if (!row.date) return t('openingStock.dateRequired');
+    if (batched && !batchRules.autoNumbers && row.batchNumber.trim() === '')
+      return t('stock.batchMissing', { product: product.code });
+    if (serialsOn && serialsOf(row.serialNumbers).length > quantity)
+      return t('serials.tooMany');
     return null;
   };
 
@@ -292,7 +310,7 @@ export function OpeningStockTab({
           batchId: null,
           batchNumber: line.batchNumber,
           expiresOn: line.expiresOn,
-          serialNumbers: null,
+          serialNumbers: line.serialNumbers?.length ? line.serialNumbers : null,
           warrantyUntil: null,
         }));
       const sameHeader =
@@ -349,7 +367,7 @@ export function OpeningStockTab({
           batchId: null,
           batchNumber: line.batchNumber,
           expiresOn: line.expiresOn,
-          serialNumbers: null,
+          serialNumbers: line.serialNumbers?.length ? line.serialNumbers : null,
           warrantyUntil: null,
         }));
       await cancelStockDocument(document.id, t('openingStock.correctedReason'));
@@ -428,31 +446,33 @@ export function OpeningStockTab({
       {batched && (
         <>
           <td className="px-2 py-1.5">
-            <input
-              aria-label={t('stock.batch')}
+            <BatchNumberInput
+              productId={product.id}
+              warehouseId={row.warehouseId}
               value={row.batchNumber}
-              onChange={(event) => change({ batchNumber: event.target.value })}
-              className="field-input-sm w-28"
+              onChange={(batchNumber) => change({ batchNumber })}
+              className="w-28"
             />
           </td>
-          <td className="px-2 py-1.5">
-            <input
-              type="date"
-              aria-label={t('stock.expiresOn')}
-              value={row.expiresOn}
-              onChange={(event) => change({ expiresOn: event.target.value })}
-              className="field-input-sm w-36"
-            />
-          </td>
+          {expiryShown && (
+            <td className="px-2 py-1.5">
+              <input
+                type="date"
+                aria-label={t('stock.expiresOn')}
+                value={row.expiresOn}
+                onChange={(event) => change({ expiresOn: event.target.value })}
+                className="field-input-sm w-36"
+              />
+            </td>
+          )}
         </>
       )}
       {serialsOn && (
         <td className="px-2 py-1.5">
-          <input
-            aria-label={t('stock.units')}
-            value={row.serialNumbers}
-            onChange={(event) => change({ serialNumbers: event.target.value })}
-            className="field-input-sm w-40"
+          <SerialLineSummary
+            chosen={serialsOf(row.serialNumbers)}
+            quantity={Number(row.quantity)}
+            onOpen={() => setNaming({ row, change })}
           />
         </td>
       )}
@@ -479,7 +499,9 @@ export function OpeningStockTab({
       {batched && (
         <>
           <th className="px-2 py-2 text-start">{t('stock.batch')}</th>
-          <th className="px-2 py-2 text-start">{t('stock.expiresOn')}</th>
+          {expiryShown && (
+            <th className="px-2 py-2 text-start">{t('stock.expiresOn')}</th>
+          )}
         </>
       )}
       {serialsOn && <th className="px-2 py-2 text-start">{t('stock.units')}</th>}
@@ -582,10 +604,16 @@ export function OpeningStockTab({
                       {batched && (
                         <>
                           <td className="px-2 py-1.5">{entry.batchNumber ?? '—'}</td>
-                          <td className="px-2 py-1.5">{entry.expiresOn ?? '—'}</td>
+                          {expiryShown && (
+                            <td className="px-2 py-1.5">{entry.expiresOn ?? '—'}</td>
+                          )}
                         </>
                       )}
-                      {serialsOn && <td className="px-2 py-1.5 text-ink-muted">—</td>}
+                      {serialsOn && (
+                        <td className="max-w-56 px-2 py-1.5 font-mono text-xs break-words text-ink-muted">
+                          {entry.serialNumbers.join(', ') || '—'}
+                        </td>
+                      )}
                       <td className="px-2 py-1.5 text-ink-muted">
                         {entry.remarks ?? ''}
                       </td>
@@ -596,31 +624,29 @@ export function OpeningStockTab({
                         {entry.document.number}
                       </td>
                       <td className="px-2 py-1.5 text-end whitespace-nowrap">
-                        {!product.tracksSerialNumbers && (
-                          <button
-                            type="button"
-                            disabled={busy || editing !== null}
-                            onClick={() =>
-                              setEditing({
-                                entry,
-                                row: {
-                                  key: entry.lineId,
-                                  date: entry.document.date,
-                                  warehouseId: entry.document.warehouseId,
-                                  quantity: String(entry.quantity),
-                                  rate: String(entry.rate),
-                                  batchNumber: entry.batchNumber ?? '',
-                                  expiresOn: entry.expiresOn ?? '',
-                                  serialNumbers: '',
-                                  remarks: entry.remarks ?? '',
-                                },
-                              })
-                            }
-                            className="row-action row-action-neutral"
-                          >
-                            {t('common.edit')}
-                          </button>
-                        )}{' '}
+                        <button
+                          type="button"
+                          disabled={busy || editing !== null}
+                          onClick={() =>
+                            setEditing({
+                              entry,
+                              row: {
+                                key: entry.lineId,
+                                date: entry.document.date,
+                                warehouseId: entry.document.warehouseId,
+                                quantity: String(entry.quantity),
+                                rate: String(entry.rate),
+                                batchNumber: entry.batchNumber ?? '',
+                                expiresOn: entry.expiresOn ?? '',
+                                serialNumbers: entry.serialNumbers.join('\n'),
+                                remarks: entry.remarks ?? '',
+                              },
+                            })
+                          }
+                          className="row-action row-action-neutral"
+                        >
+                          {t('common.edit')}
+                        </button>{' '}
                         <button
                           type="button"
                           disabled={busy || editing !== null}
@@ -714,6 +740,25 @@ export function OpeningStockTab({
           </button>
         </div>
       </section>
+
+      {naming && (
+        <SerialPickerDialog
+          productId={product.id}
+          productLabel={`${product.code} — ${product.description}`}
+          warehouseId={naming.row.warehouseId}
+          direction="in"
+          chosen={serialsOf(naming.row.serialNumbers)}
+          quantity={Number(naming.row.quantity) || 0}
+          onClose={() => setNaming(null)}
+          onDone={(serials, quantity) => {
+            naming.change({
+              serialNumbers: serials.join('\n'),
+              quantity: String(quantity),
+            });
+            setNaming(null);
+          }}
+        />
+      )}
     </div>
   );
 }

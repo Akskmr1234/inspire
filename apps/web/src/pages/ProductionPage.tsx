@@ -16,7 +16,12 @@ import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
-import { BatchPick } from '@/components/BatchPick';
+import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
+import {
+  SerialLineSummary,
+  SerialPickerDialog,
+  useSerialNumbersEnabled,
+} from '@/components/SerialNumbers';
 import { productOption, stockByProduct } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
@@ -548,6 +553,8 @@ interface RunLine {
   quantity: string;
   batchId: string;
   batchNumber: string;
+  expiresOn: string;
+  serialNumbers: readonly string[];
 }
 
 function blankRunLine(): RunLine {
@@ -557,6 +564,8 @@ function blankRunLine(): RunLine {
     quantity: '',
     batchId: '',
     batchNumber: '',
+    expiresOn: '',
+    serialNumbers: [],
   };
 }
 
@@ -597,6 +606,7 @@ function ProductionEntry({
   const options = products.map((product) =>
     productOption(product, onHand.get(product.id) ?? 0, thumbnails),
   );
+  const batchRules = useBatchRules();
   const batched = (id: string): boolean =>
     products.some((product) => product.id === id && product.tracksBatches);
 
@@ -647,6 +657,8 @@ function ProductionEntry({
         quantity: sign * Number(line.quantity),
         batchId: line.batchId || null,
         batchNumber: line.batchId ? null : line.batchNumber.trim() || null,
+        expiresOn: (sign > 0 && line.expiresOn) || null,
+        serialNumbers: line.serialNumbers.length > 0 ? line.serialNumbers : null,
       }));
 
   const hasBom = made.some((line) =>
@@ -664,6 +676,27 @@ function ProductionEntry({
 
         if (!warehouseId || outputs.length === 0 || inputs.length === 0) {
           setProblem(t('production.incomplete'));
+          return;
+        }
+
+        // What is used has to say which batch it came out of; what is made has to only
+        // where the firm numbers its own batches.
+        const entered = (line: RunLine): boolean =>
+          line.productId !== '' && Number(line.quantity) > 0 && batched(line.productId);
+        const unnumbered =
+          used.find((line) => entered(line) && line.batchId === '') ??
+          (batchRules.autoNumbers
+            ? undefined
+            : made.find((line) => entered(line) && line.batchNumber.trim() === ''));
+
+        if (unnumbered) {
+          setProblem(
+            t('stock.batchMissing', {
+              product:
+                products.find((product) => product.id === unnumbered.productId)?.code ??
+                '',
+            }),
+          );
           return;
         }
 
@@ -788,7 +821,15 @@ function RunLines({
   readonly onChange: (lines: readonly RunLine[]) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const batchRules = useBatchRules();
+  const serialsOn = useSerialNumbersEnabled();
   const anyBatched = lines.some((line) => batched(line.productId));
+  const serialised = (id: string): boolean =>
+    serialsOn &&
+    products.some((product) => product.id === id && product.tracksSerialNumbers);
+  const anySerialised = lines.some((line) => serialised(line.productId));
+  const [naming, setNaming] = useState<string | null>(null);
+  const namedLine = lines.find((line) => line.key === naming);
 
   const update = (key: string, patch: Partial<RunLine>): void =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
@@ -822,6 +863,9 @@ function RunLines({
               {anyBatched && (
                 <th className="px-2 py-2.5 text-start font-medium">{t('stock.batch')}</th>
               )}
+              {anySerialised && (
+                <th className="px-2 py-2.5 text-start font-medium">{t('stock.units')}</th>
+              )}
               <th className="rounded-e-lg" />
             </tr>
           </thead>
@@ -841,7 +885,13 @@ function RunLines({
                     <SearchSelect
                       value={line.productId}
                       onChange={(productId) =>
-                        update(line.key, { productId, batchId: '', batchNumber: '' })
+                        update(line.key, {
+                          productId,
+                          batchId: '',
+                          batchNumber: '',
+                          expiresOn: '',
+                          serialNumbers: [],
+                        })
                       }
                       size="sm"
                       label={t('stock.product')}
@@ -877,22 +927,54 @@ function RunLines({
                             productId={line.productId}
                             warehouseId={warehouseId}
                             value={line.batchId}
-                            onChange={(batchId) => update(line.key, { batchId })}
+                            onChange={(batchId, batch) =>
+                              update(line.key, {
+                                batchId,
+                                batchNumber: batch?.batchNumber ?? '',
+                                serialNumbers: [],
+                              })
+                            }
                           />
                         ) : (
-                          <input
-                            value={line.batchNumber}
-                            onChange={(event) =>
-                              update(line.key, { batchNumber: event.target.value })
-                            }
-                            placeholder={t('production.batchNumber')}
-                            className="field-input-sm"
-                          />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <BatchNumberInput
+                              productId={line.productId}
+                              warehouseId={warehouseId}
+                              value={line.batchNumber}
+                              onChange={(batchNumber) =>
+                                update(line.key, { batchNumber })
+                              }
+                              className="w-32"
+                            />
+                            {batchRules.expiry && (
+                              <input
+                                type="date"
+                                value={line.expiresOn}
+                                onChange={(event) =>
+                                  update(line.key, { expiresOn: event.target.value })
+                                }
+                                title={t('stock.expiresOn')}
+                                aria-label={t('stock.expiresOn')}
+                                className="field-input-sm w-36 text-xs"
+                              />
+                            )}
+                          </div>
                         )
                       ) : (
                         <span className="text-xs text-ink-subtle">
                           {t('stock.batchNone')}
                         </span>
+                      )}
+                    </td>
+                  )}
+                  {anySerialised && (
+                    <td data-label={t('stock.units')} className="px-2 py-1">
+                      {serialised(line.productId) && (
+                        <SerialLineSummary
+                          chosen={line.serialNumbers}
+                          quantity={Number(line.quantity)}
+                          onOpen={() => setNaming(line.key)}
+                        />
                       )}
                     </td>
                   )}
@@ -914,6 +996,25 @@ function RunLines({
       <div>
         <AddLineButton onClick={() => onChange([...lines, blankRunLine()])} />
       </div>
+
+      {namedLine && (
+        <SerialPickerDialog
+          productId={namedLine.productId}
+          productLabel={
+            options.find((option) => option.value === namedLine.productId)?.label ?? ''
+          }
+          warehouseId={warehouseId}
+          direction={outgoing ? 'out' : 'in'}
+          chosen={namedLine.serialNumbers}
+          quantity={Number(namedLine.quantity) || 0}
+          batchNumber={outgoing ? namedLine.batchNumber : ''}
+          onClose={() => setNaming(null)}
+          onDone={(serialNumbers, quantity) => {
+            update(namedLine.key, { serialNumbers, quantity: String(quantity) });
+            setNaming(null);
+          }}
+        />
+      )}
     </section>
   );
 }

@@ -5,11 +5,18 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ApiError } from '@/lib/api';
 import { BarcodeScan } from '@/components/BarcodeScan';
+import { BatchPick } from '@/components/BatchPick';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
 import { Modal } from '@/components/Modal';
 import { PageHeading } from '@/components/PageHeading';
 import { PrintCenter } from '@/components/print/PrintCenter';
+import {
+  SerialLineSummary,
+  SerialPickerDialog,
+  useSerialNumbersEnabled,
+} from '@/components/SerialNumbers';
 import { TouchProductGrid } from '@/components/product/TouchProductGrid';
+import { shareAmount, shareOut } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { discardHeldSale, holdSale, takeHeldSale, useHeldSales } from '@/lib/heldSales';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
@@ -37,7 +44,14 @@ import {
   SalesPaymentMode,
   type SalesInvoiceDetail,
   type SalesInvoiceSummary,
+  type SalesLineInput,
 } from '@/lib/sales';
+import {
+  fetchProductBatches,
+  fetchProductSerials,
+  SerialStatus,
+  type SerialNumberView,
+} from '@/lib/stock';
 import { useSession } from '@/stores/session';
 import { useSettings, useTaxOn } from '@/stores/settings';
 
@@ -48,6 +62,11 @@ interface PosLine {
   readonly rate: number;
   readonly discount: number;
   readonly taxPercentage: number;
+  /** The batch asked for. Blank sells the soonest to expire, and as many as it takes. */
+  readonly batchId?: string;
+  readonly batchNumber?: string;
+  /** The units named, where the product is tracked by serial number. */
+  readonly serialNumbers?: readonly string[];
 }
 
 /** A bill as it is held: the lines and who it is for. */
@@ -126,6 +145,9 @@ export function PosPage(): React.JSX.Element {
   const [asking, setAsking] = useState(false);
   const lastBill = useRef<string | null>(null);
   const scanBox = useRef<HTMLDivElement>(null);
+  const serialsOn = useSerialNumbersEnabled();
+  // The product whose units are being chosen.
+  const [naming, setNaming] = useState<string | null>(null);
 
   const productsById = useMemo(
     () => new Map((products.data ?? []).map((product) => [product.id, product])),
@@ -221,6 +243,172 @@ export function PosPage(): React.JSX.Element {
       ),
     );
 
+  /** Adds the unit a serial number names, or says why it cannot be on this bill. */
+  const addUnits = (
+    units: readonly SerialNumberView[],
+  ): { readonly code: string; readonly added: number } | string => {
+    const number = units[0]?.number ?? '';
+    const unit = units.find((candidate) =>
+      returning
+        ? candidate.status === SerialStatus.issued
+        : (candidate.status === SerialStatus.inStock ||
+            candidate.status === SerialStatus.returnedFromCustomer) &&
+          candidate.warehouseId === warehouseId,
+    );
+    const product = unit && productsById.get(unit.productId);
+
+    if (!unit || !product) {
+      return t(returning ? 'serials.notSold' : 'serials.notOnShelf', { number });
+    }
+
+    const line = lines.find((entry) => entry.productId === product.id);
+    const named = line?.serialNumbers ?? [];
+
+    if (named.includes(unit.number)) return t('serials.alreadyChosen', { number });
+
+    if (!line) {
+      add(product);
+      updateLine(product.id, { serialNumbers: [unit.number] });
+      return { code: product.code, added: 1 };
+    }
+
+    // It counts as one of those already on the line while any of them is unnamed.
+    const quantity = Math.max(line.quantity, named.length + 1);
+    updateLine(product.id, {
+      serialNumbers: [...named, unit.number],
+      quantity,
+      // A batch asked for that the unit is not in would leave it out.
+      ...(line.batchNumber && line.batchNumber !== unit.batchNumber
+        ? { batchId: '', batchNumber: '' }
+        : {}),
+    });
+    return { code: product.code, added: quantity };
+  };
+
+  /** Turns the bill to sales or returns, whose units and batches are not the same ones. */
+  const turn = (toReturn: boolean): void => {
+    setReturning(toReturn);
+    setLines((current) =>
+      current.map((line) => ({
+        ...line,
+        batchId: '',
+        batchNumber: '',
+        serialNumbers: [],
+      })),
+    );
+  };
+
+  /**
+   * A bill line as the invoice takes it: one for each batch it is made up from.
+   *
+   * Worked out as the bill is paid rather than as it is rung up, so what is taken is what
+   * is on the shelf at that moment, and a cashier in a hurry never has to choose.
+   */
+  const invoiceLines = async (line: PosLine): Promise<readonly SalesLineInput[]> => {
+    const product = productsById.get(line.productId);
+    const numbers =
+      serialsOn && product?.tracksSerialNumbers ? (line.serialNumbers ?? []) : [];
+    const whole: SalesLineInput = {
+      productId: line.productId,
+      quantity: line.quantity,
+      rate: line.rate,
+      discount: line.discount,
+      taxPercentage: line.taxPercentage,
+      ...(numbers.length > 0 ? { serialNumbers: numbers } : {}),
+    };
+
+    if (!product?.tracksBatches) return [whole];
+
+    const units =
+      numbers.length > 0
+        ? (
+            await fetchProductSerials(
+              product.id,
+              returning ? undefined : warehouseId,
+              returning,
+            )
+          ).filter((unit) => numbers.includes(unit.number))
+        : [];
+
+    if (returning) {
+      const from = [...new Set(units.map((unit) => unit.batchNumber ?? ''))];
+
+      // Every unit is named, so each says for itself which batch it goes back into.
+      if (!line.batchNumber && from.length > 1 && numbers.length === line.quantity) {
+        const lots = from.map((batchNumber) => ({
+          batchNumber,
+          serialNumbers: units
+            .filter((unit) => (unit.batchNumber ?? '') === batchNumber)
+            .map((unit) => unit.number),
+        }));
+        const discounts = shareAmount(
+          line.discount,
+          lots.map((lot) => lot.serialNumbers.length),
+        );
+
+        return lots.map((lot, part) => ({
+          ...whole,
+          ...lot,
+          quantity: lot.serialNumbers.length,
+          discount: discounts[part] ?? 0,
+        }));
+      }
+
+      const known = line.batchNumber
+        ? [line.batchNumber]
+        : from.length > 0
+          ? from
+          : (await fetchProductBatches(product.id, warehouseId, true)).map(
+              (batch) => batch.batchNumber,
+            );
+
+      // What a customer brings back goes into the batch it came out of, which only the
+      // pack says unless there is just the one.
+      if (known.length !== 1 || !known[0]) {
+        throw new ApiError(
+          422,
+          'Pos.BatchNotChosen',
+          t('pos.batchOfReturn', { product: product.description }),
+        );
+      }
+
+      return [{ ...whole, batchNumber: known[0] }];
+    }
+
+    const shares = shareOut({
+      batches: await fetchProductBatches(product.id, warehouseId),
+      quantity: line.quantity,
+      serials: numbers.map((number) => ({
+        number,
+        batchNumber: units.find((unit) => unit.number === number)?.batchNumber ?? null,
+      })),
+      preferred: line.batchNumber ?? '',
+    });
+
+    if (!shares) {
+      throw new ApiError(
+        422,
+        'Pos.BatchShort',
+        t('sales.batchShort', { product: product.description }),
+      );
+    }
+
+    const discounts = shareAmount(
+      line.discount,
+      shares.map((share) => share.quantity),
+    );
+
+    return shares.map((share, part) => ({
+      productId: line.productId,
+      quantity: share.quantity,
+      rate: line.rate,
+      discount: discounts[part] ?? 0,
+      taxPercentage: line.taxPercentage,
+      batchNumber: share.batchNumber,
+      ...(share.serialNumbers.length > 0 ? { serialNumbers: share.serialNumbers } : {}),
+    }));
+  };
+
   const hold = useCallback((): void => {
     if (lines.length === 0) return;
     holdSale<PosDraft>({
@@ -282,13 +470,7 @@ export function PosPage(): React.JSX.Element {
         customerLedgerId: walkIn.customerId,
         warehouseId,
         kind: returning ? SalesDocumentKind.return : SalesDocumentKind.invoice,
-        lines: lines.map((line) => ({
-          productId: line.productId,
-          quantity: line.quantity,
-          rate: line.rate,
-          discount: line.discount,
-          taxPercentage: line.taxPercentage,
-        })),
+        lines: (await Promise.all(lines.map(invoiceLines))).flat(),
         paymentMode: mode,
         onlinePaymentType: method || null,
         billingName: customerName.trim() || null,
@@ -320,6 +502,8 @@ export function PosPage(): React.JSX.Element {
       if (settings.posAutoPrint) setPrinting(bill);
       await queryClient.invalidateQueries({ queryKey: ['pos-status'] });
       await queryClient.invalidateQueries({ queryKey: ['pos-history'] });
+      await queryClient.invalidateQueries({ queryKey: ['product-batches'] });
+      await queryClient.invalidateQueries({ queryKey: ['serial-picker'] });
     },
     onError: (failure) => setError(failure.detail || failure.code),
   });
@@ -352,7 +536,7 @@ export function PosPage(): React.JSX.Element {
   // The counter's keys. Function keys only, so typing in a box is never taken.
   useEffect(() => {
     const keys = (event: KeyboardEvent): void => {
-      if (dialog || printing || asking) return;
+      if (dialog || printing || asking || naming) return;
       const handled: Record<string, () => void> = {
         F2: clear,
         F4: () => scanBox.current?.querySelector<HTMLInputElement>('input')?.focus(),
@@ -369,8 +553,9 @@ export function PosPage(): React.JSX.Element {
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [asking, clear, dialog, hold, printing, reprintLast, requestPay]);
+  }, [asking, clear, dialog, hold, naming, printing, reprintLast, requestPay]);
 
+  const namedLine = lines.find((line) => line.productId === naming);
   const heldSales = useHeldSales<PosDraft>(HELD_SALE);
   const heldReturns = useHeldSales<PosDraft>(HELD_RETURN);
   const heldCount = heldSales.length + heldReturns.length;
@@ -460,7 +645,7 @@ export function PosPage(): React.JSX.Element {
                 <input
                   type="checkbox"
                   checked={!returning}
-                  onChange={() => setReturning(false)}
+                  onChange={() => turn(false)}
                   className="size-4 accent-brand-600"
                 />
                 {t('pos.modeSales')}
@@ -475,7 +660,7 @@ export function PosPage(): React.JSX.Element {
                   type="checkbox"
                   checked={returning}
                   disabled={!settings.posAllowReturns}
-                  onChange={() => setReturning(true)}
+                  onChange={() => turn(true)}
                   className="size-4 accent-red-600"
                 />
                 {t('pos.modeReturn')}
@@ -491,6 +676,7 @@ export function PosPage(): React.JSX.Element {
               <BarcodeScan
                 products={products.data ?? []}
                 onScan={(product) => add(product)}
+                {...(serialsOn ? { onScanUnits: addUnits } : {})}
                 asField
               />
             </div>
@@ -550,10 +736,12 @@ export function PosPage(): React.JSX.Element {
                 const lineTotal =
                   Math.max(0, line.quantity * line.rate - line.discount) *
                   (1 + line.taxPercentage / 100);
+                const batched = product?.tracksBatches === true;
+                const serialised = serialsOn && product?.tracksSerialNumbers === true;
                 return (
                   <li
                     key={line.productId}
-                    className="flex items-center gap-2 px-2.5 py-2"
+                    className="flex flex-wrap items-center gap-2 px-2.5 py-2"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink">
@@ -639,6 +827,41 @@ export function PosPage(): React.JSX.Element {
                     <span className="w-20 text-end font-mono text-sm font-semibold text-ink tabular-nums">
                       {moneyAlways(lineTotal)}
                     </span>
+                    {(batched || serialised) && (
+                      <div className="flex w-full flex-wrap items-center gap-2 text-xs">
+                        {batched && (
+                          <div className="w-36">
+                            <BatchPick
+                              productId={line.productId}
+                              warehouseId={warehouseId}
+                              value={line.batchId ?? ''}
+                              placeholder={
+                                returning && (line.serialNumbers ?? []).length === 0
+                                  ? t('sales.chooseBatch')
+                                  : `${t('stock.batch')}: ${t('stock.batchAuto')}`
+                              }
+                              clearable
+                              includeEmpty={returning}
+                              onChange={(batchId, batch) =>
+                                updateLine(line.productId, {
+                                  batchId,
+                                  batchNumber: batch?.batchNumber ?? '',
+                                  // Units belong to a batch.
+                                  serialNumbers: [],
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+                        {serialised && (
+                          <SerialLineSummary
+                            chosen={line.serialNumbers ?? []}
+                            quantity={line.quantity}
+                            onOpen={() => setNaming(line.productId)}
+                          />
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -775,6 +998,23 @@ export function PosPage(): React.JSX.Element {
             </div>
           </div>
         </div>
+      )}
+
+      {namedLine && (
+        <SerialPickerDialog
+          productId={namedLine.productId}
+          productLabel={productsById.get(namedLine.productId)?.description ?? ''}
+          warehouseId={warehouseId}
+          direction={returning ? 'back' : 'out'}
+          chosen={namedLine.serialNumbers ?? []}
+          quantity={namedLine.quantity}
+          batchNumber={namedLine.batchNumber ?? ''}
+          onClose={() => setNaming(null)}
+          onDone={(serialNumbers, quantity) => {
+            updateLine(namedLine.productId, { serialNumbers, quantity });
+            setNaming(null);
+          }}
+        />
       )}
 
       {asking && (

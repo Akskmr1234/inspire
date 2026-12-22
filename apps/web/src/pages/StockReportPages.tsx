@@ -8,6 +8,7 @@ import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import { productPicture } from '@/components/DocumentLines';
 import { EmptyState, ReportFrame, ReportSummaryFigures } from '@/components/ReportFrame';
 import { PageHeading } from '@/components/PageHeading';
+import { PageTabs } from '@/components/PageTabs';
 import { StatusBadge } from '@/components/StatusBadge';
 import { trim, typeKey } from '@/pages/StockOperationsPage';
 import type { ApiError } from '@/lib/api';
@@ -28,6 +29,7 @@ import {
   type StockSummaryRow,
   fetchStockValuation,
   SerialStatus,
+  StockDocumentType,
   type BatchStockReport,
   type BatchStockRow,
   type ItemMovementRow,
@@ -871,6 +873,30 @@ export function ItemMovementPage(): React.JSX.Element {
   );
 }
 
+/** The units on the shelf, the ones sold, the ones gone another way, and every one. */
+const SERIAL_VIEWS = ['available', 'sold', 'other', 'all'] as const;
+type SerialView = (typeof SERIAL_VIEWS)[number];
+
+/** The document types a sale takes a unit out of stock with: an invoice, a delivery note. */
+const SOLD_BY: readonly number[] = [8, StockDocumentType.deliveryNote];
+
+/** Which of the register's lists a unit is on. */
+function serialView(unit: SerialNumberView): Exclude<SerialView, 'all'> {
+  if (
+    unit.status === SerialStatus.inStock ||
+    unit.status === SerialStatus.returnedFromCustomer
+  ) {
+    return 'available';
+  }
+
+  // Issued covers a unit used or written off as well as one sold, and only the document
+  // that took it says which. One recorded before that was kept counts as sold.
+  return unit.status === SerialStatus.issued &&
+    (!unit.lastDocumentType || SOLD_BY.includes(unit.lastDocumentType))
+    ? 'sold'
+    : 'other';
+}
+
 /**
  * Serial numbers tracking and register (Requirements 13 & 14).
  *
@@ -883,7 +909,7 @@ export function SerialStockPage(): React.JSX.Element {
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<number | ''>('');
+  const [view, setView] = useState<SerialView>('available');
 
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', 'picker'],
@@ -891,15 +917,17 @@ export function SerialStockPage(): React.JSX.Element {
   });
 
   const serials = useQuery<readonly SerialNumberView[], ApiError>({
-    queryKey: ['serials-report', productId, warehouseId],
-    queryFn: () => fetchProductSerials(productId, warehouseId, true),
+    // Every godown at once: a unit that has been sold is in none of them, so asking for
+    // one would leave the sold units out. The available ones are narrowed below.
+    queryKey: ['serials-report', productId],
+    queryFn: () => fetchProductSerials(productId, '', true),
   });
 
-  const rows = useMemo(() => {
-    let list = serials.data ?? [];
-    if (statusFilter !== '') {
-      list = list.filter((r) => r.status === statusFilter);
-    }
+  const found = useMemo(() => {
+    let list = (serials.data ?? []).filter(
+      (r) =>
+        warehouseId === '' || r.warehouseId === null || r.warehouseId === warehouseId,
+    );
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -911,7 +939,11 @@ export function SerialStockPage(): React.JSX.Element {
       );
     }
     return list;
-  }, [serials.data, statusFilter, search]);
+  }, [serials.data, warehouseId, search]);
+
+  const rows = found.filter((r) => view === 'all' || serialView(r) === view);
+  const count = (of: SerialView): number =>
+    found.filter((r) => of === 'all' || serialView(r) === of).length;
 
   const thumbnails = useProductThumbnails();
   const columns: readonly GridColumn<SerialNumberView>[] = [
@@ -959,7 +991,7 @@ export function SerialStockPage(): React.JSX.Element {
       value: (row) => String(row.status),
       render: (row) => {
         const tone =
-          row.status === SerialStatus.inStock
+          serialView(row) === 'available'
             ? 'success'
             : row.status === SerialStatus.issued
               ? 'neutral'
@@ -967,9 +999,15 @@ export function SerialStockPage(): React.JSX.Element {
         const label =
           row.status === SerialStatus.inStock
             ? t('stock.statusInStock')
-            : row.status === SerialStatus.issued
-              ? t('stock.statusIssued')
-              : t('stock.statusReturned');
+            : row.status === SerialStatus.returnedFromCustomer
+              ? t('stock.statusReturned')
+              : row.status === SerialStatus.returnedToSupplier
+                ? t('stock.statusWithSupplier')
+                : row.status === SerialStatus.recorded
+                  ? t('stock.statusRecorded')
+                  : serialView(row) === 'sold'
+                    ? t('stock.statusSold')
+                    : t('stock.statusIssued');
         return <StatusBadge tone={tone} label={label} />;
       },
     },
@@ -1005,8 +1043,35 @@ export function SerialStockPage(): React.JSX.Element {
     },
     {
       key: 'receivedOn',
-      header: t('reports.from'),
+      header: t('stock.receivedOn'),
       value: (row) => row.receivedOn ?? '—',
+    },
+    ...(view === 'available'
+      ? []
+      : [
+          {
+            key: 'issuedOn',
+            header: view === 'sold' ? t('stock.soldOn') : t('stock.issuedOn'),
+            value: (row: SerialNumberView) => row.issuedOn ?? '—',
+          },
+        ]),
+    {
+      key: 'lastDocument',
+      header: t('stock.lastDocument'),
+      value: (row) => row.lastDocumentNumber ?? '—',
+      render: (row) =>
+        row.lastDocumentNumber ? (
+          <span>
+            <span className="font-mono text-xs">{row.lastDocumentNumber}</span>
+            {row.lastDocumentType && (
+              <span className="block text-xs text-ink-muted">
+                {t(typeKey(row.lastDocumentType))}
+              </span>
+            )}
+          </span>
+        ) : (
+          '—'
+        ),
     },
   ];
   const shown = useGodownColumns(columns);
@@ -1044,35 +1109,29 @@ export function SerialStockPage(): React.JSX.Element {
             }))}
         />
       </label>
-
-      <label className="field">
-        <span className="field-label">{t('sales.status')}</span>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value ? Number(e.target.value) : '')}
-          className="field-input-sm"
-        >
-          <option value="">{t('sales.allStatuses')}</option>
-          <option value={SerialStatus.inStock}>{t('stock.statusInStock')}</option>
-          <option value={SerialStatus.issued}>{t('stock.statusIssued')}</option>
-          <option value={SerialStatus.returnedFromCustomer}>
-            {t('stock.statusReturned')}
-          </option>
-        </select>
-      </label>
     </div>
   );
 
   return (
     <ReportFrame title={t('stock.serialsRegister')} controls={controls} query={serials}>
       {() => (
-        <DataGrid
-          gridKey="serials-stock"
-          rows={rows}
-          columns={shown}
-          rowKey={(row) => row.serialNumberId}
-          emptyMessage="No serial numbers found matching filters."
-        />
+        <div className="space-y-3">
+          <PageTabs
+            tabs={SERIAL_VIEWS.map((of) => ({
+              value: of,
+              label: `${t(`stock.serialView.${of}`)} (${count(of)})`,
+            }))}
+            value={view}
+            onChange={setView}
+          />
+          <DataGrid
+            gridKey="serials-stock"
+            rows={rows}
+            columns={shown}
+            rowKey={(row) => row.serialNumberId}
+            emptyMessage={t('stock.noSerials')}
+          />
+        </div>
       )}
     </ReportFrame>
   );

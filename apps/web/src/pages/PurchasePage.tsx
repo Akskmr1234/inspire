@@ -86,6 +86,7 @@ import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printablePurchase } from '@/lib/printing';
+import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
 import {
   SerialLineSummary,
   SerialPickerDialog,
@@ -853,6 +854,7 @@ function EntryDialog({
   // A line just added, or just scanned onto, is scrolled to and picked out; Add item
   // leaves the cursor in the new line's product.
   const lineAttention = useLineAttention();
+  const batchRules = useBatchRules();
 
   // One item, one line; one empty line at a time. The batch number is typed, so it is
   // checked with the expiry rather than a letter at a time.
@@ -917,6 +919,24 @@ function EntryDialog({
   const save = async (post = false): Promise<void> => {
     setFailure(null);
     if (!submit(draft) || lineErrors.some((line) => Object.keys(line).length > 0)) {
+      return;
+    }
+
+    // A batch the server will not number for itself, asked for while the carton is here.
+    const unnumbered = lines.find(
+      (line) =>
+        Number(line.quantity) > 0 &&
+        line.batchNumber.trim() === '' &&
+        (isReturn || !batchRules.autoNumbers) &&
+        products.data?.some((p) => p.id === line.productId && p.tracksBatches),
+    );
+
+    if (unnumbered) {
+      setFailure(
+        t('stock.batchMissing', {
+          product: products.data?.find((p) => p.id === unnumbered.productId)?.code ?? '',
+        }),
+      );
       return;
     }
 
@@ -1764,6 +1784,7 @@ function LineRow({
 
   const wanted = Number(line.quantity);
   const needsBatch = product?.tracksBatches === true;
+  const batchRules = useBatchRules();
   // Offered only where the firm has switched serial numbers on, and always optional:
   // a purchase of five may name five, four, two or none of them.
   const serialsOn = useSerialNumbersEnabled();
@@ -1914,21 +1935,20 @@ function LineRow({
             <div className="flex flex-wrap items-start gap-4">
               {needsBatch && (
                 <>
-                  <TextField
+                  <BatchNumberInput
+                    productId={line.productId}
+                    warehouseId={warehouseId}
                     label={t('purchase.batch')}
-                    size="sm"
                     value={line.batchNumber}
+                    mustExist={isReturn}
                     onChange={(value) => onChange({ batchNumber: value })}
-                    placeholder={
-                      isReturn ? t('purchase.batchExisting') : t('purchase.batchHint')
-                    }
                     className="w-full sm:w-40"
                   />
 
                   {/* An expiry belongs to a batch, and only a purchase can state one:
                       a return is sending back goods whose batch is already on file with
                       its dates, and restating them is refused. */}
-                  {!isReturn && (
+                  {!isReturn && batchRules.expiry && (
                     <DateField
                       label={t('purchase.expiresOn')}
                       size="sm"
@@ -1978,6 +1998,7 @@ function LineRow({
           direction={isReturn ? 'out' : 'in'}
           chosen={splitSerials(line.serialNumbers)}
           quantity={wanted}
+          batchNumber={isReturn ? line.batchNumber : ''}
           onClose={() => setPickerOpen(false)}
           onDone={(serials, quantity) => {
             onChange({ serialNumbers: serials.join('\n'), quantity: String(quantity) });
@@ -2141,6 +2162,11 @@ function DocumentDialog({
                         {line.expiresOn && (
                           <span className="block text-xs text-ink-muted">
                             {t('purchase.expiresOn')} {line.expiresOn}
+                          </span>
+                        )}
+                        {line.serialNumbers.length > 0 && (
+                          <span className="block font-mono text-xs break-words text-ink-muted">
+                            {line.serialNumbers.join(', ')}
                           </span>
                         )}
                       </td>

@@ -45,6 +45,7 @@ import {
 import { useProductThumbnails } from '@/lib/photos';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { ShortcutHints } from '@/components/ShortcutHints';
+import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
 import {
   SerialLineSummary,
   SerialPickerDialog,
@@ -792,6 +793,7 @@ export function StockEntry({
       (product) => product.id === productId && product.tracksBatches,
     );
 
+  const batchRules = useBatchRules();
   const serialsOn = useSerialNumbersEnabled();
   const serialised = (productId: string): boolean =>
     serialsOn &&
@@ -913,6 +915,28 @@ export function StockEntry({
             type === StockDocumentType.deliveryNote
               ? t('notes.chooseCustomer')
               : t('notes.chooseSupplier'),
+          );
+          return;
+        }
+
+        // Asked for here where the server would refuse it: goods coming in where the firm
+        // numbers its own batches, and goods going out or counted whichever it does.
+        const unnumbered = lines.find(
+          (line) =>
+            line.quantity.trim() !== '' &&
+            batched(line.productId) &&
+            line.batchId === '' &&
+            line.batchNumber.trim() === '' &&
+            !(bringsIn(type, line.quantity) && !isCount(type) && batchRules.autoNumbers),
+        );
+
+        if (unnumbered) {
+          setProblem(
+            t('stock.batchMissing', {
+              product:
+                products.data?.find((product) => product.id === unnumbered.productId)
+                  ?.code ?? '',
+            }),
           );
           return;
         }
@@ -1392,6 +1416,16 @@ export function StockEntryWindow({
 }
 
 /**
+ * Whether a line puts goods on the shelf rather than taking them off it.
+ *
+ * Asked of the line and not only of the document: an adjustment corrects both ways, so
+ * one of its lines may open a batch while the next takes goods out of one.
+ */
+function bringsIn(type: number, quantity: string): boolean {
+  return opensBatches(type) && !(Number(quantity) < 0);
+}
+
+/**
  * The batch a line moves: chosen from stock, or named on the way in.
  *
  * Two different questions, so two different controls. Taking goods out means picking
@@ -1412,10 +1446,10 @@ function BatchCell({
   readonly onChange: (patch: Partial<DraftLine>) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const naming = opensBatches(type);
+  const rules = useBatchRules();
+  const naming = bringsIn(type, line.quantity);
 
-  // Only where a choice has to be made. A receipt names its own lot, so asking the
-  // server what is in stock would be a round trip nobody reads.
+  // Only where a choice has to be made. A receipt names its own lot.
   const batches = useQuery<readonly BatchStockRow[], ApiError>({
     queryKey: ['product-batches', line.productId, warehouseId],
     queryFn: () => fetchProductBatches(line.productId, warehouseId),
@@ -1433,38 +1467,32 @@ function BatchCell({
     const only = available.length === 1 ? available[0] : undefined;
 
     if (!naming && !line.batchId && only) {
-      onChange({ batchId: only.batchId });
+      onChange({ batchId: only.batchId, batchNumber: only.batchNumber });
     }
   });
 
   if (naming) {
     return (
-      <div className="flex items-center gap-1">
-        <input
+      <div className="flex flex-wrap items-center gap-1">
+        <BatchNumberInput
+          productId={line.productId}
+          warehouseId={warehouseId}
           value={line.batchNumber}
-          onChange={(event) => onChange({ batchNumber: event.target.value })}
-          placeholder={t('stock.batchAuto')}
-          className="field-input-sm w-28 font-mono text-xs"
+          // A count is of a lot that is there to be counted, so it is never numbered.
+          mustExist={isCount(type)}
+          onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
+          className="w-32"
         />
-        <button
-          type="button"
-          onClick={() => {
-            const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-            const rnd = Math.floor(100 + Math.random() * 900);
-            onChange({ batchNumber: `BAT-${todayStr}-${rnd}` });
-          }}
-          className="btn-secondary btn-xs px-1.5 py-0.5 text-[10px]"
-          title={t('stock.batchAutoPrompt')}
-        >
-          Auto
-        </button>
-        <input
-          type="date"
-          value={line.expiresOn}
-          onChange={(event) => onChange({ expiresOn: event.target.value })}
-          title={t('stock.expiresOn')}
-          className="field-input-sm w-36 text-xs"
-        />
+        {rules.expiry && !isCount(type) && (
+          <input
+            type="date"
+            value={line.expiresOn}
+            onChange={(event) => onChange({ expiresOn: event.target.value })}
+            title={t('stock.expiresOn')}
+            aria-label={t('stock.expiresOn')}
+            className="field-input-sm w-36 text-xs"
+          />
+        )}
       </div>
     );
   }
@@ -1483,7 +1511,15 @@ function BatchCell({
       */}
       <SearchSelect
         value={line.batchId}
-        onChange={(batchId) => onChange({ batchId })}
+        onChange={(batchId) =>
+          onChange({
+            batchId,
+            batchNumber:
+              available.find((batch) => batch.batchId === batchId)?.batchNumber ?? '',
+            // Units belong to a batch, so the ones picked from another do not carry over.
+            serialNumbers: '',
+          })
+        }
         options={available.map((batch) => ({
           value: batch.batchId,
           label: batch.batchNumber,
@@ -1524,19 +1560,20 @@ function SerialCell({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const naming = opensBatches(type);
+  const counting = isCount(type);
+  const naming = bringsIn(type, line.quantity);
   const quantity = Math.abs(Number(line.quantity) || 0);
 
   return (
     <div className="flex flex-col gap-1">
       <SerialLineSummary
         chosen={parseSerials(line.serialNumbers)}
-        quantity={quantity}
+        quantity={counting ? null : quantity}
         onOpen={() => setOpen(true)}
       />
 
       {/* A warranty belongs to units arriving; units going out carry theirs. */}
-      {naming && (
+      {naming && !counting && (
         <input
           type="date"
           value={line.warrantyUntil}
@@ -1552,15 +1589,17 @@ function SerialCell({
           productId={line.productId}
           productLabel={productLabel}
           warehouseId={warehouseId}
-          direction={naming ? 'in' : 'out'}
+          direction={counting ? 'count' : naming ? 'in' : 'out'}
           chosen={parseSerials(line.serialNumbers)}
           quantity={quantity}
+          batchNumber={naming && !counting ? '' : line.batchNumber}
           onClose={() => setOpen(false)}
           onDone={(serials, total) => {
             const sign = Number(line.quantity) < 0 ? -1 : 1;
             onChange({
               serialNumbers: serials.join('\n'),
-              quantity: String(sign * total),
+              // What was counted is not how many units the count names.
+              ...(counting ? {} : { quantity: String(sign * total) }),
             });
             setOpen(false);
           }}
@@ -1784,6 +1823,11 @@ function StockDocumentView({
                   >
                     <span className="font-mono">{line.productCode}</span>{' '}
                     {line.productDescription}
+                    {(line.serialNumbers ?? []).length > 0 && (
+                      <span className="block font-mono text-xs break-words text-ink-muted">
+                        {(line.serialNumbers ?? []).join(', ')}
+                      </span>
+                    )}
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('stock.quantity')} className="cell-numeric">
