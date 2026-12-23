@@ -753,12 +753,12 @@ function UserDialog({
                 <span>
                   <span className="font-medium">{role.name}</span>
                   {role.level && (
-                    <span className="ms-1.5 rounded bg-surface-3 px-1 py-0.5 text-[10px] font-semibold text-ink-muted uppercase">
+                    <span className="ms-1.5 inline-block rounded bg-surface-3 px-1 py-0.5 text-[10px] leading-tight font-semibold text-ink-muted uppercase">
                       {t(`users.levels.${role.level}`)}
                     </span>
                   )}
                   {role.description && (
-                    <span className="block text-xs text-ink-muted">
+                    <span className="bidi-text mt-0.5 block text-xs text-ink-muted">
                       {role.description}
                     </span>
                   )}
@@ -801,8 +801,8 @@ function UserDialog({
                 {firms.length > 1 && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate text-sm font-semibold text-ink">
-                      {firm.name}
-                      <span className="ms-1.5 text-xs font-normal text-ink-muted">
+                      <bdi>{firm.name}</bdi>
+                      <span className="ms-1.5 inline-block text-xs font-normal text-ink-muted">
                         {t('users.branchesHeld', { held, count: firm.branches.length })}
                         {!firm.isActive ? ` · ${t('branches.inactive')}` : ''}
                       </span>

@@ -35,6 +35,15 @@ describe('the configured currency', () => {
     expect(result.current.words(10, 'QAR')).toBe('QAR Ten Only');
   });
 
+  it('writes every decimal place the firm keeps, named or not', () => {
+    // A dinar bill for 1.235 said "One and 24/100": another amount than its figures.
+    useSettings.setState({ decimals: 3 });
+    const { result } = renderHook(() => useCurrency());
+
+    expect(result.current.words(1.235, 'KWD')).toBe('KWD One and 235/1000 Only');
+    expect(result.current.wordsArabic(1.235, 'KWD')).toBe('واحد و235/1000 فقط KWD');
+  });
+
   it('names rupees and paise, in lakhs, for its own currency only', () => {
     useSettings.setState({
       currencyCode: 'INR',

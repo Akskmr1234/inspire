@@ -83,6 +83,24 @@ public sealed class SalesInvoiceReaderTests
     }
 
     [Fact]
+    public async Task The_last_entered_of_a_day_comes_first_when_the_numbers_grow_a_digit()
+    {
+        // A number is text, so 10000 sorts before 9999: the day a shop raised its ten
+        // thousandth bill, the new ones went to the bottom of the list.
+        Books books = await Books.CreateAsync(_fixture);
+        DateOnly day = new(2026, 6, 1);
+
+        foreach (string number in (string[])["SL/9998", "SL/9999", "SL/10000"])
+        {
+            await books.SellAsync(number, day);
+        }
+
+        PagedResult<SalesInvoiceSummary> page = await books.ListAsync(new SalesInvoiceFilter());
+
+        page.Items.Select(row => row.Number).ShouldBe(["SL/10000", "SL/9999", "SL/9998"]);
+    }
+
+    [Fact]
     public async Task The_total_counts_what_the_filter_matched_not_what_the_page_holds()
     {
         Books books = await Books.CreateAsync(_fixture);

@@ -31,11 +31,21 @@ const FONT: Readonly<Record<PrintTemplate['style']['fontScale'], string>> = {
 };
 
 /**
- * Arabic on one line and the English beneath it.
+ * Arabic among English.
  *
- * The Arabic runs right to left inside its own span, so a column aligned to the end
- * keeps both lines under the same edge rather than flipping the Arabic to the other side.
+ * It runs right to left inside its own span, so a block aligned to one edge keeps it
+ * under that edge with the lines around it: said of the block itself, right to left
+ * also turned its alignment round, and the Arabic stood at the other side.
  */
+function Arabic({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
+  return (
+    <span dir="rtl" lang="ar" className="font-sans">
+      {children}
+    </span>
+  );
+}
+
+/** Arabic on one line and the English beneath it. */
 function Both({
   ar,
   en,
@@ -49,12 +59,12 @@ function Both({
     <>
       {ar ? (
         <div className={className}>
-          <span dir="rtl" lang="ar" className="font-sans">
-            {ar}
-          </span>
+          <Arabic>{ar}</Arabic>
         </div>
       ) : null}
-      <div className={className}>{en}</div>
+      <div className={className}>
+        <bdi>{en}</bdi>
+      </div>
     </>
   );
 }
@@ -93,20 +103,26 @@ export function PrintedDocument({
   const label = (key: string): React.ReactNode =>
     bilingual ? <Both ar={ar(key)} en={en(key)} /> : t(key);
 
-  /** A label with its value: the Arabic label over the English one and the value. */
+  /**
+   * A label with its value: the Arabic label over the English one and the value.
+   *
+   * The value is set apart from the words around it: after an Arabic label a date was
+   * printed back to front, the day where the year belongs. So is every line below that
+   * somebody typed, an English one on an Arabic bill having its full stop in front.
+   */
   const labelled = (key: string, value: React.ReactNode): React.ReactNode =>
     bilingual ? (
       <Both
         ar={ar(key)}
         en={
           <>
-            {en(key)}: {value}
+            {en(key)}: <bdi>{value}</bdi>
           </>
         }
       />
     ) : (
       <div>
-        {t(key)}: {value}
+        {t(key)}: <bdi>{value}</bdi>
       </div>
     );
   const roll = ROLL.includes(template.paper);
@@ -166,23 +182,27 @@ export function PrintedDocument({
           )}
           <div>
             {bilingual && company.nameArabic && (
-              <div dir="rtl" className="text-[1.3em] font-black">
-                {company.nameArabic}
+              <div className="text-[1.3em] font-black">
+                <Arabic>{company.nameArabic}</Arabic>
               </div>
             )}
             {company.name && (
-              <div className="text-[1.5em] font-black">{company.name}</div>
+              <div className="text-[1.5em] font-black">
+                <bdi>{company.name}</bdi>
+              </div>
             )}
             {!bilingual && company.nameArabic && (
-              <div dir="rtl" className="font-semibold">
-                {company.nameArabic}
+              <div className="font-semibold">
+                <Arabic>{company.nameArabic}</Arabic>
               </div>
             )}
             {company.details
               .split('\n')
               .filter((line) => line.trim() !== '')
               .map((line) => (
-                <div key={line}>{line}</div>
+                <div key={line}>
+                  <bdi>{line}</bdi>
+                </div>
               ))}
             {company.taxNumber &&
               labelled(
@@ -198,8 +218,8 @@ export function PrintedDocument({
           )}
         >
           {bilingual && (
-            <div dir="rtl" lang="ar" className="text-[1.2em] font-black">
-              {ar(`printing.titles.${document.type}.${document.mode}`)}
+            <div className="text-[1.2em] font-black">
+              <Arabic>{ar(`printing.titles.${document.type}.${document.mode}`)}</Arabic>
             </div>
           )}
           <div
@@ -211,25 +231,38 @@ export function PrintedDocument({
             )}
             style={!roll ? { backgroundColor: accent } : undefined}
           >
-            {title}
+            <bdi>{title}</bdi>
           </div>
           {!bilingual && template.show.arabicTitle && arabic && (
-            <div dir="rtl" className="font-semibold">
-              {arabic}
+            <div className="font-semibold">
+              <Arabic>{arabic}</Arabic>
             </div>
           )}
           <div className={clsx(roll ? '' : 'mt-2', 'font-mono')}>
             {labelled('printing.number', <b>{document.number}</b>)}
           </div>
           <div className="font-mono">{labelled('printing.date', document.date)}</div>
-          {/* A sale with no reference of its own takes its number, which is above already. */}
+          {/* A sale with no reference of its own takes its number, which is above already;
+              a return's is often the number of its sale, which is below. */}
           {template.show.reference &&
             document.reference &&
-            document.reference !== document.number && (
+            document.reference !== document.number &&
+            document.reference !== document.against?.number && (
               <div className="font-mono">
                 {labelled('printing.reference', document.reference)}
               </div>
             )}
+          {/* Not a matter of layout: a credit note has to say which bill it takes from. */}
+          {document.against && (
+            <div className="font-mono">
+              {labelled(
+                'printing.against',
+                [document.against.number, document.against.date]
+                  .filter(Boolean)
+                  .join(' · '),
+              )}
+            </div>
+          )}
         </div>
       </header>
 
@@ -254,10 +287,16 @@ export function PrintedDocument({
                   en={document.party.name}
                 />
               ) : (
-                <div className="font-bold">{document.party.name}</div>
+                <div className="font-bold">
+                  <bdi>{document.party.name}</bdi>
+                </div>
               )}
               {template.show.partyAddress &&
-                document.party.lines.map((line) => <div key={line}>{line}</div>)}
+                document.party.lines.map((line) => (
+                  <div key={line}>
+                    <bdi>{line}</bdi>
+                  </div>
+                ))}
               {template.show.partyTaxNumber &&
                 document.party.taxNumber &&
                 labelled('printing.taxNumber', document.party.taxNumber)}
@@ -268,7 +307,9 @@ export function PrintedDocument({
               <div className="text-[0.85em] font-bold tracking-wider uppercase opacity-70">
                 {label('printing.warehouse')}
               </div>
-              <div>{warehouse}</div>
+              <div>
+                <bdi>{warehouse}</bdi>
+              </div>
             </div>
           )}
         </section>
@@ -469,7 +510,13 @@ export function PrintedDocument({
                 <span className="text-[0.85em] font-bold uppercase opacity-70">
                   {t('printing.inWords')}:
                 </span>{' '}
-                <i>{currency.words(document.grandTotal, document.currency)}</i>
+                <i>
+                  <bdi>
+                    {i18n.dir() === 'rtl'
+                      ? currency.wordsArabic(document.grandTotal, document.currency)
+                      : currency.words(document.grandTotal, document.currency)}
+                  </bdi>
+                </i>
               </div>
             ))}
           {template.show.narration &&
@@ -495,7 +542,7 @@ export function PrintedDocument({
                 <span className="text-[0.85em] font-bold uppercase opacity-70">
                   {t('printing.narration')}:
                 </span>{' '}
-                <span className="whitespace-pre-line">{document.narration}</span>
+                <bdi className="whitespace-pre-line">{document.narration}</bdi>
               </div>
             ))}
         </div>
@@ -528,7 +575,7 @@ export function PrintedDocument({
       {template.footer.terms.trim() !== '' && (
         <section className="mt-3 text-[0.9em] whitespace-pre-line">
           <div className="font-bold uppercase opacity-70">{label('printing.terms')}</div>
-          {template.footer.terms}
+          <div className="bidi-text">{template.footer.terms}</div>
         </section>
       )}
 
@@ -538,7 +585,11 @@ export function PrintedDocument({
             {[template.footer.signatureLeft, template.footer.signatureRight].map(
               (label, index) => (
                 <div key={`${label}-${String(index)}`} className="w-44 text-center">
-                  {label && <div className="border-t border-black pt-1">{label}</div>}
+                  {label && (
+                    <div className="border-t border-black pt-1">
+                      <bdi>{label}</bdi>
+                    </div>
+                  )}
                 </div>
               ),
             )}
@@ -552,7 +603,7 @@ export function PrintedDocument({
             roll && 'border-t border-dashed border-black pt-1',
           )}
         >
-          {template.footer.note}
+          <bdi>{template.footer.note}</bdi>
         </footer>
       )}
     </div>

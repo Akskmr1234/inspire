@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import * as Popover from '@radix-ui/react-popover';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { Dated } from '@/components/Dated';
 
 /**
  * One choice in a {@link SearchSelect}.
@@ -416,10 +417,12 @@ export function SearchSelect({
                     />
                   ))}
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate">{option.label}</span>
+                  <span className="block truncate">
+                    <Dated>{option.label}</Dated>
+                  </span>
                   {option.detail && (
                     <span className="block truncate text-[11px] font-normal text-ink-muted">
-                      {option.detail}
+                      <Dated>{option.detail}</Dated>
                     </span>
                   )}
                 </div>

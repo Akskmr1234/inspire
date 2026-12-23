@@ -1841,9 +1841,11 @@ function StockDocumentView({
       : 'purchase:invoice:view',
   );
 
-  // Shown only where the document actually moved a batch. A column of empty cells on
-  // every unbatched receipt would say nothing, on every document, forever.
+  // Shown only where the document has something to say in them. A column of empty cells
+  // on every unbatched receipt would say nothing, on every document, forever.
   const batchedDocument = document.lines.some((line) => line.batchNumber);
+  const rated = seesCost && document.lines.some((line) => line.rate !== 0);
+  const remarked = document.lines.some((line) => line.remarks);
 
   return (
     <section className="page">
@@ -1862,6 +1864,28 @@ function StockDocumentView({
             {document.partyName ? `· ${document.partyName} ` : ''}·{' '}
             {t(statusKey(document.status))}
           </p>
+          {(document.referenceNumber || document.narration) && (
+            <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {document.referenceNumber && (
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-muted">{t('stock.reference')}</dt>
+                  <dd className="text-ink">{document.referenceNumber}</dd>
+                </div>
+              )}
+              {document.narration && (
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-muted">
+                    {t(
+                      document.type === StockDocumentType.damagedStock
+                        ? 'stock.reason'
+                        : 'stock.narration',
+                    )}
+                  </dt>
+                  <dd className="text-ink">{document.narration}</dd>
+                </div>
+              )}
+            </dl>
+          )}
           {namesParty(document.type) &&
             document.status === StockDocumentStatus.posted && (
               <p className="text-xs">
@@ -1970,7 +1994,7 @@ function StockDocumentView({
         </form>
       )}
 
-      <Panel title={t('stock.lines')} stacks>
+      <Panel title={t('stock.lines')}>
         <table className="line-table">
           <thead className="bg-surface-2 text-[13px] text-ink-muted">
             <tr>
@@ -1981,13 +2005,17 @@ function StockDocumentView({
               <th className="px-3 py-2 text-end font-semibold">
                 {t('stock.inStockUnits')}
               </th>
-              {seesCost && (
+              {rated && (
                 <th className="px-3 py-2 text-end font-semibold">{t('stock.rate')}</th>
               )}
               {batchedDocument && (
                 <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
               )}
-              <th className="px-3 py-2 text-start font-semibold">{t('stock.remarks')}</th>
+              {remarked && (
+                <th className="px-3 py-2 text-start font-semibold">
+                  {t('stock.remarks')}
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -2020,7 +2048,7 @@ function StockDocumentView({
                 <td data-label={t('stock.inStockUnits')} className="cell-numeric">
                   {quantityText(line.stockQuantity)} {line.stockUnitCode}
                 </td>
-                {seesCost && (
+                {rated && (
                   <td data-label={t('stock.rate')} className="cell-numeric">
                     {line.rate === 0 ? '' : unitCost(line.rate)}
                   </td>
@@ -2030,19 +2058,23 @@ function StockDocumentView({
                     {/* A row with a gap rather than a margin on an inline span: see
                         `ProfitAndLossPage` — in Arabic the margin lands on the wrong
                         side and the batch number runs into its expiry. */}
-                    <span className="flex flex-wrap items-baseline gap-2">
-                      <span>{line.batchNumber ?? ''}</span>
-                      {line.expiresOn && (
-                        <span className="text-xs text-ink-muted">
-                          {t('stock.expiresOn')} {line.expiresOn}
-                        </span>
-                      )}
-                    </span>
+                    {line.batchNumber && (
+                      <span className="flex flex-wrap items-baseline gap-2">
+                        <span>{line.batchNumber}</span>
+                        {line.expiresOn && (
+                          <span className="text-xs text-ink-muted">
+                            {t('stock.expiresOn')} <bdi>{line.expiresOn}</bdi>
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </td>
                 )}
-                <td data-label={t('stock.remarks')} className="px-3 py-1.5">
-                  {line.remarks ?? ''}
-                </td>
+                {remarked && (
+                  <td data-label={t('stock.remarks')} className="px-3 py-1.5">
+                    {line.remarks ?? ''}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -2053,8 +2085,8 @@ function StockDocumentView({
         {document.movements.length === 0 ? (
           <p className="px-3 py-4 text-sm text-ink-muted">{t('stock.noMovements')}</p>
         ) : (
-          <table className="table">
-            <thead className="bg-surface-3">
+          <table className="line-table">
+            <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
                 <th className="px-3 py-2 text-start font-semibold">
                   {t('stock.product')}
@@ -2098,9 +2130,16 @@ function StockDocumentView({
                   key={`${movement.productCode}-${movement.warehouseName}-${index}`}
                   className="border-t border-line"
                 >
-                  <td className="px-3 py-1.5 font-mono">{movement.productCode}</td>
-                  {godownsOn && <td className="px-3 py-1.5">{movement.warehouseName}</td>}
+                  <td data-label={t('stock.product')} className="px-3 py-1.5 font-mono">
+                    {movement.productCode}
+                  </td>
+                  {godownsOn && (
+                    <td data-label={t('stock.warehouse')} className="px-3 py-1.5">
+                      {movement.warehouseName}
+                    </td>
+                  )}
                   <td
+                    data-label={t('stock.quantity')}
                     className={clsx(
                       'cell-numeric',
                       movement.quantity < 0 ? 'text-red-700 dark:text-red-300' : '',
@@ -2110,20 +2149,26 @@ function StockDocumentView({
                   </td>
                   {seesCost && (
                     <>
-                      <td className="cell-numeric">{unitCost(movement.unitCost)}</td>
-                      <td className="cell-numeric">{moneyAlways(movement.value)}</td>
+                      <td data-label={t('stock.unitCost')} className="cell-numeric">
+                        {unitCost(movement.unitCost)}
+                      </td>
+                      <td data-label={t('stock.value')} className="cell-numeric">
+                        {moneyAlways(movement.value)}
+                      </td>
                     </>
                   )}
-                  <td className="cell-numeric">
+                  <td data-label={t('stock.balanceAfter')} className="cell-numeric">
                     {quantityText(movement.balanceQuantity)}
                   </td>
                   {seesCost && (
-                    <td className="cell-numeric">
+                    <td data-label={t('stock.averageAfter')} className="cell-numeric">
                       {unitCost(movement.balanceAverageCost)}
                     </td>
                   )}
                   {batchedDocument && (
-                    <td className="px-3 py-1.5">{movement.batchNumber ?? ''}</td>
+                    <td data-label={t('stock.batch')} className="px-3 py-1.5">
+                      {movement.batchNumber ?? ''}
+                    </td>
                   )}
                 </tr>
               ))}
@@ -2180,12 +2225,7 @@ function statusKey(status: number): string {
   }
 }
 
-/**
- * Formats a quantity without the trailing zeros a fixed scale would add.
- *
- * Quantities are kept to six places so any unit can express itself, but a shop
- * counting in whole pieces should see 12 rather than 12.000000.
- */
+/** A filter with its caption over it. */
 export function Labelled({
   label,
   children,
@@ -2201,26 +2241,18 @@ export function Labelled({
   );
 }
 
+/** A heading over a `.line-table`, whose rows are cards of their own on a phone. */
 function Panel({
   title,
-  stacks = false,
   children,
 }: {
   readonly title: string;
-  /** Holds a `.line-table`, whose rows are cards of their own on a phone. */
-  readonly stacks?: boolean;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold text-ink-muted uppercase">{title}</h3>
-      <div
-        className={
-          stacks
-            ? 'overflow-x-auto sm:max-h-[70vh] sm:overflow-y-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card'
-            : 'table-wrap max-h-[70vh] overflow-y-auto'
-        }
-      >
+      <div className="overflow-x-auto sm:max-h-[70vh] sm:overflow-y-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
         {children}
       </div>
     </div>

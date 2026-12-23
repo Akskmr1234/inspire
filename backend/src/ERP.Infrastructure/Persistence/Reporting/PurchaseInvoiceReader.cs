@@ -44,11 +44,13 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             return PagedResult.Empty<PurchaseInvoiceSummary>(page, pageSize);
         }
 
-        // Newest first, and the number breaks a tie: several documents share a date on any
-        // busy day, and a list whose order changed between one page and the next would
-        // show the same row twice and skip another.
+        // Newest first, the last entered of a day at its top. The number breaks a tie: a
+        // list whose order changed between one page and the next would show the same row
+        // twice and skip another. It is not what orders the day, being text: number 10000
+        // comes before number 9999.
         List<PurchaseInvoiceId> ids = await matching
             .OrderByDescending(invoice => invoice.Date)
+            .ThenByDescending(invoice => invoice.CreatedAtUtc)
             .ThenByDescending(invoice => invoice.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -146,6 +148,7 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             document.Tax.Amount,
             document.Total.Amount,
             document.PaymentMode,
-            document.AmountPaid);
+            document.AmountPaid,
+            document.OnlinePaymentType);
     }
 }

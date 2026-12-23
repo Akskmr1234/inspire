@@ -1219,11 +1219,14 @@ function MoneyForm({
   const [narration, setNarration] = useState(existing?.narration ?? '');
   const [reason, setReason] = useState('');
   const [accountId, setAccountId] = useState(draft?.accountId ?? '');
+  // A voucher saved without one keeps none until somebody chooses: opening a bank payment
+  // to correct its amount used to save it as paid in cash.
   const [mode, setMode] = useState(
-    existing?.paymentMode ??
-      (defaultPaymentMode && defaultPaymentMode !== 'Credit'
+    existing
+      ? (existing.paymentMode ?? '')
+      : defaultPaymentMode && defaultPaymentMode !== 'Credit'
         ? defaultPaymentMode
-        : 'Cash'),
+        : 'Cash',
   );
   const [cheque, setCheque] = useState<ChequeDetails>(
     draft?.cheque ?? {
@@ -1334,6 +1337,16 @@ function MoneyForm({
     ],
     [onlinePaymentTypes, onlineMethod],
   );
+
+  // With one way to pay online there is nothing to choose: it is that one, as on a sale.
+  // A voucher already saved as online without naming one is left as it was.
+  const savedOnline = existing?.paymentMode === 'Online';
+  useEffect(() => {
+    const only = methodOptions.length === 1 ? methodOptions[0] : undefined;
+
+    if (mode === 'Online' && !savedOnline && only && onlineMethod === '')
+      setOnlineMethod(only.value);
+  }, [mode, savedOnline, methodOptions, onlineMethod]);
 
   const entered = lines.filter((line) => parseAmount(line.amount) > 0);
   const total = entered.reduce((sum, line) => sum + parseAmount(line.amount), 0);
@@ -1621,6 +1634,7 @@ function MoneyForm({
               onChange={(value) => setMode(value || 'Cash')}
               options={modeOptions}
               label={t('vouchers.paymentMode')}
+              placeholder={t('vouchers.paymentModeNone')}
             />
           </Field>
         </div>

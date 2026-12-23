@@ -1523,8 +1523,15 @@ export function NumberCell({
   readonly step?: string;
   readonly min?: string;
 }): React.JSX.Element {
+  const noted = subtitle !== undefined && !concealed;
+
   return (
-    <td data-label={label} className="px-2 py-1 text-end">
+    // In a table the note hangs in the room under the box, so the box itself stays in
+    // line with the others along its row.
+    <td
+      data-label={label}
+      className={clsx('px-2 text-end', noted ? 'py-1 sm:relative sm:py-3' : 'py-1')}
+    >
       <input
         type="number"
         inputMode="decimal"
@@ -1548,8 +1555,8 @@ export function NumberCell({
             'pointer-events-none opacity-0 focus:pointer-events-auto focus:opacity-100',
         )}
       />
-      {subtitle && !concealed && (
-        <span className="col-start-2 mt-0.5 block text-[10px] tabular-nums text-ink-muted text-end">
+      {noted && (
+        <span className="col-start-2 mt-0.5 block text-end text-[10px] text-ink-muted tabular-nums sm:absolute sm:end-2 sm:top-[calc(50%+1rem)] sm:mt-0 sm:leading-3 sm:whitespace-nowrap">
           {subtitle}
         </span>
       )}

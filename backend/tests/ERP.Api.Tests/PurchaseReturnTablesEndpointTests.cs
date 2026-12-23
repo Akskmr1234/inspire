@@ -30,6 +30,7 @@ public sealed class PurchaseReturnTablesEndpointTests
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
         TestMasters masters = await TestMasters.ArrangeAsync(client);
+        string theirNumber = $"V-{Guid.NewGuid():N}"[..12];
 
         HttpResponseMessage bought = await client.PostAsJsonAsync(Invoices, new
         {
@@ -37,7 +38,8 @@ public sealed class PurchaseReturnTablesEndpointTests
             SupplierLedgerId = masters.SupplierId,
             masters.WarehouseId,
             Kind = 1,
-            SupplierInvoiceNumber = $"V-{Guid.NewGuid():N}"[..12],
+            SupplierInvoiceNumber = theirNumber,
+            SupplierInvoiceDate = Today.AddDays(-1),
             Lines = new[] { new { masters.ProductId, Quantity = 10m, Rate = 20m, TaxPercentage = 5m } },
         });
         bought.StatusCode.ShouldBe(HttpStatusCode.Created, await bought.Content.ReadAsStringAsync());
@@ -87,6 +89,10 @@ public sealed class PurchaseReturnTablesEndpointTests
             $"{Invoices}/{draft.PurchaseInvoiceId}"))!;
         read.Kind.ShouldBe(PurchaseDocumentKind.Return);
         read.ReturnsInvoiceId.ShouldBe(purchase.PurchaseInvoiceId);
+        read.ReturnsInvoiceNumber.ShouldBe(purchase.Number);
+        read.ReturnsInvoiceDate.ShouldBe(Today);
+        read.ReturnsSupplierInvoiceNumber.ShouldBe(theirNumber);
+        read.ReturnsSupplierInvoiceDate.ShouldBe(Today.AddDays(-1));
         read.Header.Total.ShouldBe(42m);
         read.Lines.ShouldHaveSingleItem().Taxable.ShouldBe(40m);
         read.Lines[0].Components.ShouldHaveSingleItem().Amount.ShouldBe(2m);

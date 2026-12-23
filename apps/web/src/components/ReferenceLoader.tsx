@@ -84,12 +84,13 @@ export function ReferenceLoader({
         (await source.list(search)).map((option) => ({
           value: option.id,
           label: option.number,
-          // The remark first: on a phone the end of the line is what is cut off.
+          // The remark first and the party last: the end of the line is what is cut off
+          // where it doesn't fit, and a name can lose its end where a total can't.
           detail: [
             option.remark ?? '',
             option.date,
-            option.party,
             option.total === null ? '' : moneyAlways(option.total),
+            option.party,
           ]
             .filter(Boolean)
             .join(' · '),

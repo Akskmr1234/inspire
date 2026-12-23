@@ -82,21 +82,23 @@ public sealed class StockController : ApiControllerBase
             return Problem(result.Error);
         }
 
-        // Asked for every kind: the kinds the caller may see.
-        List<StockDocumentSummary> seen = [];
-
-        foreach (IGrouping<string, StockDocumentSummary> kind in
-            result.Value.GroupBy(document => DocumentRights.Of(document.Type)))
+        if (type is not null)
         {
-            if (type is not null || await _access.MayAsync(kind.Key, "view", cancellationToken))
+            return Ok(result.Value);
+        }
+
+        // Asked for every kind: the kinds the caller may see, in the order they were read.
+        HashSet<string> seen = new(StringComparer.Ordinal);
+
+        foreach (string kind in result.Value.Select(document => DocumentRights.Of(document.Type)).Distinct())
+        {
+            if (await _access.MayAsync(kind, "view", cancellationToken))
             {
-                seen.AddRange(kind);
+                seen.Add(kind);
             }
         }
 
-        return Ok(seen.OrderByDescending(document => document.Date)
-            .ThenByDescending(document => document.Number, StringComparer.Ordinal)
-            .ToList());
+        return Ok(result.Value.Where(document => seen.Contains(DocumentRights.Of(document.Type))).ToList());
     }
 
     /// <summary>Reads one stock document, with what it said and what it did.</summary>

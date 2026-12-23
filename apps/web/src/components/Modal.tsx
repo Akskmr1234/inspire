@@ -245,10 +245,12 @@ export function Modal({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
+                {/* Not on a phone, which a window all but fills as it is: the room this takes
+                    there is the end of the title, which is the document's number. */}
                 <button
                   type="button"
                   onClick={() => setIsFullscreen((prev) => !prev)}
-                  className="btn-icon size-9 rounded-full hover:bg-surface-3 text-ink-muted hover:text-ink transition-colors"
+                  className="btn-icon size-9 rounded-full hover:bg-surface-3 text-ink-muted hover:text-ink transition-colors max-sm:hidden"
                   aria-label={
                     isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')
                   }

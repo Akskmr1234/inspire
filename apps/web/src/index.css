@@ -1217,6 +1217,12 @@
     padding-block: calc(0.25rem - var(--tall-line, 0rem));
   }
 
+  /* Among the buttons along a form's foot - why a bill is cancelled, who a job is
+     billed to - a box is as tall as the buttons it stands beside. */
+  .form-actions .field-input-sm {
+    @apply min-h-10 rounded-xl px-3;
+  }
+
   /*
     Arabic needs a taller line than Latin does: a mark over a letter and the tail under
     one reach past a line this tight, and a box cuts off whatever reaches past its line.

@@ -51,6 +51,7 @@ public sealed record ListPurchaseInvoicesQuery(
 /// <param name="Total">What it comes to.</param>
 /// <param name="PaymentMode">Whether it was paid in cash, online, by card or put on account.</param>
 /// <param name="AmountPaid">What was paid to the supplier with it.</param>
+/// <param name="OnlinePaymentType">How an online payment was made: Google Pay, PhonePe.</param>
 public sealed record PurchaseInvoiceSummary(
     Guid PurchaseInvoiceId,
     string Number,
@@ -68,7 +69,8 @@ public sealed record PurchaseInvoiceSummary(
     decimal Tax,
     decimal Total,
     PurchasePaymentMode PaymentMode = PurchasePaymentMode.Credit,
-    decimal AmountPaid = 0m);
+    decimal AmountPaid = 0m,
+    string? OnlinePaymentType = null);
 
 /// <summary>Validates <see cref="ListPurchaseInvoicesQuery"/>.</summary>
 public sealed class ListPurchaseInvoicesQueryValidator

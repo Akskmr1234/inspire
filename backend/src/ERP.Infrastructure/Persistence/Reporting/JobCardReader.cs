@@ -63,6 +63,7 @@ public sealed class JobCardReader : IJobCardReader
             .Include(card => card.Charges)
             .AsSplitQuery()
             .OrderByDescending(card => card.Date)
+            .ThenByDescending(card => card.CreatedAtUtc)
             .ThenByDescending(card => card.Number)
             .Take(ListLimit)
             .AsNoTracking()
@@ -199,6 +200,7 @@ public sealed class JobCardReader : IJobCardReader
         var earlier = await _context.JobCards
             .Where(card => card.FirmId == firmId && card.Mobile != null && EF.Functions.ILike(card.Mobile, term))
             .OrderByDescending(card => card.Date)
+            .ThenByDescending(card => card.CreatedAtUtc)
             .ThenByDescending(card => card.Number)
             .Select(card => new
             {

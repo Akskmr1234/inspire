@@ -90,6 +90,23 @@ describe('a new payment or receipt', () => {
     await waitFor(() => expect(shown(/paid from/i)).toContain('Second bank'));
   });
 
+  it('names the online method by itself where the firm has only one', async () => {
+    setMatchingMedia();
+    useSettings.setState({
+      onlinePaymentTypes: [
+        { id: 'o1', name: 'PhonePe', ledgerId: 'b3', active: true },
+        { id: 'o2', name: 'GPay', ledgerId: 'b2', active: false },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage(<ReceiptEntryPage />);
+
+    await waitFor(() => expect(shown(/received into/i)).not.toBe(''));
+    await choose(user, /payment mode/i, /Online/);
+    await waitFor(() => expect(shown(/^method$/i)).toBe('PhonePe'));
+    await waitFor(() => expect(shown(/received into/i)).toContain('Wallet bank'));
+  });
+
   it('starts on the account the firm mostly pays, or receives from', async () => {
     setMatchingMedia();
     useSettings.setState({ defaultDebitAccountId: 'l4', defaultCreditAccountId: 'l2' });

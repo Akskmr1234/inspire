@@ -45,6 +45,10 @@ function sampleDocument(
     number: 'SL/2026/0042',
     date: today(),
     reference: 'PO-7781',
+    against:
+      type === 'salesReturn' || type === 'purchaseReturn'
+        ? { number: 'SL/2026/0031', date: today() }
+        : null,
     narration: t('printing.sample.narration'),
     currency: 'QAR',
     partyLabel: voucher ? (type === 'payment' ? 'paidTo' : 'receivedFrom') : 'billTo',

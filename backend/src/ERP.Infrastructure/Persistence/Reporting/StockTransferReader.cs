@@ -40,6 +40,7 @@ public sealed class StockTransferReader : IStockTransferReader
         List<StockTransferRequest> rows = await requests
             .Include(request => request.Lines)
             .OrderByDescending(request => request.Date)
+            .ThenByDescending(request => request.CreatedAtUtc)
             .ThenByDescending(request => request.Number)
             .AsNoTracking()
             .ToListAsync(cancellationToken);

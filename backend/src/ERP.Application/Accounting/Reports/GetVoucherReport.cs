@@ -61,6 +61,7 @@ public sealed record GetVoucherReportQuery(
 /// <param name="DebitLedgers">The ledgers debited, by name, in line order.</param>
 /// <param name="CreditLedgers">The ledgers credited, by name, in line order.</param>
 /// <param name="Origin">The transaction that wrote it, or null where it was entered by hand.</param>
+/// <param name="EnteredAt">When it was entered, which orders the vouchers of one day.</param>
 public sealed record VoucherReportLine(
     Guid VoucherId,
     DateOnly Date,
@@ -75,7 +76,8 @@ public sealed record VoucherReportLine(
     decimal BaseAmount,
     string? DebitLedgers = null,
     string? CreditLedgers = null,
-    VoucherOrigin? Origin = null);
+    VoucherOrigin? Origin = null,
+    DateTimeOffset? EnteredAt = null);
 
 /// <summary>The voucher report.</summary>
 /// <param name="From">The first date included.</param>
@@ -221,12 +223,14 @@ public sealed class GetVoucherReportQueryHandler
         decimal totalBaseAmount = 0m;
         HashSet<string> currencies = new(StringComparer.Ordinal);
 
-        // Most recent first, then by document number: a register is usually opened to
-        // find something recent, and paging from the newest end is what a reader
-        // expects. Number breaks ties within a day so the order is stable across
-        // requests rather than left to the database.
+        // Most recent first, the last entered of a day at its top: a register is usually
+        // opened to find something recent. By number a day's vouchers stood in the order
+        // of their kinds' letters, a cash payment above the bank payment made after it.
+        // The number breaks what ties are left, so the order is stable across requests
+        // rather than left to the database.
         foreach (VoucherReportLine row in rows
             .OrderByDescending(r => r.Date)
+            .ThenByDescending(r => r.EnteredAt)
             .ThenByDescending(r => r.VoucherNumber, StringComparer.Ordinal))
         {
             vouchers.Add(row);

@@ -84,6 +84,9 @@ const ledger = (
 /** Whether the customer's receipts are set against bills. */
 let billWise = false;
 
+/** How the receipt says it was paid; null on one saved without saying. */
+let paidBy: string | null = 'Cash';
+
 const detail = (
   voucherId: string,
   over: Record<string, unknown>,
@@ -148,7 +151,7 @@ vi.mock('@/lib/api', async () => {
       }
       if (path.startsWith('/accounting/vouchers/open-bills')) return Promise.resolve([]);
       if (path === `/accounting/vouchers/${RECEIPT}`)
-        return Promise.resolve(detail(RECEIPT, {}));
+        return Promise.resolve(detail(RECEIPT, { paymentMode: paidBy }));
       if (path === `/accounting/vouchers/${JOURNAL}`) {
         return Promise.resolve(
           detail(JOURNAL, {
@@ -191,6 +194,7 @@ const rowOf = (number: string): HTMLElement => {
 beforeEach(() => {
   sent.length = 0;
   billWise = false;
+  paidBy = 'Cash';
   setMatchingMedia();
 });
 
@@ -298,4 +302,32 @@ describe('a voucher opened by its address', () => {
       expect(lines.some((line) => Array.isArray(line.billReferences))).toBe(isBillWise);
     },
   );
+
+  it.each([
+    ['Cheque', 'Cheque'],
+    [null, ''],
+  ])('leaves how it was paid as saved (%s)', async (mode, box) => {
+    paidBy = mode;
+    const user = userEvent.setup();
+    renderPage(
+      <Routes>
+        <Route path="/accounting/receipts/:voucherId" element={<ReceiptEntryPage />} />
+        <Route path="/accounting/receipts" element={<p>the receipts list</p>} />
+      </Routes>,
+      `/accounting/receipts/${RECEIPT}`,
+    );
+
+    const shown = await screen.findByRole<HTMLInputElement>('combobox', {
+      name: 'Payment mode',
+    });
+    expect(shown.value).toBe(box);
+    if (mode !== null) return;
+
+    // It used to be saved as paid in cash, whichever account it went through.
+    expect(shown.placeholder).toBe('Not stated');
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes' }));
+    await screen.findByText('the receipts list');
+    expect(sent[0]?.body['paymentMode']).toBeNull();
+  });
 });

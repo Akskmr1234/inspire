@@ -69,8 +69,12 @@ public sealed class StockDocumentReader : IStockDocumentReader
                     && invoice.Status != Domain.Purchase.PurchaseInvoiceStatus.Cancelled));
         }
 
+        // Newest first, the last entered of a day at its top. By number, a day's documents
+        // stood in the order of their kinds' letters: a transfer above whatever was
+        // entered after it.
         var rows = await documents
             .OrderByDescending(document => document.Date)
+            .ThenByDescending(document => document.CreatedAtUtc)
             .ThenByDescending(document => document.Number)
             .Select(document => new
             {

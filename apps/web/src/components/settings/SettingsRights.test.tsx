@@ -36,18 +36,20 @@ describe('settings for somebody who may only read them', () => {
     expect(boxes().filter((box) => !box.matches(':disabled'))).toEqual([]);
   });
 
-  it('leave this browser’s own rows a page, and tell the firm nothing of it', () => {
+  it('leave this browser’s own rows a page, and tell the firm nothing of it', async () => {
     vi.useFakeTimers();
     useSettings.setState({ sync: 'firm' });
     asked.length = 0;
 
     useSettings.getState().update({ pageSize: 40 });
-    vi.advanceTimersByTime(5000);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(asked).toEqual([]);
 
     useSettings.getState().update({ allowHold: true });
-    vi.advanceTimersByTime(5000);
-    expect(asked).toEqual(['PUT /settings/preferences']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked.filter((call) => !call.startsWith('GET'))).toEqual([
+      'PUT /settings/preferences',
+    ]);
     vi.useRealTimers();
     useSettings.setState({ sync: 'local' });
   });

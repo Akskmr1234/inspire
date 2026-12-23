@@ -284,6 +284,13 @@ function RoleEditor({
     },
   });
 
+  // A role may be one more on top of another, and so rightly show no menus of its own;
+  // but forgotten, somebody given only this one signs in to an empty menu.
+  const askAndSave = (): void => {
+    if (!restricts || menus.size > 0 || window.confirm(t('roles.noMenusConfirm')))
+      save.mutate();
+  };
+
   const remove = useMutation<void, ApiError>({
     mutationFn: () => deleteRole(role?.roleId ?? ''),
     onSuccess: () => {
@@ -410,7 +417,7 @@ function RoleEditor({
           <button
             type="button"
             disabled={save.isPending || name.trim() === ''}
-            onClick={() => save.mutate()}
+            onClick={askAndSave}
             className="btn-primary btn-sm"
           >
             {save.isPending ? t('common.saving') : t('common.save')}

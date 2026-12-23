@@ -74,6 +74,7 @@ public sealed class RmaReader : IRmaReader
         List<Rma> rows = await rmas
             .Include(rma => rma.Lines)
             .OrderByDescending(rma => rma.Date)
+            .ThenByDescending(rma => rma.CreatedAtUtc)
             .ThenByDescending(rma => rma.Number)
             .Take(ListLimit)
             .AsNoTracking()

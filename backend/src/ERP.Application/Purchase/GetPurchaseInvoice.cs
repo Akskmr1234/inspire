@@ -92,6 +92,10 @@ public sealed record PurchaseInvoiceChargeDetail(
 /// <param name="PaymentReference">The payment's own reference.</param>
 /// <param name="PaymentVoucherId">The payment posting raised, once posted.</param>
 /// <param name="OnlinePaymentType">How an online payment was made.</param>
+/// <param name="ReturnsInvoiceNumber">The number of the purchase a return is against.</param>
+/// <param name="ReturnsInvoiceDate">The date of the purchase a return is against.</param>
+/// <param name="ReturnsSupplierInvoiceNumber">The supplier's own number on that purchase.</param>
+/// <param name="ReturnsSupplierInvoiceDate">The date on the supplier's own invoice.</param>
 public sealed record PurchaseInvoiceDetail(
     PurchaseInvoiceResponse Header,
     DateOnly Date,
@@ -115,7 +119,11 @@ public sealed record PurchaseInvoiceDetail(
     Guid? PaidFromLedgerId = null,
     string? PaymentReference = null,
     Guid? PaymentVoucherId = null,
-    string? OnlinePaymentType = null);
+    string? OnlinePaymentType = null,
+    string? ReturnsInvoiceNumber = null,
+    DateOnly? ReturnsInvoiceDate = null,
+    string? ReturnsSupplierInvoiceNumber = null,
+    DateOnly? ReturnsSupplierInvoiceDate = null);
 
 /// <summary>Handles <see cref="GetPurchaseInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -167,6 +175,12 @@ public sealed class GetPurchaseInvoiceQueryHandler
         IReadOnlyDictionary<int, ReturnedGoods.Taken> returned = await PurchaseReturns.ByLineAsync(
             _invoices, invoice, cancellationToken);
 
+        // A debit note says which purchase it takes from: by the firm's number for whoever
+        // reads it here, and by the supplier's own for the supplier it goes to.
+        PurchaseInvoice? original = invoice.ReturnsInvoiceId is { } originalId
+            ? await _invoices.FindAsync(originalId, cancellationToken)
+            : null;
+
         return Result.Success(new PurchaseInvoiceDetail(
             CreatePurchaseInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -217,7 +231,11 @@ public sealed class GetPurchaseInvoiceQueryHandler
             invoice.PaidFromLedgerId?.Value,
             invoice.PaymentReference,
             invoice.PaymentVoucherId?.Value,
-            invoice.OnlinePaymentType));
+            invoice.OnlinePaymentType,
+            original?.Number,
+            original?.Date,
+            original?.SupplierInvoiceNumber,
+            original?.SupplierInvoiceDate));
     }
 
     /// <summary>How many of a line have gone back, counted as the line counts them.</summary>

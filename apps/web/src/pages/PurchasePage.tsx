@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
@@ -71,7 +71,7 @@ import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { getStockDocument, StockDocumentType } from '@/lib/stock';
-import type { PagedResult } from '@/lib/sales';
+import { paidThroughBank, type PagedResult } from '@/lib/sales';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
   useChargesAddable,
@@ -312,6 +312,14 @@ export function PurchasePage({
     };
 
   const taxOn = useTaxOn();
+  /** How a purchase on the list was paid for, in words. */
+  const paymentOf = (row: PurchaseInvoiceSummary): string =>
+    purchasePaymentLabel(
+      row.paymentMode ?? PurchasePaymentMode.credit,
+      t,
+      row.onlinePaymentType,
+    );
+
   const allColumns: readonly GridColumn<PurchaseInvoiceSummary>[] = [
     {
       key: 'number',
@@ -380,8 +388,19 @@ export function PurchasePage({
       key: 'paymentMode',
       yields: 5,
       header: t('purchase.paymentMode'),
-      value: (row) =>
-        purchasePaymentLabel(row.paymentMode ?? PurchasePaymentMode.credit, t),
+      value: paymentOf,
+      render: (row) => (
+        <StatusBadge
+          tone={
+            row.paymentMode === PurchasePaymentMode.cash
+              ? 'success'
+              : paidThroughBank(row.paymentMode ?? PurchasePaymentMode.credit)
+                ? 'info'
+                : 'neutral'
+          }
+          label={paymentOf(row)}
+        />
+      ),
     },
     {
       key: 'amountPaid',
@@ -405,9 +424,12 @@ export function PurchasePage({
       ),
     },
   ];
-  const columns = taxOn
-    ? allColumns
-    : allColumns.filter((column) => column.key !== 'taxable' && column.key !== 'tax');
+  // A return takes no payment, so its list doesn't call each of them "Credit".
+  const without = new Set([
+    ...(taxOn ? [] : ['taxable', 'tax']),
+    ...(isReturn ? ['paymentMode', 'amountPaid'] : []),
+  ]);
+  const columns = allColumns.filter((column) => !without.has(column.key));
 
   const controls = (
     <div className="filter-grid">
@@ -2204,7 +2226,7 @@ function LineRow({
               )}
 
               {needsSerials && (
-                <div className="self-end">
+                <div className="flex min-h-8 items-center self-end">
                   <SerialLineSummary
                     chosen={splitSerials(line.serialNumbers)}
                     quantity={wanted}
@@ -2290,7 +2312,10 @@ function DocumentDialog({
   });
 
   const document = query.data;
-  const may = useMay(purchaseRight(document?.kind === PurchaseDocumentKind.return));
+  const isReturn = document?.kind === PurchaseDocumentKind.return;
+  const may = useMay(purchaseRight(isReturn));
+  const mayInvoices = useMay(purchaseRight(false));
+  const godownsOn = useGodownsOn();
   const supplier = suppliers.data?.find(
     (candidate) => candidate.supplierId === document?.supplierLedgerId,
   );
@@ -2331,7 +2356,10 @@ function DocumentDialog({
       {document && (
         <>
           <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-            <Detail label={t('purchase.documentNumber')} value={document.header.number} />
+            <Detail
+              label={t(isReturn ? 'purchase.returnNo' : 'purchase.documentNumber')}
+              value={document.header.number}
+            />
             <Detail label={t('purchase.date')} value={document.date} />
             <Detail
               label={t('purchase.supplier')}
@@ -2343,10 +2371,12 @@ function DocumentDialog({
                     : '—'
               }
             />
-            <Detail
-              label={t('purchase.warehouse')}
-              value={warehouse ? warehouse.name : warehouses.isPending ? '…' : '—'}
-            />
+            {godownsOn && (
+              <Detail
+                label={t('purchase.warehouse')}
+                value={warehouse ? warehouse.name : warehouses.isPending ? '…' : '—'}
+              />
+            )}
             {/* The one field on this panel that is a state rather than a fact, so it
                 gets the badge the list uses rather than the mono type the rest do. */}
             <div>
@@ -2360,14 +2390,68 @@ function DocumentDialog({
               </div>
             </div>
             <Detail label={t('purchase.currency')} value={document.currency} />
-            <Detail
-              label={t('purchase.supplierInvoice')}
-              value={document.supplierInvoiceNumber ?? '—'}
-            />
-            <Detail
-              label={t('purchase.supplierInvoiceDate')}
-              value={document.supplierInvoiceDate ?? '—'}
-            />
+            {document.returnsInvoiceNumber && (
+              <Detail
+                label={t('purchase.againstInvoice')}
+                value={
+                  <>
+                    {mayInvoices('view') ? (
+                      <Link
+                        to={`/purchase/invoices?open=${document.returnsInvoiceId}`}
+                        className="cell-link"
+                      >
+                        {document.returnsInvoiceNumber}
+                      </Link>
+                    ) : (
+                      document.returnsInvoiceNumber
+                    )}
+                    {document.returnsInvoiceDate && ` · ${document.returnsInvoiceDate}`}
+                  </>
+                }
+              />
+            )}
+            {/* Every purchase names the supplier's own invoice; a return may name none. */}
+            {(!isReturn || document.supplierInvoiceNumber) && (
+              <Detail
+                label={t('purchase.supplierInvoice')}
+                value={document.supplierInvoiceNumber ?? '—'}
+              />
+            )}
+            {(!isReturn || document.supplierInvoiceDate) && (
+              <Detail
+                label={t('purchase.supplierInvoiceDate')}
+                value={document.supplierInvoiceDate ?? '—'}
+              />
+            )}
+            {!isReturn && (
+              <Detail
+                label={t('purchase.paymentMode')}
+                value={purchasePaymentLabel(
+                  document.paymentMode ?? PurchasePaymentMode.credit,
+                  t,
+                  document.onlinePaymentType,
+                )}
+              />
+            )}
+            {(document.amountPaid ?? 0) > 0 && (
+              <Detail
+                label={t('purchase.paidNow')}
+                value={moneyAlways(document.amountPaid ?? 0)}
+              />
+            )}
+            {document.paymentReference && (
+              <Detail
+                label={t('sales.paymentReference')}
+                value={document.paymentReference}
+              />
+            )}
+            {document.narration && (
+              <Detail
+                label={t('purchase.narration')}
+                value={document.narration}
+                className="sm:col-span-3"
+              />
+            )}
           </div>
 
           <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
@@ -2401,7 +2485,7 @@ function DocumentDialog({
                         </span>
                         {line.expiresOn && (
                           <span className="block text-xs text-ink-muted">
-                            {t('purchase.expiresOn')} {line.expiresOn}
+                            {t('purchase.expiresOn')} <bdi>{line.expiresOn}</bdi>
                           </span>
                         )}
                         {line.serialNumbers.length > 0 && (
@@ -2568,12 +2652,14 @@ function statusTone(status: number): StatusTone {
 function Detail({
   label,
   value,
+  className,
 }: {
   readonly label: string;
-  readonly value: string;
+  readonly value: React.ReactNode;
+  readonly className?: string;
 }): React.JSX.Element {
   return (
-    <div>
+    <div className={className}>
       <span className="text-xs text-ink-muted">{label}</span>
       <div className="tabular-nums text-ink">{value}</div>
     </div>
@@ -2629,9 +2715,18 @@ function PurchasePrint({
 }
 
 /** How a purchase was paid for, in words. */
-function purchasePaymentLabel(mode: number, t: (key: string) => string): string {
+function purchasePaymentLabel(
+  mode: number,
+  t: (key: string) => string,
+  onlineType?: string | null,
+): string {
   if (mode === PurchasePaymentMode.cash) return t('paymentModes.cash');
   if (mode === PurchasePaymentMode.card) return t('paymentModes.card');
-  if (mode === PurchasePaymentMode.online) return t('paymentModes.online');
+  if (mode === PurchasePaymentMode.online) {
+    return onlineType
+      ? `${t('paymentModes.online')} · ${onlineType}`
+      : t('paymentModes.online');
+  }
+
   return t('paymentModes.credit');
 }

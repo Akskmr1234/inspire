@@ -628,7 +628,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                       )}
                       {row.expiresOn && (
                         <span className="block text-xs whitespace-nowrap text-ink-muted">
-                          {t('stock.expiresOn')} {row.expiresOn}
+                          {t('stock.expiresOn')} <bdi>{row.expiresOn}</bdi>
                         </span>
                       )}
                     </td>

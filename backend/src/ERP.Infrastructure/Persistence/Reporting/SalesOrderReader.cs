@@ -45,6 +45,7 @@ public sealed class SalesOrderReader : ISalesOrderReader
 
         List<SalesOrderId> ids = await matching
             .OrderByDescending(order => order.Date)
+            .ThenByDescending(order => order.CreatedAtUtc)
             .ThenByDescending(order => order.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)

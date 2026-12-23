@@ -10,6 +10,7 @@ import {
 import type { BranchSummary } from '@/lib/branches';
 import { listMyFirms, type FirmSummary } from '@/lib/firms';
 import { useSessionGrants } from '@/lib/useSessionGrants';
+import { settleSettings } from '@/stores/settings';
 
 /**
  * The firm the session works in, in the top bar, for someone who may work in more
@@ -41,8 +42,11 @@ export function FirmSwitcher({
             (candidate) => candidate.firmId === event.target.value,
           );
           if (!firm) return;
-          chooseFirm(firm.firmId, firm.branches[0]?.branchId ?? null);
-          window.location.reload();
+          // A setting changed a moment ago is still this firm's to keep.
+          void settleSettings().then(() => {
+            chooseFirm(firm.firmId, firm.branches[0]?.branchId ?? null);
+            window.location.reload();
+          });
         }}
         className={
           wide

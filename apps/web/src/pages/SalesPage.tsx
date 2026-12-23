@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { TerritoryKind, useTerritories } from '@/lib/places';
 import { CreditLimitPolicy, getPolicies, type FirmPolicies } from '@/lib/policies';
 import { isHeldForApproval } from '@/lib/approvals';
@@ -3865,11 +3865,13 @@ function LineRow({
               )}
 
               {needsSerials && (
-                <SerialLineSummary
-                  chosen={line.serialNumbers}
-                  quantity={wanted}
-                  onOpen={() => setPickerOpen(true)}
-                />
+                <div className="flex min-h-8 items-center self-end">
+                  <SerialLineSummary
+                    chosen={line.serialNumbers}
+                    quantity={wanted}
+                    onOpen={() => setPickerOpen(true)}
+                  />
+                </div>
               )}
             </div>
           </td>
@@ -3965,9 +3967,20 @@ function DocumentDialog({
     queryFn: () => listProducts('', '', false),
   });
 
+  const areas = useTerritories(TerritoryKind.area);
+  const routes = useTerritories(TerritoryKind.route);
+  const godownsOn = useGodownsOn();
+
   const document = query.data;
   const may = useMay(salesRight(document !== undefined && isReturn(document.kind)));
+  const mayInvoices = useMay(salesRight(false));
   const printing = activeTab === 'print' && may('print');
+
+  const warehouseName = warehouses.data?.find(
+    (warehouse) => warehouse.id === document?.warehouseId,
+  )?.name;
+  const areaName = areas.find((area) => area.id === document?.areaId)?.name;
+  const routeName = routes.find((route) => route.id === document?.routeId)?.name;
 
   const matchedCustomer = useMemo(
     () =>
@@ -4075,6 +4088,40 @@ function DocumentDialog({
                   </div>
                 </div>
                 <Detail label={t('sales.currency')} value={document.currency} />
+                {document.returnsInvoiceNumber && (
+                  <Detail
+                    label={t('sales.againstInvoice')}
+                    value={
+                      <>
+                        {mayInvoices('view') ? (
+                          <Link
+                            to={`/sales/invoices?open=${document.returnsInvoiceId}`}
+                            className="cell-link"
+                          >
+                            {document.returnsInvoiceNumber}
+                          </Link>
+                        ) : (
+                          document.returnsInvoiceNumber
+                        )}
+                        {document.returnsInvoiceDate &&
+                          ` · ${document.returnsInvoiceDate}`}
+                      </>
+                    }
+                  />
+                )}
+                {godownsOn && warehouseName && (
+                  <Detail label={t('sales.warehouse')} value={warehouseName} />
+                )}
+                {/* A sale with no reference of its own takes its number, and a return often the
+                    number of its sale: both are above already. */}
+                {document.referenceNumber &&
+                  document.referenceNumber !== document.header.number &&
+                  document.referenceNumber !== document.returnsInvoiceNumber && (
+                    <Detail
+                      label={t('sales.referenceNo')}
+                      value={document.referenceNumber}
+                    />
+                  )}
                 {document.billingName && (
                   <Detail label={t('sales.billingName')} value={document.billingName} />
                 )}
@@ -4090,6 +4137,20 @@ function DocumentDialog({
                     value={document.billingAddress}
                   />
                 )}
+                {ledgerName(document.salesmanLedgerId) && (
+                  <Detail
+                    label={t('sales.salesman')}
+                    value={ledgerName(document.salesmanLedgerId) ?? ''}
+                  />
+                )}
+                {ledgerName(document.billingManLedgerId) && (
+                  <Detail
+                    label={t('sales.billingman')}
+                    value={ledgerName(document.billingManLedgerId) ?? ''}
+                  />
+                )}
+                {areaName && <Detail label={t('sales.area')} value={areaName} />}
+                {routeName && <Detail label={t('sales.route')} value={routeName} />}
                 {ledgerName(document.driverLedgerId) && (
                   <Detail
                     label={t('sales.driver')}
@@ -4126,6 +4187,13 @@ function DocumentDialog({
                     value={document.paymentReference}
                   />
                 )}
+                {document.narration && (
+                  <Detail
+                    label={t('invoice.narration')}
+                    value={document.narration}
+                    className="sm:col-span-3"
+                  />
+                )}
               </div>
 
               <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
@@ -4156,8 +4224,12 @@ function DocumentDialog({
                               <span className="block text-xs text-ink-muted">
                                 {t('stock.batch')}{' '}
                                 <span className="font-mono">{line.batchNumber}</span>
-                                {line.expiresOn &&
-                                  ` · ${t('stock.expiresOn')} ${line.expiresOn}`}
+                                {line.expiresOn && (
+                                  <>
+                                    {' · '}
+                                    {t('stock.expiresOn')} <bdi>{line.expiresOn}</bdi>
+                                  </>
+                                )}
                               </span>
                             )}
                             {(line.serialNumbers ?? []).length > 0 && (
@@ -4347,12 +4419,14 @@ function statusTone(status: number): StatusTone {
 function Detail({
   label,
   value,
+  className,
 }: {
   readonly label: string;
-  readonly value: string;
+  readonly value: React.ReactNode;
+  readonly className?: string;
 }): React.JSX.Element {
   return (
-    <div>
+    <div className={className}>
       <span className="text-xs text-ink-muted">{label}</span>
       <div className="tabular-nums text-ink">{value}</div>
     </div>

@@ -43,6 +43,8 @@ export interface PurchaseInvoiceSummary {
   readonly paymentMode?: number;
   /** What was paid with it. */
   readonly amountPaid?: number;
+  /** How an online payment was made. */
+  readonly onlinePaymentType?: string | null;
 }
 
 /** One tax head as it was charged on a line. */
@@ -126,6 +128,14 @@ export interface PurchaseInvoiceDetail {
   readonly onlinePaymentType?: string | null;
   /** The receipt note it bills, whose goods had already come in. */
   readonly receiptNoteId?: string | null;
+  /** The number of the purchase a return is against. */
+  readonly returnsInvoiceNumber?: string | null;
+  /** The date of the purchase a return is against. */
+  readonly returnsInvoiceDate?: string | null;
+  /** The supplier's own number on that purchase. */
+  readonly returnsSupplierInvoiceNumber?: string | null;
+  /** The date on the supplier's own invoice. */
+  readonly returnsSupplierInvoiceDate?: string | null;
 }
 
 /** What posting produced. */

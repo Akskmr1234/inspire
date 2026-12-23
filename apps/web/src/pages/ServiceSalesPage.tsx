@@ -121,7 +121,7 @@ export function ServiceSalesPage(): React.JSX.Element {
       render: (row) => (
         <button
           type="button"
-          className="font-medium text-brand-700 hover:underline dark:text-brand-300"
+          className="cell-link"
           onClick={() => void navigate(`${LIST}/${row.id}`)}
         >
           {row.number}
@@ -837,7 +837,10 @@ function ServiceSaleForm({
       <div className="card card-body space-y-4">
         {/* The header: what the bill is, who it is to, and how it is paid. */}
         <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-2/40 p-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-          <Field label={t('serviceSales.invoiceNo')}>
+          {/* The job's own number until it is billed, and the bill's from then on. */}
+          <Field
+            label={t(invoiceNumber ? 'serviceSales.invoiceNo' : 'serviceSales.jobNo')}
+          >
             <input
               readOnly
               value={invoiceNumber ?? card?.summary.number ?? t('numbering.issuedOnSave')}
@@ -1155,14 +1158,16 @@ function ServiceSaleForm({
               <table className="line-table">
                 <thead className="bg-surface-2">
                   <tr>
-                    <th className="line-product px-2 py-2 text-start">
+                    <th className="line-product w-[42%] px-2 py-2 text-start">
                       {t('serviceSales.product')}
                     </th>
+                    {/* The warehouse is the one chosen above and the code opens the
+                        product's own box: shown again only where there is room. */}
                     {godownsOn && (
-                      <th className="px-2 py-2 text-start">{t('service.godown')}</th>
+                      <th className="px-2 py-2 text-start @max-[56rem]/lines:hidden">
+                        {t('service.godown')}
+                      </th>
                     )}
-                    {/* The product's own box opens with its code: beside it only where
-                        there is room for both. */}
                     <th className="px-2 py-2 text-start @max-[56rem]/lines:hidden">
                       {t('serviceSales.code')}
                     </th>
@@ -1199,7 +1204,7 @@ function ServiceSaleForm({
                         {godownsOn && (
                           <td
                             data-label={t('service.godown')}
-                            className="px-2 py-1 text-ink-muted"
+                            className="px-2 py-1 text-ink-muted @max-[56rem]/lines:hidden"
                           >
                             {product ? godownName : ''}
                           </td>
@@ -1277,7 +1282,8 @@ function ServiceSaleForm({
                 </tbody>
                 <tfoot className="bg-surface-2 font-semibold">
                   <tr className="border-t border-line">
-                    <td colSpan={godownsOn ? 2 : 1} />
+                    <td />
+                    {godownsOn && <td className="@max-[56rem]/lines:hidden" />}
                     <td className="@max-[56rem]/lines:hidden" />
                     <td
                       data-label={t('serviceSales.qty')}

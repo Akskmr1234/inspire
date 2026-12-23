@@ -149,4 +149,22 @@ describe('who may change it', () => {
     await waitFor(() => expect(deleteRole).toHaveBeenCalledWith('r1'));
     confirm.mockRestore();
   });
+
+  it('asks before saving one that shows no menus', async () => {
+    roles = [role({ restrictsMenu: true })];
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    await open();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/No menus are ticked/);
+    expect(updateRole).not.toHaveBeenCalled();
+
+    // Every permitted menu is not none of them.
+    await user.click(tick('All permitted menus'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateRole.mock.calls[0]?.[1].menuCodes).toBeNull());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
 });

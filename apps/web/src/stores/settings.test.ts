@@ -14,7 +14,10 @@ const { FIRMS, here } = vi.hoisted(() => ({
   ],
   here: {
     firm: 'f2',
+    user: 'u1',
     held: null as string | null,
+    /** What the server answers a save with, where it does not take it. */
+    refuses: null as Error | null,
     tax: null as { regime: number; stateCode: string | null } | null,
   },
 }));
@@ -24,22 +27,33 @@ vi.mock('@/lib/api', async () => {
   return {
     ...actual,
     currentFirmId: () => here.firm,
-    request: vi.fn(async (path: string) => {
-      if (path === '/platform/firms/mine') return FIRMS;
-      if (path === '/settings/tax') return here.tax ?? {};
-      return { value: here.held };
-    }),
+    currentUserId: () => here.user,
+    request: vi.fn(
+      async (
+        path: string,
+        options?: { readonly method?: string; readonly body?: unknown },
+      ) => {
+        if (path === '/platform/firms/mine') return FIRMS;
+        if (path === '/settings/tax') return here.tax ?? {};
+        if (options?.method === 'PUT') {
+          if (here.refuses) throw here.refuses;
+          here.held = (options.body as { value: string }).value;
+          return undefined;
+        }
+        return { value: here.held };
+      },
+    ),
   };
 });
 
-const { useSettings } = await import('@/stores/settings');
-const { request } = await import('@/lib/api');
+const { settleSettings, useSettings } = await import('@/stores/settings');
+const { ApiError, request } = await import('@/lib/api');
 
 /** What was sent to be kept as the firm's settings. */
 function kept(): Record<string, unknown> | null {
   const put = vi
     .mocked(request)
-    .mock.calls.find(
+    .mock.calls.findLast(
       ([, options]) => (options as { method?: string } | undefined)?.method === 'PUT',
     );
   const value = (put?.[1] as { body: { value: string } } | undefined)?.body.value;
@@ -51,14 +65,19 @@ beforeEach(() => {
   vi.mocked(request).mockClear();
   localStorage.clear();
   here.firm = 'f2';
+  here.user = 'u1';
   here.held = null;
+  here.refuses = null;
   here.tax = null;
   // Local first: putting back a firm's settings would save them as that firm's.
   useSettings.setState({ sync: 'local' });
   useSettings.getState().reset();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Nothing one test left to be saved goes out with the next one's.
+  here.refuses = null;
+  await vi.advanceTimersByTimeAsync(60_000);
   vi.useRealTimers();
 });
 
@@ -128,6 +147,122 @@ it('takes a firm’s own settings as they were saved', async () => {
     enableDriver: false,
   });
   expect(kept()).toBeNull();
+});
+
+describe('a change to the firm’s settings', () => {
+  /** What the firm has, opened here. */
+  async function opened(held: Record<string, unknown>): Promise<void> {
+    here.held = JSON.stringify(held);
+    await useSettings.getState().hydrate();
+    vi.mocked(request).mockClear();
+  }
+
+  it('is saved over what another counter changed since, and takes that up', async () => {
+    await opened({ salesRoundTo: 0, enableDriver: false });
+    // Switched on at the next counter, after this one read the settings.
+    here.held = JSON.stringify({ salesRoundTo: 0, enableDriver: true });
+
+    useSettings.getState().update({ salesRoundTo: 0.25 });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(kept()).toMatchObject({ salesRoundTo: 0.25, enableDriver: true });
+    expect(useSettings.getState()).toMatchObject({
+      salesRoundTo: 0.25,
+      enableDriver: true,
+    });
+  });
+
+  it('survives the page being closed on it', async () => {
+    await opened({ salesRoundTo: 0 });
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    expect(kept()).toBeNull();
+
+    // The next visit, which reads the firm's copy over this browser's.
+    await useSettings.getState().hydrate();
+    expect(useSettings.getState().salesRoundTo).toBe(0.5);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(kept()).toMatchObject({ salesRoundTo: 0.5 });
+
+    // Saved now, it is not brought back over what is decided later.
+    here.held = JSON.stringify({ salesRoundTo: 1 });
+    await useSettings.getState().hydrate();
+    expect(useSettings.getState().salesRoundTo).toBe(1);
+  });
+
+  it('is never sent to another firm, nor for another person', async () => {
+    await opened({ salesRoundTo: 0 });
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    here.firm = 'f1';
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(kept()).toBeNull();
+
+    await opened({ salesRoundTo: 5 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useSettings.getState().salesRoundTo).toBe(5);
+
+    here.firm = 'f2';
+    here.user = 'u2';
+    await opened({ salesRoundTo: 0 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useSettings.getState().salesRoundTo).toBe(0);
+    expect(kept()).toBeNull();
+  });
+
+  it('goes out at once where the session is about to leave the firm', async () => {
+    await opened({ salesRoundTo: 0 });
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    await settleSettings();
+
+    expect(kept()).toMatchObject({ salesRoundTo: 0.5 });
+  });
+
+  it('is kept and tried again where the server is out of reach', async () => {
+    await opened({ salesRoundTo: 0 });
+    here.refuses = new TypeError('Failed to fetch');
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useSettings.getState()).toMatchObject({ sync: 'unsent', salesRoundTo: 0.5 });
+
+    // Changed again meanwhile: both go out together.
+    useSettings.getState().update({ enableDriver: true });
+    here.refuses = null;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(useSettings.getState().sync).toBe('firm');
+    expect(JSON.parse(here.held ?? '{}')).toMatchObject({
+      salesRoundTo: 0.5,
+      enableDriver: true,
+    });
+  });
+
+  it('is not tried again where the person may not change them', async () => {
+    await opened({ salesRoundTo: 0 });
+    here.refuses = new ApiError(403, 'forbidden', '');
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(useSettings.getState().sync).toBe('read-only');
+    expect(
+      vi
+        .mocked(request)
+        .mock.calls.filter(
+          ([, options]) => (options as { method?: string } | undefined)?.method === 'PUT',
+        ),
+    ).toHaveLength(1);
+  });
+
+  it('made while an earlier one is on its way is sent after it', async () => {
+    await opened({ salesRoundTo: 0 });
+    useSettings.getState().update({ salesRoundTo: 0.5, pageSize: 100 });
+    await vi.advanceTimersByTimeAsync(600);
+    useSettings.getState().update({ salesRoundTo: 1, pageSize: 50 });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(useSettings.getState()).toMatchObject({ salesRoundTo: 1, pageSize: 50 });
+    expect(JSON.parse(here.held ?? '{}')).toMatchObject({ salesRoundTo: 1 });
+    // How many rows a list shows stays with this browser.
+    expect(JSON.parse(here.held ?? '{}')).not.toHaveProperty('pageSize');
+  });
 });
 
 describe('the tax the firm’s books charge', () => {

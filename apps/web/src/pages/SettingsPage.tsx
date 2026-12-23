@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { PosSettings } from '@/components/settings/PosSettings';
 import { BranchSettings } from '@/components/settings/BranchSettings';
 import { FirmSettings } from '@/components/settings/FirmSettings';
+import { SettingsNotice } from '@/components/settings/SettingsNotice';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { useSearchParams } from 'react-router-dom';
 import { LockedNotice } from '@/components/Locked';
@@ -77,9 +78,7 @@ export function SettingsPage(): React.JSX.Element {
       <PageHeading title={t('settings.title')} />
 
       <LockedNotice right="platform:setting:edit" />
-      {sync === 'read-only' && (
-        <p className="alert-warn text-sm">{t('settings.storedReadOnly')}</p>
-      )}
+      <SettingsNotice />
 
       <PageTabs
         tabs={tabs.map((value) => ({ value, label: t(`prefs.tabs.${value}`) }))}
@@ -104,7 +103,7 @@ export function SettingsPage(): React.JSX.Element {
       {tab === 'data' && <DataSettings />}
 
       {/* Only when something is out of the ordinary; who may not change them is told at the top. */}
-      {sync !== 'firm' && sync !== 'read-only' && (
+      {sync === 'local' && (
         <p className="alert-warn text-xs">{t('settings.storedLocally')}</p>
       )}
     </section>

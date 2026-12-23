@@ -53,6 +53,24 @@ public sealed class GetVoucherReportTests
     }
 
     [Fact]
+    public async Task The_last_entered_of_a_day_comes_first_whatever_its_number()
+    {
+        // By number, a cash payment stood above the bank payment made after it, and
+        // number 10000 below number 9999.
+        Fixture fixture = new();
+        DateOnly day = new(2026, 5, 1);
+        DateTimeOffset noon = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        fixture.Add("CP/2026/9999", day, amount: 100m, enteredAt: noon);
+        fixture.Add("BP/2026/0001", day, amount: 300m, enteredAt: noon.AddHours(2));
+        fixture.Add("CP/2026/10000", day, amount: 200m, enteredAt: noon.AddHours(1));
+
+        VoucherReportResponse report = (await fixture.Handle()).Value;
+
+        report.Vouchers.Select(v => v.VoucherNumber).ShouldBe(
+            ["BP/2026/0001", "CP/2026/10000", "CP/2026/9999"]);
+    }
+
+    [Fact]
     public async Task The_base_amounts_are_totalled()
     {
         Fixture fixture = new();
@@ -165,7 +183,8 @@ public sealed class GetVoucherReportTests
             VoucherType type = VoucherType.Journal,
             VoucherStatus status = VoucherStatus.Posted,
             string currency = "QAR",
-            decimal exchangeRate = 1m) =>
+            decimal exchangeRate = 1m,
+            DateTimeOffset? enteredAt = null) =>
             _rows.Add(new VoucherReportLine(
                 Guid.CreateVersion7(),
                 date,
@@ -177,7 +196,8 @@ public sealed class GetVoucherReportTests
                 currency,
                 exchangeRate,
                 amount,
-                amount * exchangeRate));
+                amount * exchangeRate,
+                EnteredAt: enteredAt));
 
         internal Task<Result<VoucherReportResponse>> Handle(
             GetVoucherReportQuery? query = null) =>

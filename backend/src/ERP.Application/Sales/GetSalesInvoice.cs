@@ -104,6 +104,8 @@ public sealed record SalesInvoiceChargeDetail(Guid LedgerId, decimal Amount, boo
 /// <param name="RouteId">The route the sale was made on.</param>
 /// <param name="DriverLedgerId">The employee who drove the goods out.</param>
 /// <param name="AgentLedgerId">The agent who brought the sale in.</param>
+/// <param name="ReturnsInvoiceNumber">The number of the invoice a return is against.</param>
+/// <param name="ReturnsInvoiceDate">The date of the invoice a return is against.</param>
 public sealed record SalesInvoiceDetail(
     SalesInvoiceResponse Header,
     DateOnly Date,
@@ -137,7 +139,9 @@ public sealed record SalesInvoiceDetail(
     Guid? AreaId = null,
     Guid? RouteId = null,
     Guid? DriverLedgerId = null,
-    Guid? AgentLedgerId = null);
+    Guid? AgentLedgerId = null,
+    string? ReturnsInvoiceNumber = null,
+    DateOnly? ReturnsInvoiceDate = null);
 
 /// <summary>Handles <see cref="GetSalesInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -222,6 +226,11 @@ public sealed class GetSalesInvoiceQueryHandler
         IReadOnlyDictionary<int, ReturnedGoods.Taken> returned = await SaleReturns.ByLineAsync(
             _invoices, invoice, cancellationToken);
 
+        // A credit note says which bill it takes from, by the number and date on it.
+        SalesInvoice? original = invoice.ReturnsInvoiceId is { } originalId
+            ? await _invoices.FindAsync(originalId, cancellationToken)
+            : null;
+
         return Result.Success(new SalesInvoiceDetail(
             CreateSalesInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -294,7 +303,9 @@ public sealed class GetSalesInvoiceQueryHandler
             invoice.AreaId?.Value,
             invoice.RouteId?.Value,
             invoice.DriverLedgerId?.Value,
-            invoice.AgentLedgerId?.Value));
+            invoice.AgentLedgerId?.Value,
+            original?.Number,
+            original?.Date));
     }
 
     /// <summary>How many of a line have come back, counted as the line counts them.</summary>

@@ -889,7 +889,7 @@ const en = {
     new: 'New stock entry',
     newOf: 'New {{type}}',
     save: 'Save',
-    saveAndPost: 'Save & Post',
+    saveAndPost: 'Save & post',
     post: 'Post',
     cancel: 'Cancel document',
     confirmCancel: 'Cancel and reverse',
@@ -1588,7 +1588,12 @@ const en = {
     allStatuses: 'All',
     none: 'No pending approvals.',
     request: 'Change request',
+    whatChanges: 'What changes',
+    nothingChanges: 'Nothing on it changes.',
+    item: 'Item',
+    now: 'Now',
     proposed: 'Proposed',
+    asProposed: 'As it would be',
     date: 'Date',
     product: 'Product',
     rate: 'Rate',
@@ -1604,7 +1609,7 @@ const en = {
     withdraw: 'Withdraw my request',
     reasonNeeded: 'Reason required.',
     approvedNotice: '{{number}} approved.',
-    rejectedNotice: '{{number}} rejected.',
+    rejectedNotice: '{{number}} refused.',
     withdrawnNotice: 'Withdrawn.',
   },
   quotations: {
@@ -2322,6 +2327,7 @@ const en = {
   purchase: {
     number: 'Number',
     documentNumber: 'Purchase no.',
+    returnNo: 'Return no.',
     numberAuto: 'Issued by the branch’s numbering series.',
     numberOnSave: 'Auto on save',
     noReturns: 'No returns.',
@@ -2404,7 +2410,7 @@ const en = {
     batchHint: 'From the carton',
     batchExisting: 'Batch',
     batchSellingRate: 'Batch selling rate',
-    batchSellingRateHint: 'Blank = product rate',
+    batchSellingRateHint: 'Product rate',
     expiresOn: 'Expires',
     serialsNamed: '{{named}}/{{wanted}} named',
     serialsHint: 'One number per line',
@@ -2654,6 +2660,8 @@ const en = {
     storedForFirm:
       'Shared by every workstation in this firm: a change here reaches every counter. Rows per page stays with this browser.',
     storedReadOnly: 'Admin only. Changes stay in this browser.',
+    notSavedYet:
+      'Your latest changes are not saved for the firm yet. They are kept in this browser and tried again by themselves.',
   },
   masterPicker: {
     add: {
@@ -3265,6 +3273,8 @@ const en = {
     savedNotice: 'Role {{name}} saved.',
     deletedNotice: 'Role {{name}} deleted.',
     deleteConfirm: 'Delete the role {{name}}?',
+    noMenusConfirm:
+      'No menus are ticked, so somebody with only this role sees an empty menu. Save it anyway?',
     notBelow: 'You can change only roles below your own.',
     verbs: {
       view: 'View',
@@ -3555,6 +3565,7 @@ const en = {
     number: 'No',
     date: 'Date',
     reference: 'Ref',
+    against: 'Against invoice',
     warehouse: 'Warehouse',
     item: 'Item',
     quantity: 'Qty',
@@ -5406,7 +5417,12 @@ const ar = {
     allStatuses: 'الكل',
     none: 'لا طلبات معلقة.',
     request: 'طلب تغيير',
+    whatChanges: 'ما الذي يتغيّر',
+    nothingChanges: 'لا يتغيّر فيه شيء.',
+    item: 'البند',
+    now: 'الآن',
     proposed: 'المقترح',
+    asProposed: 'كما سيصبح',
     date: 'التاريخ',
     product: 'المنتج',
     rate: 'السعر',
@@ -6142,6 +6158,7 @@ const ar = {
   purchase: {
     number: 'الرقم',
     documentNumber: 'رقم المستند',
+    returnNo: 'رقم المرتجع',
     numberAuto: 'يصدر من تسلسل ترقيم الفرع.',
     numberOnSave: 'تلقائي عند الحفظ',
     noReturns: 'لا مرتجعات.',
@@ -6224,7 +6241,7 @@ const ar = {
     batchHint: 'من العبوة',
     batchExisting: 'الدفعة',
     batchSellingRate: 'سعر بيع الدفعة',
-    batchSellingRateHint: 'فارغ = سعر المنتج',
+    batchSellingRateHint: 'سعر المنتج',
     expiresOn: 'تنتهي في',
     serialsNamed: 'سُمّي {{named}}/{{wanted}}',
     serialsHint: 'رقم واحد في كل سطر',
@@ -6467,6 +6484,8 @@ const ar = {
     storedForFirm:
       'مشتركة بين جميع أجهزة هذه المنشأة: أي تغيير هنا يصل إلى كل نقطة بيع. يبقى عدد الصفوف في الصفحة خاصاً بهذا المتصفح.',
     storedReadOnly: 'للمسؤول فقط. التغييرات في هذا المتصفح.',
+    notSavedYet:
+      'لم تُحفظ تغييراتك الأخيرة للمنشأة بعد. هي محفوظة في هذا المتصفح وستُعاد المحاولة تلقائياً.',
   },
   masterPicker: {
     add: {
@@ -7093,6 +7112,8 @@ const ar = {
     savedNotice: 'تم حفظ الدور {{name}}.',
     deletedNotice: 'تم حذف الدور {{name}}.',
     deleteConfirm: 'هل تحذف الدور {{name}}؟',
+    noMenusConfirm:
+      'لم تُحدَّد أي قائمة، فمن ليس له إلا هذا الدور يرى قائمة فارغة. هل تحفظه مع ذلك؟',
     notBelow: 'يمكنك تغيير الأدوار الأدنى من دورك فقط.',
     verbs: {
       view: 'عرض',
@@ -7387,6 +7408,7 @@ const ar = {
     number: 'رقم',
     date: 'التاريخ',
     reference: 'المرجع',
+    against: 'مقابل الفاتورة',
     warehouse: 'المستودع',
     item: 'الصنف',
     quantity: 'الكمية',

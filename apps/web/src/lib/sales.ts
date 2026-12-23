@@ -215,6 +215,10 @@ export interface SalesInvoiceDetail {
   readonly driverLedgerId?: string | null;
   /** The agent who brought the sale in. */
   readonly agentLedgerId?: string | null;
+  /** The number of the invoice a return is against. */
+  readonly returnsInvoiceNumber?: string | null;
+  /** The date of the invoice a return is against. */
+  readonly returnsInvoiceDate?: string | null;
 }
 
 /** What posting produced. */

@@ -423,6 +423,8 @@ export interface PrintableDocument {
   readonly number: string;
   readonly date: string;
   readonly reference: string | null;
+  /** The invoice a return takes from. */
+  readonly against?: { readonly number: string; readonly date: string | null } | null;
   readonly narration: string | null;
   readonly currency: string;
   readonly partyLabel: 'billTo' | 'supplier' | 'receivedFrom' | 'paidTo' | null;
@@ -464,6 +466,13 @@ function partyOf(
     taxNumber: party.taxDetails.registrationNumber,
   };
 }
+
+/** The invoice a credit or debit note names, where it names one. */
+const named = (
+  number: string | null | undefined,
+  date: string | null | undefined,
+): NonNullable<PrintableDocument['against']> | null =>
+  number ? { number, date: date ?? null } : null;
 
 function watermarkOf(status: number): PrintableDocument['watermark'] {
   return status === 1 ? 'draft' : status === 3 ? 'cancelled' : null;
@@ -596,6 +605,7 @@ export function printableSale(
     number: invoice.header.number,
     date: invoice.date,
     reference: invoice.referenceNumber,
+    against: named(invoice.returnsInvoiceNumber, invoice.returnsInvoiceDate),
     narration: invoice.narration,
     currency: invoice.currency,
     partyLabel: 'billTo',
@@ -664,6 +674,10 @@ export function printablePurchase(
     number: invoice.header.number,
     date: invoice.date,
     reference: invoice.supplierInvoiceNumber,
+    // The supplier knows the purchase by the number on their own invoice.
+    against:
+      named(invoice.returnsSupplierInvoiceNumber, invoice.returnsSupplierInvoiceDate) ??
+      named(invoice.returnsInvoiceNumber, invoice.returnsInvoiceDate),
     narration: invoice.narration,
     currency: invoice.currency,
     partyLabel: 'supplier',

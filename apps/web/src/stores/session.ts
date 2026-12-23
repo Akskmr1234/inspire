@@ -13,7 +13,7 @@ import {
   type ThemeMode,
 } from '@/lib/themes';
 import { listMyFirms } from '@/lib/firms';
-import { useSettings } from '@/stores/settings';
+import { settleSettings, useSettings } from '@/stores/settings';
 
 export type Theme = 'light' | 'dark';
 export type Language = 'en' | 'ar';
@@ -455,6 +455,8 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   signOut: async () => {
+    // A setting changed a moment ago still goes out as this person's.
+    await settleSettings();
     await api.logout();
     forgetAssignedTheme();
     applyPresentation(readTheme(), get().language);

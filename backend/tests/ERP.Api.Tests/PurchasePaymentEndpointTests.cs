@@ -98,6 +98,11 @@ public sealed class PurchasePaymentEndpointTests
         detail.PaymentReference.ShouldBe("NEFT-7781");
         detail.OnlinePaymentType.ShouldBe("NEFT");
 
+        // The list names the kind of online payment too, as the sales list does.
+        PagedResult<PurchaseInvoiceSummary> page = (await client.GetFromJsonAsync<PagedResult<PurchaseInvoiceSummary>>(
+            $"{Purchases}?supplierLedgerId={masters.SupplierId}"))!;
+        page.Items.Single(item => item.PurchaseInvoiceId == id).OnlinePaymentType.ShouldBe("NEFT");
+
         VoucherDetailResponse payment = await VoucherAsync(client, detail.PaymentVoucherId!.Value);
         payment.Type.ShouldBe(VoucherType.BankPayment);
         payment.ReferenceNumber.ShouldBe("NEFT-7781");

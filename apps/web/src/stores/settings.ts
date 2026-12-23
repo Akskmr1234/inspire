@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ApiError, currentFirmId, request } from '@/lib/api';
+import { ApiError, currentFirmId, currentUserId, request } from '@/lib/api';
 import { TaxRegime } from '@/lib/states';
 import { NO_DEFAULT_CHARGES, type DefaultCharge } from '@/lib/charges';
 import {
@@ -701,6 +701,8 @@ export type SettingsSync =
   | 'local'
   /** Read from, and kept in step with, the firm's copy. */
   | 'firm'
+  /** As `firm`, but the latest changes could not be sent yet; they are tried again. */
+  | 'unsent'
   /** The firm's copy could be read but this user may not change it. */
   | 'read-only';
 
@@ -752,28 +754,189 @@ function store(settings: AppSettings): void {
   }
 }
 
-let pending: number | undefined;
+/** Where changes wait until the firm's copy has them. */
+const UNSAVED_KEY = 'erp.settings.unsaved';
+
+/** After the last change, so a field typed a character at a time is saved once. */
+const SAVE_AFTER_MS = 600;
+
+/** Between one failed try and the next. */
+const RETRY_AFTER_MS = 20_000;
+
+/** Left longer than this, a change may undo what somebody has decided since. */
+const UNSAVED_FOR_MS = 24 * 60 * 60 * 1000;
+
+/** Changes the firm's copy has not got yet, and whose they are. */
+interface Unsaved {
+  readonly firmId: string | null;
+  readonly userId: string | null;
+  readonly at: number;
+  readonly changes: Partial<AppSettings>;
+}
+
+let waiting: Unsaved | null = null;
+let timer: number | undefined;
+/** One at a time: a save never overtakes the one before it, nor the first read. */
+let turn: Promise<void> = Promise.resolve();
+/** While the firm's copy is first being read, when a change is already meant for it. */
+let reading = false;
+
+/** Remembered in the browser too, so closing the page does not lose them. */
+function setWaiting(next: Unsaved | null): void {
+  waiting = next;
+
+  try {
+    if (next) localStorage.setItem(UNSAVED_KEY, JSON.stringify(next));
+    else localStorage.removeItem(UNSAVED_KEY);
+  } catch {
+    // As `store` has it: they still go out while the page stays open.
+  }
+}
+
+/** Whether some changes are this person's, for the firm in session, and still meant. */
+function stillMeant(unsaved: Unsaved | null): unsaved is Unsaved {
+  return (
+    unsaved !== null &&
+    unsaved.firmId === currentFirmId() &&
+    unsaved.userId === currentUserId() &&
+    Date.now() - unsaved.at < UNSAVED_FOR_MS
+  );
+}
+
+/** What was changed here on an earlier visit and never reached the firm. */
+function leftBehind(): Partial<AppSettings> {
+  try {
+    const kept = JSON.parse(
+      localStorage.getItem(UNSAVED_KEY) ?? 'null',
+    ) as Unsaved | null;
+
+    return stillMeant(kept) ? kept.changes : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Has some changes written to the firm's copy, a moment after the last of them. */
+function saveToFirm(changes: Partial<AppSettings>): void {
+  setWaiting({
+    firmId: currentFirmId(),
+    userId: currentUserId(),
+    at: Date.now(),
+    changes: { ...(stillMeant(waiting) ? waiting.changes : {}), ...changes },
+  });
+  sendAfter(SAVE_AFTER_MS);
+}
+
+function sendAfter(delay: number): void {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => void sendWaiting(), delay);
+}
+
+function sendWaiting(): Promise<void> {
+  window.clearTimeout(timer);
+  turn = turn.then(sendNow);
+  return turn;
+}
 
 /**
- * Writes the firm's copy, a moment after the last change.
+ * Writes what is waiting over the firm's copy as it stands now.
  *
- * Debounced so a field typed into a character at a time is one request, not one per
- * keystroke. A refusal is remembered rather than retried: a user without the right
- * to change the firm's settings keeps their changes in this browser, and the screen
- * says so.
+ * Only what was changed here: another counter may have changed something else since this
+ * one read them, and sending the whole of this browser's copy would put that back. What
+ * the other counter changed is taken up here at the same time.
+ *
+ * A refusal is remembered rather than retried: a user without the right to change the
+ * firm's settings keeps their changes in this browser, and the screen says so. Any other
+ * failure is tried again, and the screen says that instead.
  */
-function saveToFirm(settings: AppSettings, onRefused: () => void): void {
-  window.clearTimeout(pending);
-  pending = window.setTimeout(() => {
-    void request<void>(`/settings/${SERVER_KEY}`, {
+async function sendNow(): Promise<void> {
+  const sent = waiting;
+
+  // Another firm's by now, they wait for the next time theirs is opened.
+  if (!stillMeant(sent)) return;
+
+  try {
+    const [held, books] = await Promise.all([readHeld(), readFirmTax()]);
+    const next = {
+      ...asScreensUse(held ?? {}, books, settingsOf(useSettings.getState())),
+      ...sent.changes,
+    };
+
+    await request<void>(`/settings/${SERVER_KEY}`, {
       method: 'PUT',
-      body: { value: JSON.stringify(shared(settings)) },
-    }).catch((failure: unknown) => {
-      if (failure instanceof ApiError && failure.status === 403) {
-        onRefused();
-      }
+      body: { value: JSON.stringify(shared(next)) },
     });
-  }, 600);
+
+    // Whatever changed again while this was on its way is still to be sent.
+    const since = Object.fromEntries(
+      Object.entries(waiting?.changes ?? {}).filter(
+        ([key, value]) => sent.changes[key as keyof AppSettings] !== value,
+      ),
+    ) as Partial<AppSettings>;
+
+    setWaiting(
+      waiting && Object.keys(since).length > 0 ? { ...waiting, changes: since } : null,
+    );
+
+    const now = { ...next, ...since, ...ownToDevice(useSettings.getState()) };
+    useSettings.setState({ ...now, sync: 'firm' });
+    store(now);
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 403) {
+      setWaiting(null);
+      useSettings.setState({ sync: 'read-only' });
+      return;
+    }
+
+    useSettings.setState({ sync: 'unsent' });
+    sendAfter(RETRY_AFTER_MS);
+  }
+}
+
+/**
+ * Sends what the firm has not got yet, where the session is about to leave it: signing
+ * out, or opening another firm. Not waited for long, since the server may be out of
+ * reach; what does not get through goes out the next time this firm is opened.
+ */
+export async function settleSettings(): Promise<void> {
+  if (!stillMeant(waiting)) return;
+
+  await Promise.race([
+    sendWaiting(),
+    new Promise<void>((done) => {
+      window.setTimeout(done, 2000);
+    }),
+  ]);
+}
+
+/** The firm's copy as it was saved, or null where nobody has saved one. */
+async function readHeld(): Promise<Partial<AppSettings> | null> {
+  const { value } = await request<{ readonly value: string | null }>(
+    `/settings/${SERVER_KEY}`,
+  );
+
+  return value ? (JSON.parse(value) as Partial<AppSettings>) : null;
+}
+
+/**
+ * The firm's copy as the screens use it, with what stays with this browser.
+ *
+ * Over the defaults, as `read` does, so a setting added since the firm last saved
+ * arrives at its default rather than as `undefined`.
+ */
+function asScreensUse(
+  held: Partial<AppSettings>,
+  books: FirmTax | null,
+  local: AppSettings,
+): AppSettings {
+  return withBooksTax(upgrade({ ...DEFAULTS, ...held, ...ownToDevice(local) }), books);
+}
+
+/** The settings that stay with this browser. */
+function ownToDevice(settings: AppSettings): Partial<AppSettings> {
+  return Object.fromEntries(
+    DEVICE_ONLY.map((key) => [key, settings[key]]),
+  ) as Partial<AppSettings>;
 }
 
 export const useSettings = create<SettingsState>((set, get) => ({
@@ -791,12 +954,14 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
     // A setting of this browser's own has nothing to tell the firm, and somebody without
     // the right to change the firm's would be refused for it.
-    const reachesFirm = (Object.keys(patch) as (keyof AppSettings)[]).some(
-      (key) => !DEVICE_ONLY.includes(key),
-    );
+    const changes = Object.fromEntries(
+      Object.entries(patch).filter(
+        ([key]) => !DEVICE_ONLY.includes(key as keyof AppSettings),
+      ),
+    ) as Partial<AppSettings>;
 
-    if (get().sync === 'firm' && reachesFirm) {
-      saveToFirm(next, () => set({ sync: 'read-only' }));
+    if ((reading || followsFirm(get().sync)) && Object.keys(changes).length > 0) {
+      saveToFirm(changes);
     }
   },
 
@@ -824,8 +989,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // As above.
     }
 
-    if (sync === 'firm') {
-      saveToFirm(fresh, () => set({ sync: 'read-only' }));
+    if (followsFirm(sync)) {
+      saveToFirm(shared(fresh));
     }
 
     if (sync !== 'local') {
@@ -833,73 +998,80 @@ export const useSettings = create<SettingsState>((set, get) => ({
     }
   },
 
-  hydrate: async () => {
-    // Asked for alongside, so neither waits for the other.
-    const booksTax = readFirmTax();
-    let held: string | null;
+  hydrate: () => {
+    reading = true;
+    turn = turn
+      .then(() => readFirmCopy(set, get))
+      // Whatever went wrong, the screens have this browser's copy and saving goes on.
+      .catch(() => undefined)
+      .finally(() => {
+        reading = false;
+      });
+    return turn;
+  },
+}));
 
-    try {
-      held = (await request<{ readonly value: string | null }>(`/settings/${SERVER_KEY}`))
-        .value;
-    } catch {
-      // No firm selected, or the server is unreachable: carry on with this browser's
-      // copy, which is what every screen used before there was a firm copy at all.
-      return;
-    }
+/** Whether changes made here are the firm's: it is kept in step, or will be again. */
+function followsFirm(sync: SettingsSync): boolean {
+  return sync === 'firm' || sync === 'unsent';
+}
 
-    const local = settingsOf(get());
-    const here = currentFirmId();
+/** Puts the firm's copy in place of this browser's. See `SettingsState.hydrate`. */
+async function readFirmCopy(
+  set: (settings: Partial<SettingsState>) => void,
+  get: () => SettingsState,
+): Promise<void> {
+  // Asked for alongside, so neither waits for the other.
+  const booksTax = readFirmTax();
+  let held: Partial<AppSettings> | null;
 
-    if (held === null) {
-      // Nobody has saved the firm's settings yet. If this browser was set up, its
-      // setup becomes the firm's; if the user may not do that, it stays local. Set up
-      // for another firm, it leaves behind what only that one has.
-      const from = owner();
-      const start = from !== null && from !== here ? forAnotherFirm(local) : local;
-      const next = withBooksTax(
-        start.currencyCode === '' && start.country === ''
-          ? { ...start, ...(await currencyOf(here)) }
-          : start,
-        await booksTax,
-      );
+  try {
+    held = await readHeld();
+  } catch {
+    // No firm selected, or the server is unreachable: carry on with this browser's
+    // copy, which is what every screen used before there was a firm copy at all.
+    return;
+  }
 
-      set({ ...next, sync: 'firm' });
-      store(next);
-      setOwner(here);
+  const local = settingsOf(get());
+  const here = currentFirmId();
 
-      if (JSON.stringify(shared(next)) !== JSON.stringify(shared(DEFAULTS))) {
-        saveToFirm(next, () => set({ sync: 'read-only' }));
-      }
-
-      return;
-    }
-
-    let firm: Partial<AppSettings>;
-
-    try {
-      firm = JSON.parse(held) as Partial<AppSettings>;
-    } catch {
-      return;
-    }
-
-    const device: Partial<AppSettings> = {};
-
-    for (const key of DEVICE_ONLY) {
-      (device as Record<string, unknown>)[key] = local[key];
-    }
-
-    // Over the defaults, as `read` does, so a setting added since the firm last saved
-    // arrives at its default rather than as `undefined`.
+  if (held === null) {
+    // Nobody has saved the firm's settings yet. If this browser was set up, its
+    // setup becomes the firm's; if the user may not do that, it stays local. Set up
+    // for another firm, it leaves behind what only that one has.
+    const from = owner();
+    const start = from !== null && from !== here ? forAnotherFirm(local) : local;
     const next = withBooksTax(
-      upgrade({ ...DEFAULTS, ...firm, ...device }),
+      start.currencyCode === '' && start.country === ''
+        ? { ...start, ...(await currencyOf(here)) }
+        : start,
       await booksTax,
     );
 
     set({ ...next, sync: 'firm' });
     store(next);
     setOwner(here);
-  },
-}));
+
+    if (JSON.stringify(shared(next)) !== JSON.stringify(shared(DEFAULTS))) {
+      saveToFirm(shared(next));
+    }
+
+    return;
+  }
+
+  // With what was changed here and never got there: the page was closed on it, or the
+  // server was out of reach.
+  const books = await booksTax;
+  const left = leftBehind();
+  const next = { ...asScreensUse(held, books, local), ...left };
+
+  set({ ...next, sync: 'firm' });
+  store(next);
+  setOwner(here);
+
+  if (Object.keys(left).length > 0) saveToFirm(left);
+}
 
 /** The rates that suit a regime, for the screen that resets them. */
 export function ratesFor(regime: number): readonly number[] {

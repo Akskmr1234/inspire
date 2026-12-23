@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
+import { DocumentFacts, ProposedChanges } from '@/components/ProposedChanges';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { VoucherLink } from '@/components/VoucherView';
 import type { ApiError } from '@/lib/api';
 import {
   approveEditRequest,
@@ -234,6 +236,7 @@ function RequestDialog({
       ) : request ? (
         <div className="space-y-4">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <DocumentFacts kind={request.kind} documentId={request.documentId} />
             <dt className="text-ink-muted">{t('approvals.action')}</dt>
             <dd>
               {request.action === EditAction.cancel
@@ -262,17 +265,25 @@ function RequestDialog({
           </dl>
 
           {request.action === EditAction.edit && detail.data && (
-            <ProposedChange kind={request.kind} payload={detail.data.payload} />
+            <ProposedChange request={request} payload={detail.data.payload} />
           )}
 
           {path && (
             <button
               type="button"
-              className="cell-link text-sm"
+              className="cell-link font-sans text-sm font-medium"
               onClick={() => navigate(path)}
             >
               {t('approvals.openDocument')}
             </button>
+          )}
+          {/* A voucher has no page of its own: it opens over this one. */}
+          {request.kind === EditDocumentKind.voucher && (
+            <VoucherLink
+              voucherId={request.documentId}
+              number={t('approvals.openDocument')}
+              className="cell-link font-sans text-sm font-medium"
+            />
           )}
 
           {error && <Alert tone="error">{error}</Alert>}
@@ -370,12 +381,17 @@ interface Proposal {
   readonly lines?: readonly ProposedLine[];
 }
 
-/** The document as the change would leave it: its date and lines, by name. */
+/**
+ * What the change would alter, and the document as it would leave it.
+ *
+ * Once a request has been decided only the second is shown: the document has moved on,
+ * and beside what it says now the change would seem to ask for something else.
+ */
 function ProposedChange({
-  kind,
+  request,
   payload,
 }: {
-  readonly kind: number;
+  readonly request: EditRequestSummary;
   readonly payload: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -386,7 +402,7 @@ function ProposedChange({
       return {};
     }
   }, [payload]);
-  const isVoucher = kind === EditDocumentKind.voucher;
+  const isVoucher = request.kind === EditDocumentKind.voucher;
 
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', 'picker'],
@@ -409,10 +425,17 @@ function ProposedChange({
 
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-semibold">{t('approvals.proposed')}</h3>
+      {request.status === EditRequestStatus.pending && (
+        <ProposedChanges
+          kind={request.kind}
+          documentId={request.documentId}
+          proposal={proposal}
+        />
+      )}
+      <h3 className="pt-2 text-sm font-semibold">{t('approvals.asProposed')}</h3>
       {proposal.date && (
         <p className="text-sm">
-          {t('approvals.date')}: {proposal.date}
+          {t('approvals.date')}: <bdi>{proposal.date}</bdi>
         </p>
       )}
       <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line">

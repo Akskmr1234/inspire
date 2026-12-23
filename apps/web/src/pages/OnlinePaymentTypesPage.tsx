@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Locked, LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
+import { SettingsNotice } from '@/components/settings/SettingsNotice';
 import {
   OnlinePaymentTypes,
   useAllLedgers,
@@ -22,6 +23,7 @@ export function OnlinePaymentTypesPage(): React.JSX.Element {
     <section className="page">
       <PageHeading title={t('prefs.onlineTypesTitle')} />
       <LockedNotice right={RIGHT} />
+      <SettingsNotice />
       <Locked right={RIGHT} className="card card-body space-y-3">
         <OnlinePaymentTypes ledgers={ledgers} />
       </Locked>

@@ -69,6 +69,7 @@ public sealed class VoucherReportReader : IVoucherReportReader
                 v.Narration,
                 v.Currency,
                 v.ExchangeRate,
+                v.CreatedAtUtc,
             })
             .ToListAsync(cancellationToken);
 
@@ -152,7 +153,8 @@ public sealed class VoucherReportReader : IVoucherReportReader
                 @base,
                 Join(names[(header.Id, EntrySide.Debit)]),
                 Join(names[(header.Id, EntrySide.Credit)]),
-                origins.GetValueOrDefault(header.Id)));
+                origins.GetValueOrDefault(header.Id),
+                header.CreatedAtUtc));
         }
 
         return rows;

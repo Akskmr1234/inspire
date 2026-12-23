@@ -44,6 +44,7 @@ public sealed class StockHistoryReader : IStockHistoryReader
         List<StockDocument> found = await documents
             .Include(document => document.Lines)
             .OrderByDescending(document => document.Date)
+            .ThenByDescending(document => document.CreatedAtUtc)
             .ThenByDescending(document => document.Number)
             .AsNoTracking()
             .ToListAsync(cancellationToken);

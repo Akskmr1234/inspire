@@ -465,6 +465,33 @@ public sealed class StockEndpointTests
     }
 
     [Fact]
+    public async Task The_document_entered_last_heads_the_list_whatever_its_kind()
+    {
+        // A day's documents stood in the order of their kinds' letters: a transfer (ST)
+        // above the receipt (MR) entered after it.
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        Fixtures fixtures = await Fixtures.CreateAsync(client);
+
+        CreateStockDocumentResponse first = await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 6m, rate: 15m)]);
+        CreateStockDocumentResponse transfer = await PostAsync(
+            client, StockDocumentType.StockTransfer, fixtures.MainId,
+            [Line(fixtures.ProductId, 2m)], destination: fixtures.ShopId);
+        CreateStockDocumentResponse last = await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 1m, rate: 15m)]);
+
+        IReadOnlyList<StockDocumentSummary> listed =
+            (await client.GetFromJsonAsync<IReadOnlyList<StockDocumentSummary>>(
+                $"{Stock}/documents?from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}"
+                + $"&warehouseId={fixtures.MainId}"))!;
+
+        listed.Select(row => row.Id).ShouldBe(
+            [last.StockDocumentId, transfer.StockDocumentId, first.StockDocumentId]);
+    }
+
+    [Fact]
     public async Task Stock_refuses_an_anonymous_caller()
     {
         HttpClient client = _factory.CreateAnonymousClient();
