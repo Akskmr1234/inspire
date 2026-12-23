@@ -799,10 +799,21 @@ public sealed class StockDocument
                 $"Batch '{batch.Number}' is a batch of another product."));
         }
 
-        return batch.FirmId != FirmId
-            ? Result.Failure(Error.Validation(
+        if (batch.FirmId != FirmId)
+        {
+            return Result.Failure(Error.Validation(
                 "StockDocument.BatchNotInFirm",
-                $"Batch '{batch.Number}' belongs to another firm."))
+                $"Batch '{batch.Number}' belongs to another firm."));
+        }
+
+        // A delivery is a sale whose bill comes later, so what a sale may not draw on it
+        // may not either, and this is where the goods leave. Every other document may move
+        // expired goods: that is how they are written off, sent back or put aside.
+        return Type == StockDocumentType.DeliveryNote && batch.HasExpiredBy(Date)
+            ? Result.Failure(Error.BusinessRule(
+                "StockDocument.BatchExpired",
+                $"Batch '{batch.Number}' of '{product.Code}' expired on "
+                + $"{batch.ExpiresOn:yyyy-MM-dd} and cannot be delivered on {Date:yyyy-MM-dd}."))
             : Result.Success();
     }
 

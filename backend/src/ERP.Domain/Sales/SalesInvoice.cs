@@ -1217,6 +1217,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// <summary>Bills the goods of a delivery note rather than issuing them again.</summary>
     /// <param name="deliveryNoteId">The note.</param>
     /// <returns>Success, or the reason it was refused.</returns>
+    /// <remarks>
+    /// Said before the lines go on: what a note has already delivered is not refused for
+    /// having expired since.
+    /// </remarks>
     public Result BillDeliveryNote(StockDocumentId deliveryNoteId)
     {
         if (!IsEditable)
@@ -1372,7 +1376,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         // stock movement. Goods a customer brings back have physically come back, and a
         // lot that expired while it sat on their shelf still has to reach the books -
         // refusing it would leave the firm unable to record what is standing in its yard.
-        if (!IsReturn && batch is not null && batch.HasExpiredBy(Date))
+        //
+        // So is a bill for a delivery note. Its goods went out with the note, which judged
+        // them on the day they went; a bill raised a week later only charges for them.
+        if (!IsReturn && DeliveryNoteId is null && batch is not null && batch.HasExpiredBy(Date))
         {
             return Result.Failure(Error.BusinessRule(
                 "SalesInvoice.BatchExpired",

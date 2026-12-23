@@ -835,7 +835,7 @@ function ServiceSaleForm({
 
       <div className="card card-body space-y-4">
         {/* The header: what the bill is, who it is to, and how it is paid. */}
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-2/40 p-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-2/40 p-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <Field label={t('serviceSales.invoiceNo')}>
             <input
               readOnly
@@ -852,7 +852,7 @@ function ServiceSaleForm({
               label={t('service.salesman')}
             />
           </Field>
-          <Field label={t('service.customer')} className="lg:col-span-2">
+          <Field label={t('service.customer')} className="xl:col-span-2">
             <SearchSelect
               value={account}
               onChange={setAccount}
@@ -1129,8 +1129,8 @@ function ServiceSaleForm({
         </div>
 
         {/* The bill: parts and labour beside the additional ledgers and the total. */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="space-y-2 rounded-xl border border-line p-3 lg:col-span-8">
+        <div className="grid grid-cols-1 gap-4 min-[1400px]:grid-cols-12">
+          <div className="space-y-2 rounded-xl border border-line p-3 min-[1400px]:col-span-8">
             <LinesHeading
               title={t('service.partsAndLabour')}
               count={lines.filter((line) => line.productId).length}
@@ -1203,7 +1203,10 @@ function ServiceSaleForm({
                         >
                           {product?.code ?? ''}
                         </td>
-                        <td data-label={t('serviceSales.qty')} className="px-2 py-1">
+                        <td
+                          data-label={t('serviceSales.qty')}
+                          className="min-w-20 px-2 py-1"
+                        >
                           <input
                             type="number"
                             min="0"
@@ -1217,7 +1220,7 @@ function ServiceSaleForm({
                             className="field-input-sm w-full text-end font-mono tabular-nums"
                           />
                         </td>
-                        <td data-label={t('service.rate')} className="px-2 py-1">
+                        <td data-label={t('service.rate')} className="min-w-24 px-2 py-1">
                           <input
                             type="number"
                             min="0"
@@ -1288,7 +1291,7 @@ function ServiceSaleForm({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-line bg-surface-2/60 p-3 text-sm lg:col-span-4">
+          <div className="space-y-2 rounded-xl border border-line bg-surface-2/60 p-3 text-sm min-[1400px]:col-span-4">
             <div className="flex justify-between text-ink-muted">
               <span>{t('service.total')}</span>
               <span className="font-mono tabular-nums">{money(totals.goods)}</span>

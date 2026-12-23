@@ -529,6 +529,21 @@ public sealed class SalesInvoiceTests
     }
 
     [Fact]
+    public void A_bill_for_a_delivery_note_charges_for_goods_that_have_expired_since()
+    {
+        // They went out with the note, which judged them on the day. Refusing the bill
+        // would leave goods a customer has already taken with nobody owing for them.
+        SalesInvoice bill = Draft().Value;
+        (Product product, UnitOfMeasure each) = Batched();
+        bill.BillDeliveryNote(StockDocumentId.NewId()).IsSuccess.ShouldBeTrue();
+
+        bill.AddLine(
+            product, each, 2m, 2m, 100m, Assessed(200m, 10m),
+            Lot(product, "OLD", expiresOn: Date.AddDays(-1)))
+            .IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public void An_expired_lot_can_still_come_back_on_a_return()
     {
         // The whole reason this is a rule about selling rather than a check on the stock

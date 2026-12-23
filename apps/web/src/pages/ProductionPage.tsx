@@ -30,6 +30,7 @@ import {
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import {
   createBom,
   getBom,
@@ -898,6 +899,22 @@ function RunLines({
   const update = (key: string, patch: Partial<RunLine>): void =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
+  /** Makes one material into several lines, each out of a batch of its own. */
+  const split = (key: string, shares: readonly BatchShare[]): void =>
+    onChange(
+      lines.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchNumber: share.batchNumber,
+              serialNumbers: share.serialNumbers,
+            }))
+          : [line],
+      ),
+    );
+
   return (
     <section className="space-y-2">
       <LinesHeading
@@ -998,6 +1015,19 @@ function RunLines({
                             value={line.batchNumber}
                             byNumber
                             pickOnly
+                            take={{
+                              quantity: Number(line.quantity) || 0,
+                              serials: line.serialNumbers,
+                              taken: lines
+                                .filter(
+                                  (other) =>
+                                    other.key !== line.key &&
+                                    other.productId === line.productId,
+                                )
+                                .map((other) => other.batchNumber),
+                              expiredToo: true,
+                              onSplit: (shares) => split(line.key, shares),
+                            }}
                             onChange={(batchNumber) =>
                               update(line.key, { batchNumber, serialNumbers: [] })
                             }

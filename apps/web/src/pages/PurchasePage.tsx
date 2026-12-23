@@ -88,6 +88,7 @@ import { chargeAmounts, useChargeSetup } from '@/lib/charges';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printablePurchase } from '@/lib/printing';
 import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
+import { shareAmount, type BatchShare } from '@/lib/batches';
 import {
   SerialLineSummary,
   SerialPickerDialog,
@@ -1265,6 +1266,28 @@ function EntryDialog({
     );
   };
 
+  /** Makes one line of a return into several, each out of a batch of its own. */
+  const splitLine = (index: number, shares: readonly BatchShare[]): void =>
+    setLines((previous) =>
+      previous.flatMap((line, at) => {
+        if (at !== index) return [line];
+
+        const discounts = shareAmount(
+          Number(line.discount) || 0,
+          shares.map((share) => share.quantity),
+        );
+
+        return shares.map((share, part) => ({
+          ...line,
+          key: part === 0 ? line.key : crypto.randomUUID(),
+          batchNumber: share.batchNumber,
+          quantity: String(share.quantity),
+          discount: String(discounts[part] ?? 0),
+          serialNumbers: share.serialNumbers.join('\n'),
+        }));
+      }),
+    );
+
   /** Another warehouse. What goes back from it is of the batches and units on its shelf. */
   const moveTo = (id: string): void => {
     set('warehouseId', id);
@@ -1605,6 +1628,15 @@ function EntryDialog({
                     errors={lineErrors[index] ?? {}}
                     removable={lines.length > 1}
                     onChange={(patch) => change(index, patch)}
+                    takenBatches={lines
+                      .filter(
+                        (other, at) =>
+                          at !== index &&
+                          other.productId === line.productId &&
+                          other.batchNumber !== '',
+                      )
+                      .map((other) => other.batchNumber)}
+                    onSplit={(shares) => splitLine(index, shares)}
                     onRemove={() =>
                       setLines((previous) => previous.filter((_, at) => at !== index))
                     }
@@ -1915,6 +1947,8 @@ function LineRow({
   columns,
   errors,
   removable,
+  takenBatches,
+  onSplit,
   onChange,
   onRemove,
 }: {
@@ -1934,6 +1968,10 @@ function LineRow({
   readonly columns: ReturnType<typeof useLineColumns>;
   readonly errors: Readonly<Record<string, string>>;
   readonly removable: boolean;
+  /** The batches other lines of the same product already send back from. */
+  readonly takenBatches: readonly string[];
+  /** Shares the line out over several batches, each on a line of its own. */
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
   readonly onChange: (patch: Partial<DraftLine>) => void;
   readonly onRemove: () => void;
 }): React.JSX.Element {
@@ -2120,6 +2158,14 @@ function LineRow({
                         value={line.batchNumber}
                         byNumber
                         pickOnly
+                        take={{
+                          quantity: wanted,
+                          serials: splitSerials(line.serialNumbers),
+                          taken: takenBatches,
+                          // Goods past their date are what a supplier takes back.
+                          expiredToo: true,
+                          onSplit,
+                        }}
                         onChange={(value) =>
                           // Units belong to a batch: those of another do not carry over.
                           onChange({ batchNumber: value, serialNumbers: '' })

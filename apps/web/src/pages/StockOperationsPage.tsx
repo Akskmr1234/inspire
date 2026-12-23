@@ -47,14 +47,19 @@ import {
 import { useProductThumbnails } from '@/lib/photos';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { ShortcutHints } from '@/components/ShortcutHints';
-import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
+import {
+  BatchNumberInput,
+  BatchPick,
+  BatchShort,
+  useBatchRules,
+} from '@/components/BatchPick';
 import {
   SerialLineSummary,
   SerialPickerDialog,
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
-import { isSellable } from '@/lib/batches';
+import { isSellable, shortageOf, type BatchShare } from '@/lib/batches';
 import { useDirectSave, useGodownsOn, useSettings } from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
@@ -912,6 +917,25 @@ export function StockEntry({
     );
   };
 
+  /** Makes one line into several, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) => {
+        if (line.key !== key) return [line];
+
+        const sign = Number(line.quantity) < 0 ? -1 : 1;
+
+        return shares.map((share, part) => ({
+          ...line,
+          key: part === 0 ? line.key : crypto.randomUUID(),
+          batchId: share.batchId,
+          batchNumber: share.batchNumber,
+          quantity: String(sign * share.quantity),
+          serialNumbers: share.serialNumbers.join('\n'),
+        }));
+      }),
+    );
+
   /** Lets go of the batches and units some lines took, which were of another shelf. */
   const forgetShelf = (which: (line: DraftLine) => boolean): void =>
     setLines((current) =>
@@ -1262,6 +1286,7 @@ export function StockEntry({
                             taken={lines
                               .filter((other) => other.key !== line.key && other.batchId)
                               .map((other) => other.batchId)}
+                            onSplit={(shares) => splitLine(line.key, shares)}
                             onChange={(patch) => update(line.key, patch)}
                           />
                         ) : (
@@ -1519,6 +1544,7 @@ function BatchCell({
   type,
   warehouseId,
   taken,
+  onSplit,
   onChange,
 }: {
   readonly line: DraftLine;
@@ -1526,6 +1552,8 @@ function BatchCell({
   readonly warehouseId: string;
   /** The batches the other lines move. */
   readonly taken: readonly string[];
+  /** Shares the line out over several batches, each on a line of its own. */
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
   readonly onChange: (patch: Partial<DraftLine>) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1614,8 +1642,20 @@ function BatchCell({
     );
   }
 
+  const shortage = shortageOf({
+    batches: available,
+    chosen: line.batchNumber,
+    quantity: Math.abs(Number(line.quantity) || 0),
+    serials: parseSerials(line.serialNumbers),
+    taken: available
+      .filter((batch) => taken.includes(batch.batchId))
+      .map((batch) => batch.batchNumber),
+    // A customer is not given what has expired; everything else may still move it.
+    expiredToo: type !== StockDocumentType.deliveryNote,
+  });
+
   return (
-    <div className="w-full sm:w-64">
+    <div className="flex w-full flex-col gap-1 sm:w-64">
       {/*
         The same picker the products use. A warehouse holding forty batches of one
         product is ordinary, and picking the right one means reading the quantity
@@ -1636,18 +1676,22 @@ function BatchCell({
         options={available.map((batch) => ({
           value: batch.batchId,
           label: batch.batchNumber,
-          detail: seesCost
-            ? t('stock.batchAvailable', {
-                quantity: trim(batch.quantity),
-                rate: unitCost(batch.unitCost),
-              })
-            : t('stock.batchLeft', { quantity: trim(batch.quantity) }),
+          detail: [
+            seesCost
+              ? t('stock.batchAvailable', {
+                  quantity: trim(batch.quantity),
+                  rate: unitCost(batch.unitCost),
+                })
+              : t('stock.batchLeft', { quantity: trim(batch.quantity) }),
+            ...(batch.quantity > 0 && !isSellable(batch) ? [t('stock.expired')] : []),
+          ].join(' · '),
           ...(batch.expiresOn ? { meta: batch.expiresOn } : {}),
         }))}
         size="sm"
         label={t('stock.batch')}
         placeholder={t('stock.chooseBatch')}
       />
+      {shortage && <BatchShort shortage={shortage} onSplit={onSplit} />}
     </div>
   );
 }

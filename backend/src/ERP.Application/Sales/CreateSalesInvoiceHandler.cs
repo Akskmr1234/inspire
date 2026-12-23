@@ -172,6 +172,14 @@ public sealed class CreateSalesInvoiceCommandHandler
 
         SalesInvoice invoice = draft.Value;
 
+        // Before the lines, which are judged as goods the note has already delivered.
+        Result noted = source.Value.BillNote(invoice);
+
+        if (noted.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(noted.Error);
+        }
+
         Result lined = AddLines(invoice, request, context, mode);
 
         if (lined.IsFailure)
@@ -201,11 +209,11 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(details.Error);
         }
 
-        Result billed = source.Value.BillTo(invoice);
+        Result fulfilled = source.Value.Fulfil();
 
-        if (billed.IsFailure)
+        if (fulfilled.IsFailure)
         {
-            return Result.Failure<SalesInvoiceResponse>(billed.Error);
+            return Result.Failure<SalesInvoiceResponse>(fulfilled.Error);
         }
 
         _invoices.Add(invoice);
@@ -1093,15 +1101,16 @@ public sealed class CreateSalesInvoiceCommandHandler
         Dictionary<SalesOrderLineId, decimal> Taken,
         StockDocument? Note)
     {
-        /// <summary>Has the invoice bill the note, and the order count what it took.</summary>
-        /// <param name="invoice">The invoice, with its lines on.</param>
-        /// <returns>Success, or the reason either was refused.</returns>
-        public Result BillTo(SalesInvoice invoice)
-        {
-            Result noted = Note is null ? Result.Success() : invoice.BillDeliveryNote(Note.Id);
+        /// <summary>Has the invoice bill the note, where it was loaded from one.</summary>
+        /// <param name="invoice">The invoice, before its lines are on.</param>
+        /// <returns>Success, or the reason it was refused.</returns>
+        public Result BillNote(SalesInvoice invoice) =>
+            Note is null ? Result.Success() : invoice.BillDeliveryNote(Note.Id);
 
-            return noted.IsFailure || Order is null ? noted : Order.RecordInvoiced(Taken);
-        }
+        /// <summary>Has the order count what the invoice took, where it was loaded from one.</summary>
+        /// <returns>Success, or the reason it was refused.</returns>
+        public Result Fulfil() =>
+            Order is null ? Result.Success() : Order.RecordInvoiced(Taken);
     }
 
     /// <summary>Everything the lines name, loaded and checked in one pass.</summary>

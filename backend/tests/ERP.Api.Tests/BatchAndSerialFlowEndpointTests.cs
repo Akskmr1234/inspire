@@ -436,6 +436,58 @@ public sealed class BatchAndSerialFlowEndpointTests
     }
 
     [Fact]
+    public async Task What_was_delivered_in_date_is_billed_after_it_expires_and_no_more_of_it_goes_out()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 9m, Rate = 5m, BatchNumber = "LOT", ExpiresOn = Today.AddDays(20) });
+
+        // The bill raised from a note is priced at the retail rate.
+        (await client.PutAsJsonAsync($"/api/v1/inventory/products/{masters.ProductId}/rates", new
+        {
+            CostingMethod = CostingMethod.AverageRate,
+            Cost = 5m,
+            RetailRate = 8m,
+        })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        object line = new { masters.ProductId, Quantity = 2m, BatchNumber = "LOT" };
+        CreateStockDocumentResponse first = await MovedAsync(
+            client, StockDocumentType.DeliveryNote, masters, line, masters.CustomerId);
+        CreateStockDocumentResponse second = await MovedAsync(
+            client, StockDocumentType.DeliveryNote, masters, line, masters.CustomerId);
+
+        Guid lot = (await BatchesAsync(client, masters)).Single().BatchId;
+        HttpResponseMessage dated = await client.PutAsJsonAsync(
+            $"{Stock}/batches/{lot}/dates", new { ManufacturedOn = (DateOnly?)null, ExpiresOn = Today.AddDays(-1) });
+        dated.StatusCode.ShouldBe(HttpStatusCode.NoContent, await dated.Content.ReadAsStringAsync());
+
+        // Nothing more of it goes to a customer, on a note or on a bill of its own.
+        HttpResponseMessage late = await MoveAsync(
+            client, StockDocumentType.DeliveryNote, masters, line, masters.CustomerId);
+        late.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await late.Content.ReadAsStringAsync()).ShouldContain("StockDocument.BatchExpired");
+
+        // The bill raised from the note, and the one keyed in against it, both still go through.
+        HttpResponseMessage raised = await client.PostAsJsonAsync(
+            $"{Stock}/documents/{first.StockDocumentId}/sales-invoice", new { Date = Today });
+        raised.StatusCode.ShouldBe(HttpStatusCode.Created, await raised.Content.ReadAsStringAsync());
+        await PostedAsync(
+            client, $"{Sales}/{(await raised.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId}");
+
+        await BilledAsync<SalesInvoiceResponse>(client, Sales, new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Lines = new[] { new { masters.ProductId, Quantity = 2m, Rate = 8m, BatchNumber = "LOT" } },
+            DeliveryNoteId = second.StockDocumentId,
+            Post = true,
+        }, bill => bill.SalesInvoiceId);
+
+        (await BatchesAsync(client, masters)).Single().Quantity.ShouldBe(5m);
+    }
+
+    [Fact]
     public async Task Goods_come_back_into_their_batch_at_what_that_batch_cost()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();

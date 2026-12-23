@@ -8,7 +8,7 @@ import { CreditLimitPolicy, getPolicies, type FirmPolicies } from '@/lib/policie
 import { isHeldForApproval } from '@/lib/approvals';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
-import { BatchPick } from '@/components/BatchPick';
+import { BatchPick, BatchShort } from '@/components/BatchPick';
 import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { DateField, Field as FormField, SelectField, TextField } from '@/components/Form';
@@ -95,7 +95,7 @@ import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { TouchProductGrid } from '@/components/product/TouchProductGrid';
-import { isSellable, shareAmount, shareOut, type BatchShare } from '@/lib/batches';
+import { isSellable, shareAmount, shortageOf, type BatchShare } from '@/lib/batches';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useProductThumbnails } from '@/lib/photos';
 import {
@@ -3607,26 +3607,16 @@ function LineRow({
     if (named?.expiresOn) onChange({ expiresOn: named.expiresOn });
   }, [line.batchNumber, line.expiresOn, batches.data]);
 
-  // More than the batch holds. A batch cannot go below nothing, so the rest has to come
-  // out of others, each on a line of its own.
-  const batchHolds = batches.data?.find(
-    (b) => b.batchNumber === line.batchNumber,
-  )?.quantity;
-  const overBatch =
-    !comingBack && needsBatch && batchHolds !== undefined && wanted > batchHolds;
-  const shares = overBatch
-    ? shareOut({
-        batches: (batches.data ?? []).filter(
-          (b) => !takenBatches.includes(b.batchNumber),
-        ),
-        quantity: wanted,
-        serials: line.serialNumbers.map((number) => ({
-          number,
-          batchNumber: line.batchNumber,
-        })),
-        preferred: line.batchNumber,
-      })
-    : null;
+  const shortage =
+    comingBack || !needsBatch
+      ? null
+      : shortageOf({
+          batches: batches.data ?? [],
+          chosen: line.batchNumber,
+          quantity: wanted,
+          serials: line.serialNumbers,
+          taken: takenBatches,
+        });
 
   const handleProductSelect = (value: string): void => {
     const chosen = products.find((candidate) => candidate.id === value);
@@ -3850,18 +3840,9 @@ function LineRow({
                     </div>
                   )}
 
-                  {overBatch && (
-                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
-                      {t('sales.batchHolds', { count: batchHolds })}
-                      {shares && (
-                        <button
-                          type="button"
-                          onClick={() => onSplit(shares)}
-                          className="btn-secondary btn-xs"
-                        >
-                          {t('sales.splitBatches')}
-                        </button>
-                      )}
+                  {shortage && (
+                    <div className="mt-4">
+                      <BatchShort shortage={shortage} onSplit={onSplit} />
                     </div>
                   )}
 

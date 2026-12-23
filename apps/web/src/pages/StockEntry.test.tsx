@@ -113,6 +113,47 @@ describe('the batch goods go out of', () => {
   });
 });
 
+describe('a line asking for more than its batch holds', () => {
+  /** Each line as its batch and quantity. */
+  const lines = (): readonly string[] =>
+    screen.getAllByRole<HTMLInputElement>('combobox', { name: 'Batch' }).map((picker) => {
+      const row = picker.closest('tr')!;
+      const quantity = within(row).getByLabelText<HTMLInputElement>('Quantity').value;
+      return `${picker.value} x ${quantity}`;
+    });
+
+  it('takes the rest from the next to expire, on a line of its own', async () => {
+    const user = userEvent.setup();
+    enter(StockDocumentType.deliveryNote, 7);
+
+    expect(await screen.findByText('Only 5 in this batch.')).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Take the rest from other batches' }),
+    );
+
+    await waitFor(() => expect(lines()).toEqual(['SOON x 5', 'LATE x 2']));
+    expect(screen.queryByText(/in this batch/)).toBeNull();
+  });
+
+  it('will not make up a delivery out of goods that have expired', async () => {
+    enter(StockDocumentType.deliveryNote, 11);
+
+    expect(await screen.findByText('Only 5 in this batch.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Take the rest/ })).toBeNull();
+  });
+
+  it('starts from the expired batch where that is what is being written off', async () => {
+    const user = userEvent.setup();
+    enter(StockDocumentType.damagedStock, 11);
+
+    await user.click(await screen.findByRole('combobox', { name: 'Batch' }));
+    await user.click(await screen.findByRole('option', { name: /OLD.*Expired/ }));
+    await user.click(await screen.findByRole('button', { name: /Take the rest/ }));
+
+    await waitFor(() => expect(lines()).toEqual(['OLD x 9', 'SOON x 2']));
+  });
+});
+
 it('starts goods coming in at what they last cost', async () => {
   const user = userEvent.setup();
   setMatchingMedia();

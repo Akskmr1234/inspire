@@ -205,6 +205,13 @@ public sealed class InvoiceDeliveryNoteCommandHandler
 
         SalesInvoice invoice = draft.Value;
 
+        Result linked = invoice.BillDeliveryNote(note.Id);
+
+        if (linked.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(linked.Error);
+        }
+
         foreach (StockDocumentLine line in note.Lines.OrderBy(line => line.LineNumber))
         {
             Product product = products[line.ProductId];
@@ -257,13 +264,6 @@ public sealed class InvoiceDeliveryNoteCommandHandler
             {
                 return Result.Failure<SalesInvoiceResponse>(added.Error);
             }
-        }
-
-        Result linked = invoice.BillDeliveryNote(note.Id);
-
-        if (linked.IsFailure)
-        {
-            return Result.Failure<SalesInvoiceResponse>(linked.Error);
         }
 
         if (order is not null && taken.Count > 0)

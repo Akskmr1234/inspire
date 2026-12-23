@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { Field } from '@/components/Form';
 import { SearchSelect } from '@/components/SearchSelect';
 import type { ApiError } from '@/lib/api';
+import { shortageOf, type BatchShare, type BatchShortage } from '@/lib/batches';
 import { DEFAULT_POLICIES, getPolicies, type FirmPolicies } from '@/lib/policies';
 import { fetchProductBatches, type BatchStockRow } from '@/lib/stock';
 
@@ -43,6 +44,46 @@ export function useBatchRules(): BatchRules {
   };
 }
 
+/** Says a batch is short of what its line takes, and offers the rest out of others. */
+export function BatchShort({
+  shortage,
+  onSplit,
+}: {
+  readonly shortage: BatchShortage;
+  /** Told the batches to take the goods out of, each for a line of its own. */
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const { held, shares } = shortage;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+      {t('stock.batchHolds', { quantity: trim(held) })}
+      {shares && (
+        <button
+          type="button"
+          onClick={() => onSplit(shares)}
+          className="btn-secondary btn-xs"
+        >
+          {t('stock.splitBatches')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What a line takes of its batch, so one that is short of it can be made up from others. */
+interface BatchTake {
+  readonly quantity: number;
+  /** The units it names, which stay with their batch. */
+  readonly serials?: readonly string[];
+  /** The batches the product's other lines take, as `value` keeps them. */
+  readonly taken?: readonly string[];
+  /** Whether expired goods may go: back to their supplier, say, but not to a customer. */
+  readonly expiredToo?: boolean;
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
+}
+
 /**
  * The lots of a product on the shelf, for a line to take one of: what is left of each,
  * and when it expires.
@@ -56,6 +97,7 @@ export function BatchPick({
   clearable = false,
   includeEmpty = false,
   pickOnly = false,
+  take,
   onChange,
 }: {
   readonly productId: string;
@@ -70,6 +112,8 @@ export function BatchPick({
   readonly includeEmpty?: boolean;
   /** Takes the batch by itself where there is only one it could be. */
   readonly pickOnly?: boolean;
+  /** What the line takes of it, on goods going out. */
+  readonly take?: BatchTake | undefined;
   /** Told the batch chosen, by its identifier or, `byNumber`, its number. */
   readonly onChange: (chosen: string, batch?: BatchStockRow) => void;
 }): React.JSX.Element {
@@ -99,7 +143,22 @@ export function BatchPick({
     }
   });
 
-  return (
+  const chosen = found.find((batch) => keyOf(batch) === value);
+  const shortage =
+    take && chosen
+      ? shortageOf({
+          batches: found,
+          chosen: chosen.batchNumber,
+          quantity: take.quantity,
+          serials: take.serials ?? [],
+          taken: found
+            .filter((batch) => take.taken?.includes(keyOf(batch)))
+            .map((batch) => batch.batchNumber),
+          expiredToo: take.expiredToo ?? false,
+        })
+      : null;
+
+  const picker = (
     <SearchSelect
       value={value}
       clearable={clearable}
@@ -130,6 +189,16 @@ export function BatchPick({
           : []),
       ]}
     />
+  );
+
+  // Laid out the same whether or not it is short, so the picker keeps its place.
+  return take ? (
+    <div className="flex flex-col gap-1">
+      {picker}
+      {shortage && <BatchShort shortage={shortage} onSplit={take.onSplit} />}
+    </div>
+  ) : (
+    picker
   );
 }
 

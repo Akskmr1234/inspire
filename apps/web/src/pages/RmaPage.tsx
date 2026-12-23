@@ -17,6 +17,7 @@ import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
 import { useGodownsOn } from '@/stores/settings';
@@ -448,6 +449,27 @@ function RmaForm({
       current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
 
+  /** Makes one line into several, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchId: share.batchId,
+              // One unit's number, so it stays on one of the lines.
+              serialNumber: part === 0 ? line.serialNumber : '',
+            }))
+          : [line],
+      ),
+    );
+
+  /** Lets go of the batches chosen, which were of another shelf. */
+  const forgetBatches = (): void =>
+    setLines((current) => current.map((line) => ({ ...line, batchId: '' })));
+
   const input = (): RmaInput => ({
     date,
     direction,
@@ -542,6 +564,7 @@ function RmaForm({
               setDirection(value);
               setPartyId('');
               setInvoiceId('');
+              forgetBatches();
             }}
             options={[
               { value: RmaDirection.fromCustomer, label: t('rma.fromCustomer') },
@@ -584,7 +607,11 @@ function RmaForm({
               label={t('rma.godown')}
               value={godown}
               disabled={rma !== null}
-              onChange={setWarehouseId}
+              onChange={(id) => {
+                setWarehouseId(id);
+                // What a customer brings back is of its own batch wherever it is put.
+                if (!fromCustomer && id !== godown) forgetBatches();
+              }}
               hint={t('rma.godownHint')}
               options={godowns.map((warehouse) => ({
                 value: warehouse.id,
@@ -705,6 +732,18 @@ function RmaForm({
                           // or come to a warehouse that never held any of it.
                           includeEmpty={fromCustomer}
                           pickOnly
+                          take={
+                            fromCustomer
+                              ? undefined
+                              : {
+                                  quantity: Number(line.quantity) || 0,
+                                  taken: lines
+                                    .filter((other) => other.key !== line.key)
+                                    .map((other) => other.batchId),
+                                  expiredToo: true,
+                                  onSplit: (shares) => splitLine(line.key, shares),
+                                }
+                          }
                           onChange={(batchId) => updateLine(line.key, { batchId })}
                         />
                       ) : null}

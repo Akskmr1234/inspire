@@ -16,6 +16,7 @@ import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import { MobileSearch } from '@/components/MobileSearch';
 import type { ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import {
@@ -524,6 +525,30 @@ function JobCardForm({
       current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
 
+  /** Makes one part into several lines, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchId: share.batchId,
+            }))
+          : [line],
+      ),
+    );
+
+  /** Another warehouse, whose shelf the parts now come off: not the batches chosen before. */
+  const moveTo = (id: string): void => {
+    set('warehouseId', id);
+
+    if (id !== draft.warehouseId) {
+      setLines((current) => current.map((line) => ({ ...line, batchId: '' })));
+    }
+  };
+
   const input = (): JobCardInput => ({
     date: draft.date,
     warehouseId: draft.warehouseId,
@@ -734,7 +759,7 @@ function JobCardForm({
             <SelectField<string>
               label={t('service.godown')}
               value={draft.warehouseId}
-              onChange={(value) => set('warehouseId', value)}
+              onChange={moveTo}
               disabled={card !== null}
               options={godowns.map((warehouse) => ({
                 value: warehouse.id,
@@ -1043,7 +1068,10 @@ function JobCardForm({
                           updateLine(line.key, {
                             productId,
                             batchId: '',
-                            rate: line.rate || String(picked?.retailRate ?? ''),
+                            // A rate typed ahead of the part is kept; another part's is not.
+                            rate:
+                              (line.productId === '' && line.rate) ||
+                              String(picked?.retailRate ?? ''),
                           });
                         }}
                         size="sm"
@@ -1058,7 +1086,16 @@ function JobCardForm({
                           productId={line.productId}
                           warehouseId={draft.warehouseId}
                           value={line.batchId}
-                          pickOnly
+                          // Left alone, the bill takes the batches that expire first.
+                          placeholder={t('stock.batchAuto')}
+                          clearable
+                          take={{
+                            quantity: Number(line.quantity) || 0,
+                            taken: lines
+                              .filter((other) => other.key !== line.key)
+                              .map((other) => other.batchId),
+                            onSplit: (shares) => splitLine(line.key, shares),
+                          }}
                           onChange={(batchId) => updateLine(line.key, { batchId })}
                         />
                       ) : (
