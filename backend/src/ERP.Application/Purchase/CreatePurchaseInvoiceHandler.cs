@@ -159,7 +159,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(number.Error);
         }
 
-        TaxMode mode = request.Mode ?? DefaultModeFor(context.Firm);
+        TaxMode mode = request.Mode ?? DefaultModeFor(context);
 
         Result<PurchaseInvoice> draft = PurchaseInvoice.CreateDraft(
             _tenantContext.TenantId,
@@ -305,7 +305,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(loaded.Error);
         }
 
-        Context context = loaded.Value;
+        // A purchase that charged tax keeps it when the firm no longer records any: putting
+        // its narration right would otherwise change what the supplier's bill comes to.
+        Context context = loaded.Value.Firm.TaxRegime == TaxRegime.None
+            ? loaded.Value with { Charged = loaded.Value.Charged ?? PurchaseTaxContext.ChargedOn(invoice) }
+            : loaded.Value;
 
         if (changes.SupplierInvoiceNumber?.Trim() is { Length: > 0 } reference
             && await _invoices.IsSupplierInvoiceNumberInUseAsync(
@@ -413,8 +417,12 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             invoice.Total.Amount);
 
     /// <summary>The mode a firm's purchases open in, from its own regime.</summary>
-    private static TaxMode DefaultModeFor(Firm firm) =>
-        firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+    /// <remarks>
+    /// Without tax where the firm has no regime - though a return of what it once bought
+    /// with tax still claims that tax back.
+    /// </remarks>
+    private static TaxMode DefaultModeFor(Context context) =>
+        context.Firm.TaxRegime == TaxRegime.None && context.Charged is null ? TaxMode.NonTax : TaxMode.Tax;
 
     /// <summary>Refuses a line with no batch number where the firm numbers its own.</summary>
     /// <remarks>
@@ -518,7 +526,9 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// with the order, because it is one question and two copies would eventually disagree.
     /// </remarks>
     private static TaxContext ContextFor(Context context, TaxMode mode) =>
-        PurchaseTaxContext.For(context.Firm, context.Supplier, mode);
+        mode != TaxMode.NonTax && context.Charged is { } charged
+            ? charged
+            : PurchaseTaxContext.For(context.Firm, context.Supplier, mode);
 
     /// <summary>Adds the charges the caller entered.</summary>
     private static Result AddCharges(
@@ -595,8 +605,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         // A return is against a purchase. The returns are kept apart from the purchases,
         // and the link points only at the purchases, so naming another return is refused
         // here, plainly. An invoice that cannot be found is left to posting, as it was.
-        if (request.ReturnsInvoiceId is { } returned
-            && await _invoices.FindAsync(PurchaseInvoiceId.From(returned), cancellationToken) is { IsReturn: true })
+        PurchaseInvoice? original = request.ReturnsInvoiceId is { } returned
+            ? await _invoices.FindAsync(PurchaseInvoiceId.From(returned), cancellationToken)
+            : null;
+
+        if (original is { IsReturn: true })
         {
             return Result.Failure<Context>(Error.Validation(
                 "PurchaseInvoice.ReturnsAReturn",
@@ -676,7 +689,8 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             products,
             units,
             mapped.ToDictionary(charge => charge.LedgerId),
-            paidFrom));
+            paidFrom,
+            original?.FirmId == firmId ? PurchaseTaxContext.ChargedOn(original) : null));
     }
 
     /// <summary>Records how the purchase was paid for, once its total is known.</summary>
@@ -906,5 +920,6 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         IReadOnlyDictionary<ProductId, Product> Products,
         IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units,
         IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges,
-        Ledger? PaidFrom);
+        Ledger? PaidFrom,
+        TaxContext? Charged);
 }

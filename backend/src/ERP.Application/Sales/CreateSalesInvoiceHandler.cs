@@ -148,7 +148,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(number.Error);
         }
 
-        TaxMode mode = request.Mode ?? DefaultModeFor(context.Firm);
+        TaxMode mode = request.Mode ?? DefaultModeFor(context);
 
         Result<SalesInvoice> draft = SalesInvoice.CreateDraft(
             _tenantContext.TenantId,
@@ -293,7 +293,12 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(loaded.Error);
         }
 
-        Context context = loaded.Value;
+        // A bill that charged tax keeps it when the firm no longer does: putting its narration
+        // right would otherwise take the tax off a bill somebody has already paid.
+        Context context = loaded.Value.Firm.TaxRegime == TaxRegime.None
+            ? loaded.Value with { Charged = loaded.Value.Charged ?? SalesTaxContext.ChargedOn(invoice) }
+            : loaded.Value;
+
         TaxMode mode = changes.Mode ?? invoice.Mode;
 
         Result revised = invoice.Revise(
@@ -437,10 +442,11 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// <remarks>
     /// The business's answer of 2026-08-10: nobody is offered a mode that does not apply
     /// where they trade, and a non-tax sale is the exception somebody selects
-    /// deliberately. A firm with no regime at all can only sell without tax.
+    /// deliberately. A firm with no regime at all can only sell without tax - though a
+    /// return of what it once sold with tax still gives that tax back.
     /// </remarks>
-    private static TaxMode DefaultModeFor(Firm firm) =>
-        firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+    private static TaxMode DefaultModeFor(Context context) =>
+        context.Firm.TaxRegime == TaxRegime.None && context.Charged is null ? TaxMode.NonTax : TaxMode.Tax;
 
     /// <summary>Builds each line, converting its quantity and assessing its tax.</summary>
     private static Result AddLines(
@@ -525,7 +531,9 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// </para>
     /// </remarks>
     private static TaxContext ContextFor(Context context, TaxMode mode) =>
-        SalesTaxContext.For(context.Firm, context.Customer, mode);
+        mode != TaxMode.NonTax && context.Charged is { } charged
+            ? charged
+            : SalesTaxContext.For(context.Firm, context.Customer, mode);
 
     /// <summary>Adds the charges the caller entered.</summary>
     /// <remarks>
@@ -607,8 +615,11 @@ public sealed class CreateSalesInvoiceCommandHandler
         // A return is against a sale. The returns are kept apart from the sales, and the
         // link points only at the sales, so naming another return is refused here, plainly.
         // An invoice that cannot be found is left to posting to refuse, as it always was.
-        if (request.ReturnsInvoiceId is { } returned
-            && await _invoices.FindAsync(SalesInvoiceId.From(returned), cancellationToken) is { IsReturn: true })
+        SalesInvoice? original = request.ReturnsInvoiceId is { } returned
+            ? await _invoices.FindAsync(SalesInvoiceId.From(returned), cancellationToken)
+            : null;
+
+        if (original is { IsReturn: true })
         {
             return Result.Failure<Context>(Error.Validation(
                 "SalesInvoice.ReturnsAReturn",
@@ -750,7 +761,8 @@ public sealed class CreateSalesInvoiceCommandHandler
             billingMan.Value,
             receivedInto,
             driver.Value,
-            agent.Value));
+            agent.Value,
+            original?.FirmId == firmId ? SalesTaxContext.ChargedOn(original) : null));
     }
 
     /// <summary>Finds a ledger named on the sale, which must be the firm's and of the kind asked for.</summary>
@@ -1128,5 +1140,6 @@ public sealed class CreateSalesInvoiceCommandHandler
         Ledger? BillingMan,
         Ledger? ReceivedInto,
         Ledger? Driver,
-        Ledger? Agent);
+        Ledger? Agent,
+        TaxContext? Charged);
 }

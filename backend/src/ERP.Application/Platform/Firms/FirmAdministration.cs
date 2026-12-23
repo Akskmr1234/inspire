@@ -1,4 +1,5 @@
 using ERP.Application.Platform.Branches;
+using ERP.Domain.Taxation;
 using ERP.SharedKernel.Results;
 
 namespace ERP.Application.Platform.Firms;
@@ -48,9 +49,31 @@ public sealed record SaveFirmRequest(
     bool IsActive = true,
     FirmStorage? Storage = null);
 
+/// <summary>The tax a firm's documents are charged under.</summary>
+/// <param name="Regime">The tax system, or none where the firm charges no tax.</param>
+/// <param name="StateCode">
+/// The state it trades from. Under Indian GST a customer in another state is charged IGST,
+/// and one in the same state CGST with SGST.
+/// </param>
+public sealed record FirmTax(TaxRegime Regime, string? StateCode);
+
 /// <summary>The tenant's firms: listing, adding and correcting them.</summary>
 public interface IFirmAdministration
 {
+    /// <summary>Reads the tax the firm in session charges under.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Its tax system and state, or why they could not be read.</returns>
+    Task<Result<FirmTax>> ReadTaxAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Changes the tax the firm in session charges under, and gives it the accounts the new
+    /// tax posts to. Documents already saved keep the tax they were saved with.
+    /// </summary>
+    /// <param name="request">The tax system and the firm's state.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The tax as it now stands, or why it could not be changed.</returns>
+    Task<Result<FirmTax>> SaveTaxAsync(FirmTax request, CancellationToken cancellationToken = default);
+
     /// <summary>Lists every firm with every branch, the inactive ones too.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The firms, by code.</returns>

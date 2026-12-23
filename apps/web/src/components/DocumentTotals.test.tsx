@@ -40,6 +40,26 @@ describe('the totals ladder', () => {
     expect(figure('Total')).toBe('104.75');
   });
 
+  it('names each head of a GST bill in place of the one tax', () => {
+    render(
+      <DocumentTotals
+        gross={200}
+        discount={0}
+        tax={36}
+        heads={[
+          { component: 2, percentage: 9, amount: 18 },
+          { component: 3, percentage: 9, amount: 18 },
+        ]}
+        charges={0}
+      />,
+    );
+
+    expect(figure('CGST 9%')).toBe('18.00');
+    expect(figure('SGST 9%')).toBe('18.00');
+    expect(screen.queryByText('Tax')).toBeNull();
+    expect(figure('Total')).toBe('236.00');
+  });
+
   it('leaves out a rung with nothing on it', () => {
     render(<DocumentTotals gross={100} discount={0} tax={5} charges={0} />);
 

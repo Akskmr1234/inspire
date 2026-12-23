@@ -30,6 +30,7 @@ import { AreaChart } from '@/components/charts/AreaChart';
 import { ColumnChart, type ColumnSeries } from '@/components/charts/ColumnChart';
 import { BarRows } from '@/components/charts/BarRows';
 import { DoughnutChart, type DoughnutSlice } from '@/components/charts/DoughnutChart';
+import { quantityText } from '@/lib/quantity';
 
 const SALES = 'var(--app-chart-1)';
 const PURCHASES = 'var(--app-chart-2)';
@@ -897,7 +898,7 @@ function RankingCard({
   const { t } = useTranslation();
   const quantity = (value: number): string =>
     t('charts.quantity', {
-      quantity: value.toLocaleString(undefined, { maximumFractionDigits: 3 }),
+      quantity: quantityText(value),
     });
 
   return (
@@ -915,7 +916,7 @@ function RankingCard({
           rows={rows.map((row) => [
             row.label,
             ...(withCode ? [row.detail ?? ''] : []),
-            row.quantity.toLocaleString(undefined, { maximumFractionDigits: 3 }),
+            quantityText(row.quantity),
             format(row.amount),
           ])}
         />

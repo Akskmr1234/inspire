@@ -79,7 +79,10 @@ export function AdditionalLedgerList({
     <div className="space-y-1.5">
       {rows.map((row) => (
         <div key={row.ledgerId} className="flex items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1 truncate text-ink" title={row.label}>
+          <span
+            className="min-w-0 flex-1 truncate text-ink @max-[18rem]/card:text-[13px]"
+            title={row.label}
+          >
             {row.label}
           </span>
           <span

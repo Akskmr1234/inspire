@@ -1198,6 +1198,12 @@ function MoneyForm({
   const partyDisplay = useSettings((state) => state.partyDisplay);
   const defaultPaymentMode = useSettings((state) => state.defaultPaymentMode);
   const onlinePaymentTypes = useSettings((state) => state.onlinePaymentTypes);
+  const defaultCashId = useSettings((state) => state.defaultCashLedgerId);
+  const defaultBankId = useSettings((state) => state.defaultBankLedgerId);
+  // What this firm mostly pays, or receives from: where a new voucher's first line starts.
+  const usualAccountId = useSettings((state) =>
+    direction === 'receipt' ? state.defaultCreditAccountId : state.defaultDebitAccountId,
+  );
   const billWise = useSettings((state) =>
     direction === 'receipt' ? state.billWiseReceipts : state.billWisePayments,
   );
@@ -1250,17 +1256,24 @@ function MoneyForm({
   const isBank = account?.kind === LedgerKind.bank;
 
   // Cash for cash, a bank for everything else, until somebody chooses - or the
-  // voucher being corrected already says.
+  // voucher being corrected already says. The firm's own default of the two, or the bank
+  // an online method settles into, before the first there is.
   const [accountTouched, setAccountTouched] = useState(draft !== null);
+  const wantsBank = mode !== 'Cash';
+  const methodBankId =
+    mode === 'Online'
+      ? onlinePaymentTypes.find((method) => method.name === onlineMethod)?.ledgerId
+      : undefined;
+  const usualMoneyId = methodBankId || (wantsBank ? defaultBankId : defaultCashId);
   useEffect(() => {
     if (accountTouched || moneyAccounts.length === 0) return;
-    const wantsBank = mode !== 'Cash';
+    const kind = wantsBank ? LedgerKind.bank : LedgerKind.cash;
     const preferred =
-      moneyAccounts.find((ledger) =>
-        wantsBank ? ledger.kind === LedgerKind.bank : ledger.kind === LedgerKind.cash,
-      ) ?? moneyAccounts[0];
+      moneyAccounts.find((ledger) => ledger.ledgerId === usualMoneyId) ??
+      moneyAccounts.find((ledger) => ledger.kind === kind) ??
+      moneyAccounts[0];
     if (preferred && preferred.ledgerId !== accountId) setAccountId(preferred.ledgerId);
-  }, [moneyAccounts, mode, accountTouched, accountId]);
+  }, [moneyAccounts, wantsBank, usualMoneyId, accountTouched, accountId]);
 
   const accountOptions = useMemo(
     () =>
@@ -1284,6 +1297,22 @@ function MoneyForm({
       .map(option);
     return [...parties, ...others];
   }, [all, partyDisplay]);
+
+  // Once the accounts are read, a new voucher starts on the firm's usual one, where that
+  // is still offered and nothing has been chosen yet.
+  const [started, setStarted] = useState(existing !== null);
+  useEffect(() => {
+    if (started || !ledgers.data) return;
+    setStarted(true);
+    if (!ledgerOptions.some((option) => option.value === usualAccountId)) return;
+    setLines((current) =>
+      current.map((line, index) =>
+        index === 0 && line.ledgerId === ''
+          ? { ...line, ledgerId: usualAccountId }
+          : line,
+      ),
+    );
+  }, [started, ledgers.data, ledgerOptions, usualAccountId]);
 
   const modeOptions = useMemo(
     (): readonly SelectOption[] => [

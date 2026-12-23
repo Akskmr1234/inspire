@@ -34,6 +34,7 @@ import { useSeesCost } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /** How many rows the count grid draws at once. A shop's whole master would be thousands. */
 const PAGE = 200;
@@ -421,9 +422,6 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
         ]),
     ]);
 
-  const quantity = (value: number): string =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-
   return (
     <div className="space-y-4">
       <div className="card card-body grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -636,7 +634,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                     </td>
                   )}
                   <td data-label={t('adjustment.colSystem')} className="cell-numeric">
-                    {quantity(row.system)} {row.product.stockUnitCode}
+                    {quantityText(row.system)} {row.product.stockUnitCode}
                   </td>
                   <td
                     data-label={t('adjustment.colCounted')}
@@ -662,7 +660,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                       diff !== null && diff < 0 && 'text-red-700 dark:text-red-300',
                     )}
                   >
-                    {diff === null ? '' : `${diff > 0 ? '+' : ''}${quantity(diff)}`}
+                    {diff === null ? '' : `${diff > 0 ? '+' : ''}${quantityText(diff)}`}
                   </td>
                   {anySerialised && (
                     <td data-label={t('stock.units')} className="px-3 py-1.5">
@@ -806,7 +804,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                           )}
                         </td>
                         <td data-label={t('history.previous')} className="cell-numeric">
-                          {quantity(row.system)}
+                          {quantityText(row.system)}
                         </td>
                         <td data-label={t('history.actual')} className="cell-numeric">
                           {counted.get(row.key)}
@@ -821,7 +819,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                           )}
                         >
                           {diff > 0 ? '+' : ''}
-                          {quantity(diff)} {row.product.stockUnitCode}
+                          {quantityText(diff)} {row.product.stockUnitCode}
                         </td>
                       </tr>
                     );

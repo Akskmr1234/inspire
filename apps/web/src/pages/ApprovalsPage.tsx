@@ -23,7 +23,8 @@ import {
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
-import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
+import { Alert, Labelled } from '@/pages/StockOperationsPage';
+import { quantityText } from '@/lib/quantity';
 
 const STATUS_KEYS: Record<number, string> = {
   [EditRequestStatus.pending]: 'pending',
@@ -466,7 +467,7 @@ function ProposedChange({
                     {productName(line.productId)}
                   </td>
                   <td data-label={t('stock.quantity')} className="cell-numeric">
-                    {trim(line.quantity ?? 0)}
+                    {quantityText(line.quantity ?? 0)}
                   </td>
                   <td data-label={t('approvals.rate')} className="cell-numeric">
                     {moneyAlways(line.rate ?? 0)}

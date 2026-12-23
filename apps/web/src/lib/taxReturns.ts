@@ -42,6 +42,47 @@ export function componentName(component: number): string {
   return COMPONENT_NAMES[component] ?? `#${component}`;
 }
 
+/** One head a document charged, at one rate. */
+export interface TaxHead {
+  readonly component: number;
+  readonly percentage: number;
+  readonly amount: number;
+}
+
+/**
+ * What a document charged under each head and rate, or nothing where all it charged is
+ * VAT: that is the one tax, and "Tax" already says it. A GST bill has to state its CGST
+ * and SGST, or its IGST, apart.
+ */
+export function taxHeads(
+  lines: readonly { readonly components: readonly TaxHead[] }[],
+): readonly TaxHead[] {
+  const heads = new Map<string, TaxHead>();
+
+  for (const { component, percentage, amount } of lines.flatMap(
+    (line) => line.components,
+  )) {
+    const key = `${component}|${percentage}`;
+    const sofar = heads.get(key)?.amount ?? 0;
+    // Adding fractions leaves dust in the last places; six are more than money has.
+    heads.set(key, {
+      component,
+      percentage,
+      amount: Number((sofar + amount).toFixed(6)),
+    });
+  }
+
+  const all = [...heads.values()].filter((head) => head.amount !== 0);
+
+  return all.every((head) => head.component === TaxComponent.vat)
+    ? []
+    : all.sort((a, b) => a.percentage - b.percentage || a.component - b.component);
+}
+
+/** A head with its rate, as a bill names it: CGST 9%. */
+export const headName = (head: TaxHead): string =>
+  `${componentName(head.component)} ${head.percentage}%`;
+
 /** What one head came to over the period. */
 export interface TaxHeadTotal {
   readonly component: number;

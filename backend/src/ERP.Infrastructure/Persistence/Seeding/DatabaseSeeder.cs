@@ -194,6 +194,27 @@ public sealed partial class DatabaseSeeder
         await EnsurePlacesAsync(firm, cancellationToken);
     }
 
+    /// <summary>
+    /// Gives a firm the accounts its tax posts to: those of the tax system it is under, and
+    /// which of them each head goes to. What the firm already has is left as it is, so the
+    /// accounts of the tax it charged before stay, with everything posted to them.
+    /// </summary>
+    /// <param name="firm">The firm, under the tax system it is to have accounts for.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the operation.</returns>
+    public async Task EnsureTaxAccountsAsync(Firm firm, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(firm);
+
+        Dictionary<string, AccountGroup> groups = await _context.AccountGroups
+            .Where(group => group.FirmId == firm.Id)
+            .ToDictionaryAsync(group => group.Code, StringComparer.Ordinal, cancellationToken);
+
+        await AddLedgersAsync(
+            firm, groups, ChartOfAccountsTemplate.TaxLedgersFor(firm.TaxRegime), cancellationToken);
+        await SeedTaxAccountsAsync(firm, cancellationToken);
+    }
+
     /// <summary>Adds any catalogue permissions not already present.</summary>
     private async Task<int> SeedPermissionsAsync(CancellationToken cancellationToken)
     {
@@ -482,16 +503,38 @@ public sealed partial class DatabaseSeeder
         // failure part-way leaves a usable tree rather than orphaned ledgers.
         await _context.SaveChangesAsync(cancellationToken);
 
+        int added = await AddLedgersAsync(
+            firm,
+            groups,
+            [
+                .. ChartOfAccountsTemplate.CommonLedgers,
+                .. ChartOfAccountsTemplate.TaxLedgersFor(firm.TaxRegime),
+            ],
+            cancellationToken);
+
+        await SeedInventoryAccountsAsync(firm, cancellationToken);
+        await SeedTaxAccountsAsync(firm, cancellationToken);
+        await SeedAdditionalLedgersAsync(firm, cancellationToken);
+
+        return added;
+    }
+
+    /// <summary>Creates the ledgers of a template the firm does not already have, by code.</summary>
+    /// <param name="firm">The firm.</param>
+    /// <param name="groups">Its account groups, by code.</param>
+    /// <param name="templates">The ledgers it should have.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many were created.</returns>
+    private async Task<int> AddLedgersAsync(
+        Firm firm,
+        Dictionary<string, AccountGroup> groups,
+        IReadOnlyList<ChartOfAccountsTemplate.LedgerTemplate> templates,
+        CancellationToken cancellationToken)
+    {
         HashSet<string> existingLedgers = await _context.Ledgers
             .Where(l => l.FirmId == firm.Id)
             .Select(l => l.Code)
             .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
-
-        List<ChartOfAccountsTemplate.LedgerTemplate> templates =
-        [
-            .. ChartOfAccountsTemplate.CommonLedgers,
-            .. ChartOfAccountsTemplate.TaxLedgersFor(firm.TaxRegime),
-        ];
 
         int added = 0;
 
@@ -518,10 +561,6 @@ public sealed partial class DatabaseSeeder
         {
             await _context.SaveChangesAsync(cancellationToken);
         }
-
-        await SeedInventoryAccountsAsync(firm, cancellationToken);
-        await SeedTaxAccountsAsync(firm, cancellationToken);
-        await SeedAdditionalLedgersAsync(firm, cancellationToken);
 
         return added;
     }
@@ -1006,13 +1045,14 @@ public sealed partial class DatabaseSeeder
         }
     }
 
-    /// <summary>Gives a firm with no tax rates the two most firms start with.</summary>
+    /// <summary>Gives a firm with no tax rates the ones most firms under its tax start with.</summary>
     /// <param name="firm">The firm.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task representing the operation.</returns>
     /// <remarks>
     /// Exempt at nothing and VAT at five percent, the second the default - the same
-    /// rate a document has always defaulted to. Only when the firm has none at all: a
+    /// rate a document has always defaulted to. Under Indian GST the two rates most goods
+    /// carry instead, the standard one the default. Only when the firm has none at all: a
     /// firm that has set up its own keeps exactly what it set up.
     /// </remarks>
     private async Task EnsureTaxSlabsAsync(Firm firm, CancellationToken cancellationToken)
@@ -1022,19 +1062,40 @@ public sealed partial class DatabaseSeeder
             return;
         }
 
-        Result<TaxSlab> exempt = TaxSlab.Create(firm.TenantId, firm.Id, "EXEMPT", "Exempt", 0m);
-        Result<TaxSlab> vat = TaxSlab.Create(firm.TenantId, firm.Id, "VAT-5", "VAT 5%", 5m);
+        // The last is what a new product starts with.
+        (string Code, string Name, string NameArabic, decimal Percentage)[] rates =
+            firm.TaxRegime == TaxRegime.IndiaGst
+                ?
+                [
+                    ("EXEMPT", "Exempt", "معفى", 0m),
+                    ("GST-5", "GST 5%", "ضريبة السلع والخدمات 5%", 5m),
+                    ("GST-18", "GST 18%", "ضريبة السلع والخدمات 18%", 18m),
+                ]
+                :
+                [
+                    ("EXEMPT", "Exempt", "معفى", 0m),
+                    ("VAT-5", "VAT 5%", "ضريبة القيمة المضافة 5%", 5m),
+                ];
 
-        if (exempt.IsFailure || vat.IsFailure)
+        foreach ((string code, string name, string nameArabic, decimal percentage) in rates)
         {
-            return;
+            Result<TaxSlab> created = TaxSlab.Create(firm.TenantId, firm.Id, code, name, percentage);
+
+            if (created.IsFailure)
+            {
+                continue;
+            }
+
+            created.Value.SetArabicName(nameArabic);
+
+            if (code == rates[^1].Code)
+            {
+                created.Value.MakeDefault();
+            }
+
+            _context.TaxSlabs.Add(created.Value);
         }
 
-        exempt.Value.SetArabicName("معفى");
-        vat.Value.SetArabicName("ضريبة القيمة المضافة 5%");
-        vat.Value.MakeDefault();
-
-        _context.TaxSlabs.AddRange(exempt.Value, vat.Value);
         await _context.SaveChangesAsync(cancellationToken);
     }
 

@@ -12,7 +12,11 @@ const { FIRMS, here } = vi.hoisted(() => ({
     { firmId: 'f2', baseCurrency: 'KWD' },
     { firmId: 'f3', baseCurrency: 'TND' },
   ],
-  here: { firm: 'f2', held: null as string | null },
+  here: {
+    firm: 'f2',
+    held: null as string | null,
+    tax: null as { regime: number; stateCode: string | null } | null,
+  },
 }));
 
 vi.mock('@/lib/api', async () => {
@@ -20,9 +24,11 @@ vi.mock('@/lib/api', async () => {
   return {
     ...actual,
     currentFirmId: () => here.firm,
-    request: vi.fn(async (path: string) =>
-      path === '/platform/firms/mine' ? FIRMS : { value: here.held },
-    ),
+    request: vi.fn(async (path: string) => {
+      if (path === '/platform/firms/mine') return FIRMS;
+      if (path === '/settings/tax') return here.tax ?? {};
+      return { value: here.held };
+    }),
   };
 });
 
@@ -46,6 +52,7 @@ beforeEach(() => {
   localStorage.clear();
   here.firm = 'f2';
   here.held = null;
+  here.tax = null;
   // Local first: putting back a firm's settings would save them as that firm's.
   useSettings.setState({ sync: 'local' });
   useSettings.getState().reset();
@@ -121,4 +128,81 @@ it('takes a firm’s own settings as they were saved', async () => {
     enableDriver: false,
   });
   expect(kept()).toBeNull();
+});
+
+describe('the tax the firm’s books charge', () => {
+  const GST = { regime: 2, stateCode: '32' };
+
+  it('is what the screens go by, where nobody chose it in Settings', async () => {
+    here.held = JSON.stringify({ taxRegime: 1, taxRates: [0, 5], defaultTaxRate: 5 });
+    here.tax = GST;
+    await useSettings.getState().hydrate();
+
+    expect(useSettings.getState()).toMatchObject({
+      taxRegime: 2,
+      firmStateCode: '32',
+      defaultTaxRate: 18,
+    });
+    expect(useSettings.getState().taxRates).toContain(18);
+  });
+
+  it('does not undo a tax chosen in Settings, or tax switched off there', async () => {
+    here.tax = { regime: 1, stateCode: null };
+    here.held = JSON.stringify({ taxRegime: 2, firmStateCode: '33', taxRates: [0, 12] });
+    await useSettings.getState().hydrate();
+    expect(useSettings.getState()).toMatchObject({
+      taxRegime: 2,
+      firmStateCode: '33',
+      taxRates: [0, 12],
+    });
+
+    here.tax = GST;
+    here.held = JSON.stringify({ taxEnabled: false, taxRegime: 1 });
+    await useSettings.getState().hydrate();
+    expect(useSettings.getState()).toMatchObject({ taxEnabled: false, taxRegime: 1 });
+  });
+
+  it('is not carried to another firm', async () => {
+    localStorage.setItem('erp.settings.firm', 'f1');
+    useSettings.setState({
+      taxEnabled: false,
+      taxRegime: 2,
+      firmStateCode: '32',
+      taxRates: [0, 12],
+      defaultTaxRate: 12,
+      enableDriver: true,
+    });
+    here.tax = { regime: 1, stateCode: null };
+    await useSettings.getState().hydrate();
+
+    expect(useSettings.getState()).toMatchObject({
+      taxEnabled: true,
+      taxRegime: 1,
+      firmStateCode: '',
+      taxRates: [0, 5],
+      defaultTaxRate: 5,
+      enableDriver: true,
+    });
+  });
+
+  it('and its currency outlast putting every setting back', async () => {
+    here.held = JSON.stringify({ enableDriver: true, currencyCode: 'KWD', decimals: 3 });
+    here.tax = GST;
+    await useSettings.getState().hydrate();
+    vi.mocked(request).mockClear();
+
+    useSettings.getState().reset();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const after = {
+      enableDriver: false,
+      taxRegime: 2,
+      firmStateCode: '32',
+      defaultTaxRate: 18,
+      currencyCode: 'KWD',
+      decimals: 3,
+    };
+    expect(useSettings.getState()).toMatchObject(after);
+    expect(kept()).toMatchObject(after);
+  });
 });

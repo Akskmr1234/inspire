@@ -96,8 +96,11 @@
 
   --font-sans:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Codes and figures. It has no Arabic letters, and a typewriter's Arabic, each letter
+     the same width, is close to unreadable - so those come from the Arabic face. */
   --font-mono:
-    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    'JetBrains Mono Variable', 'Noto Sans Arabic Variable', ui-monospace, SFMono-Regular,
+    Menlo, Consolas, monospace;
 
   /* Arabic needs a font stack that actually has the glyphs, and a slightly
      larger size: at the same point size Arabic script reads smaller than Latin
@@ -643,27 +646,9 @@
     box-shadow: 0 -6px 16px -8px rgb(15 23 42 / 0.18);
   }
 
-  /*
-    The two halves of a document's arithmetic, kept on one right edge.
-
-    A line table ends in a narrow column of row actions, so the money column stops
-    eighty pixels short of the table's edge — and the totals underneath, which are
-    the sum of exactly that column, were flush with the table instead. Two columns
-    of figures, one directly under the other, disagreeing by eighty pixels: the
-    reader's eye runs down the Net column and falls off the end of it.
-
-    These are a pair. The gutter is the action column's width, so the totals land on
-    the money above them; change one and change the other, or they part company
-    again. The trailing header is end-aligned like its cells rather than left at the
-    browser's centred default, so a caption put there later lands where the column
-    reads.
-  */
+  /* Where a line is taken off: the button and no more, the rest being the product's. */
   .line-action-column {
-    @apply w-20 text-end;
-  }
-
-  .line-totals {
-    @apply pe-20;
+    @apply w-14 text-end;
   }
 
   /*
@@ -699,6 +684,39 @@
 
   .line-number-column {
     @apply w-10;
+  }
+
+  /*
+    A line's product, and the boxes its figures are typed into, by the room the lines
+    have rather than by the window: beside the menu a small laptop has a good deal less
+    than its width, and at the roomier sizes the total ran off the card. The product, a
+    count and a percentage give way; a price keeps room for the last digit of
+    1234567.50, which is not a figure to be read with its end cut off.
+  */
+  .line-product {
+    @apply min-w-40 sm:w-[30%];
+  }
+
+  .field-input-sm.line-count {
+    @apply w-20;
+  }
+
+  .field-input-sm.line-amount {
+    @apply w-24;
+  }
+
+  .field-input-sm.line-price {
+    @apply w-28;
+  }
+
+  @container lines (width >= 72rem) {
+    .line-product {
+      @apply min-w-64;
+    }
+
+    .field-input-sm.line-count {
+      @apply w-24;
+    }
   }
 
   /*
@@ -785,6 +803,61 @@
   }
 
   /*
+    The cards at the foot of an invoice, by the room they have beside the menu: in one
+    row where each can hold its figures, two and two where they cannot, and one under
+    another on a phone. Of three, the last - the bill - takes the whole second row
+    rather than half of it and a hole.
+  */
+  .invoice-foot {
+    @apply grid gap-3;
+  }
+
+  @container foot (width >= 40rem) {
+    .invoice-foot {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .invoice-foot[data-cards='3'] > :last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container foot (width >= 45rem) {
+    .invoice-foot[data-cards='2'] {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+
+    .invoice-foot[data-cards='3'] {
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+
+    .invoice-foot[data-cards='3'] > :last-child {
+      grid-column: auto;
+    }
+  }
+
+  @container foot (width >= 60rem) {
+    .invoice-foot[data-cards='4'] {
+      grid-template-columns:
+        minmax(0, 0.85fr) minmax(0, 1.15fr) minmax(0, 1.1fr)
+        minmax(0, 1fr);
+    }
+  }
+
+  /* A caption beside its box rather than over it, in line with the charges under it. */
+  .field.field-beside {
+    @apply flex-row items-center gap-2;
+  }
+
+  .field.field-beside > .field-label {
+    @apply mb-0 min-w-20 flex-1 text-sm font-normal text-ink;
+  }
+
+  .field.field-beside > :not(.field-label) {
+    @apply w-36 min-w-0;
+  }
+
+  /*
     The invoice's own fields, a size smaller on a short screen: the boxes, the buttons
     joined to them, and the gap under each caption. Here rather than on each control,
     because the pickers, the date and the scan box are drawn by components shared
@@ -796,7 +869,8 @@
     }
 
     .invoice-fields .field-input {
-      @apply min-h-9 py-1.5;
+      @apply min-h-9;
+      padding-block: calc(0.375rem - var(--tall-line, 0rem));
     }
 
     .invoice-fields :is(.btn-primary, .btn-secondary, .btn-ghost) {
@@ -809,17 +883,18 @@
   }
 
   /*
-    No arrows in an invoice's figure boxes. They step a quantity by one and a rate by
-    one whole unit - nobody's way of entering either - and they took a third of a
-    narrow box and covered the figure in it on hover. The arrow keys still step.
+    No arrows in a box a figure is typed into, on any screen. They step a quantity by
+    one and a rate by one whole unit - nobody's way of entering either - and they took
+    a third of a narrow box, kept its figure off the edge the others are lined up on,
+    and covered it on hover. The arrow keys still step.
   */
-  .invoice-window input[type='number'] {
+  input[type='number'] {
     appearance: textfield;
     -moz-appearance: textfield;
   }
 
-  .invoice-window input[type='number']::-webkit-inner-spin-button,
-  .invoice-window input[type='number']::-webkit-outer-spin-button {
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
@@ -947,9 +1022,14 @@
     @apply mb-3 break-inside-avoid;
   }
 
-  /* A table of its own, the payment types' say, spans every column. */
+  /* A table of its own, the payment types' say, spans every column. The columns above
+     end without the margin of the box at their foot, so it keeps its own distance. */
   .settings-group-wide {
     column-span: all;
+  }
+
+  .settings-group-wide:not(:first-child) {
+    @apply mt-3;
   }
 
   /* The group's heading on a band of the surface below it, with the theme's colour as
@@ -1127,12 +1207,39 @@
 
   .field-input {
     @apply min-h-10;
+    padding-block: calc(0.5rem - var(--tall-line, 0rem));
   }
 
   /* The same control at grid density, for the line-item tables where a full-height
      input would double the height of every row. */
   .field-input-sm {
-    @apply min-h-8 rounded-lg px-2.5 py-1;
+    @apply min-h-8 rounded-lg px-2.5;
+    padding-block: calc(0.25rem - var(--tall-line, 0rem));
+  }
+
+  /*
+    Arabic needs a taller line than Latin does: a mark over a letter and the tail under
+    one reach past a line this tight, and a box cuts off whatever reaches past its line.
+    What the line gains at either side comes off the room above and below it - every rule
+    that sets that room takes it away - so the box, and where its words stand, are the
+    same in both languages.
+  */
+  [dir='rtl'] :is(.field-input, .field-input-sm):not(textarea) {
+    --tall-line: calc(0.85em - 0.625rem);
+    /* As the utilities read it too, so a box that asks for smaller words keeps the line. */
+    --tw-leading: 1.7;
+    line-height: 1.7;
+  }
+
+  /* So do words cut short with an ellipsis; see the utility of the same name, below.
+     Those cut after some lines keep their tails in a sliver of room under the last. */
+  [dir='rtl'] :is(.truncate, .topbar-title, .topbar-subtitle) {
+    min-width: 0;
+  }
+
+  [dir='rtl'] [class*='line-clamp-'] {
+    padding-bottom: 0.15em;
+    margin-bottom: -0.15em;
   }
 
   /* Nor does the arrow of a box with suggestions push its figure out of line with the
@@ -2211,6 +2318,18 @@
 
 @layer utilities {
   /*
+    Words cut short at the end of their line are cut there and nowhere else. `hidden`
+    cuts at all four sides, and in Arabic that took the marks over the line and the
+    tails under it as well.
+  */
+  @supports (overflow: clip) {
+    [dir='rtl'] :is(.truncate, .topbar-title, .topbar-subtitle) {
+      overflow-x: clip;
+      overflow-y: visible;
+    }
+  }
+
+  /*
     The caption inside the box: a field's label sits in the top corner of the box it
     names, small and quiet, with the value under it - one rounded box per field,
     rather than a caption floating over a box.
@@ -2285,8 +2404,8 @@
   .field-label + * > :first-child > :first-child > .field-input:first-child,
   .field-label + * > svg:first-child + .field-input {
     min-height: 3.25rem;
-    padding-top: 1.5rem;
-    padding-bottom: 0.375rem;
+    padding-top: calc(1.5rem - var(--tall-line, 0rem));
+    padding-bottom: calc(0.375rem - var(--tall-line, 0rem));
   }
 
   /*
@@ -2317,8 +2436,8 @@
       .field-label + * > :first-child > :first-child > .field-input:first-child
     ) {
     min-height: 2.75rem;
-    padding-top: 1.25rem;
-    padding-bottom: 0.25rem;
+    padding-top: calc(1.25rem - var(--tall-line, 0rem));
+    padding-bottom: calc(0.25rem - var(--tall-line, 0rem));
   }
 
   .settings-group-body .field-label {
@@ -2475,11 +2594,6 @@
 
     .line-action-column {
       @apply w-auto;
-    }
-
-    /* Nothing to keep clear of: the action column is a row of its own down here. */
-    .line-totals {
-      @apply pe-0;
     }
   }
 

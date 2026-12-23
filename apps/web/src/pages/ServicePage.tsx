@@ -507,6 +507,9 @@ function JobCardForm({
     () => new Map((products.data ?? []).map((product) => [product.id, product])),
     [products.data],
   );
+  const anyBatched = lines.some(
+    (line) => line.batchId || productById.get(line.productId)?.tracksBatches,
+  );
 
   const billed =
     card?.summary.salesInvoiceId != null && card.summary.salesInvoiceStatus !== 3;
@@ -1031,14 +1034,18 @@ function JobCardForm({
             }}
           />
         )}
-        <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
+        <div className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
           <table className="line-table">
             <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
-                <th className="px-3 py-2 text-start font-semibold">
+                <th className="line-product px-3 py-2 text-start font-semibold">
                   {t('service.part')}
                 </th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
+                {anyBatched && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
@@ -1059,7 +1066,7 @@ function JobCardForm({
 
                 return (
                   <tr key={line.key} className="border-t border-line">
-                    <td data-label={t('service.part')} className="min-w-64 px-2 py-1">
+                    <td data-label={t('service.part')} className="line-product px-2 py-1">
                       <SearchSelect
                         value={line.productId}
                         disabled={locked}
@@ -1080,32 +1087,34 @@ function JobCardForm({
                         options={productOptions}
                       />
                     </td>
-                    <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
-                      {product?.tracksBatches && !locked ? (
-                        <BatchPick
-                          productId={line.productId}
-                          warehouseId={draft.warehouseId}
-                          value={line.batchId}
-                          // Left alone, the bill takes the batches that expire first.
-                          placeholder={t('stock.batchAuto')}
-                          clearable
-                          take={{
-                            quantity: Number(line.quantity) || 0,
-                            taken: lines
-                              .filter((other) => other.key !== line.key)
-                              .map((other) => other.batchId),
-                            onSplit: (shares) => splitLine(line.key, shares),
-                          }}
-                          onChange={(batchId) => updateLine(line.key, { batchId })}
-                        />
-                      ) : (
-                        <span className="text-xs text-ink-muted">
-                          {card?.lines.find((saved) => saved.batchId === line.batchId)
-                            ?.batchNumber ?? ''}
-                        </span>
-                      )}
-                    </td>
-                    <td data-label={t('stock.quantity')} className="px-2 py-1">
+                    {anyBatched && (
+                      <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
+                        {product?.tracksBatches && !locked ? (
+                          <BatchPick
+                            productId={line.productId}
+                            warehouseId={draft.warehouseId}
+                            value={line.batchId}
+                            // Left alone, the bill takes the batches that expire first.
+                            placeholder={t('stock.batchAuto')}
+                            clearable
+                            take={{
+                              quantity: Number(line.quantity) || 0,
+                              taken: lines
+                                .filter((other) => other.key !== line.key)
+                                .map((other) => other.batchId),
+                              onSplit: (shares) => splitLine(line.key, shares),
+                            }}
+                            onChange={(batchId) => updateLine(line.key, { batchId })}
+                          />
+                        ) : (
+                          <span className="text-xs text-ink-muted">
+                            {card?.lines.find((saved) => saved.batchId === line.batchId)
+                              ?.batchNumber ?? ''}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    <td data-label={t('stock.quantity')} className="px-2 py-1 text-end">
                       <input
                         aria-label={t('stock.quantity')}
                         type="number"
@@ -1116,10 +1125,10 @@ function JobCardForm({
                         onChange={(event) =>
                           updateLine(line.key, { quantity: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-count ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
-                    <td data-label={t('service.rate')} className="px-2 py-1">
+                    <td data-label={t('service.rate')} className="px-2 py-1 text-end">
                       <input
                         aria-label={t('service.rate')}
                         type="number"
@@ -1130,7 +1139,7 @@ function JobCardForm({
                         onChange={(event) =>
                           updateLine(line.key, { rate: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-price ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
                     <td data-label={t('service.amount')} className="cell-numeric">
@@ -1168,7 +1177,7 @@ function JobCardForm({
             </tbody>
             <tfoot>
               <tr className="border-t border-line font-semibold">
-                <td colSpan={4} className="px-3 py-2 text-end">
+                <td colSpan={anyBatched ? 4 : 3} className="px-3 py-2 text-end">
                   {t('service.total')}
                 </td>
                 <td className="cell-numeric">{moneyAlways(total)}</td>

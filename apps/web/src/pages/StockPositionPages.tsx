@@ -12,7 +12,6 @@ import {
   DateFilter,
   GodownFilter,
 } from '@/components/StockFilters';
-import { trim } from '@/pages/StockOperationsPage';
 import { useCurrency } from '@/lib/currency';
 import type { ApiError } from '@/lib/api';
 import { useProductThumbnails } from '@/lib/photos';
@@ -30,6 +29,7 @@ import {
   type StockPositionReport,
 } from '@/lib/stockPosition';
 import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 const isDimension = (key: string): key is PositionDimension =>
   [
@@ -189,7 +189,8 @@ function figureColumns(t: (key: string) => string): readonly GridColumn<Position
       header: t('stockPosition.quantity'),
       value: (line) => line.quantity,
       numeric: true,
-      render: (line) => `${trim(line.quantity)}${line.unit ? ` ${line.unit}` : ''}`,
+      render: (line) =>
+        `${quantityText(line.quantity)}${line.unit ? ` ${line.unit}` : ''}`,
     },
     {
       key: 'rate',
@@ -239,7 +240,7 @@ function Totals({
 
   return (
     <div className="flex flex-wrap gap-2 text-sm">
-      <Figure label={t('stockPosition.totalQuantity')} value={trim(quantity)} />
+      <Figure label={t('stockPosition.totalQuantity')} value={quantityText(quantity)} />
       <Figure
         label={t('stockPosition.totalValue')}
         value={`${named.label(currency)} ${moneyAlways(value)}`}
@@ -389,7 +390,7 @@ export function StockAgingPage(): React.JSX.Element {
         const figure =
           (bandsIn === 'quantity' ? line.bandQuantity : line.bandValue)[index] ?? 0;
         if (figure === 0) return '';
-        return bandsIn === 'quantity' ? trim(figure) : moneyAlways(figure);
+        return bandsIn === 'quantity' ? quantityText(figure) : moneyAlways(figure);
       },
     })),
   ];
@@ -458,7 +459,7 @@ export function StockAgingPage(): React.JSX.Element {
                 label={definition.label}
                 value={
                   bandsIn === 'quantity'
-                    ? trim(bandTotals[index] ?? 0)
+                    ? quantityText(bandTotals[index] ?? 0)
                     : moneyAlways(bandTotals[index] ?? 0)
                 }
               />

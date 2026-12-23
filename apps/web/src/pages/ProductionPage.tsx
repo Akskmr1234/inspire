@@ -51,12 +51,12 @@ import { useGodownsOn } from '@/stores/settings';
 import {
   Alert,
   StockOperationsPage,
-  trim,
   type StockEntryProps,
 } from '@/pages/StockOperationsPage';
 import { today } from '@/lib/dates';
 import { useOnHand, type OnHand } from '@/lib/onHand';
 import { useSeesCost } from '@/lib/rights';
+import { quantityText } from '@/lib/quantity';
 
 /** Every stocked product of the firm, for the pickers. */
 function useStockedProducts(): readonly ProductSummary[] {
@@ -152,7 +152,7 @@ export function BomsPage(): React.JSX.Element {
       header: t('boms.makes'),
       value: (row) => row.outputQuantity,
       numeric: true,
-      render: (row) => `${trim(row.outputQuantity)} ${row.stockUnitCode}`,
+      render: (row) => `${quantityText(row.outputQuantity)} ${row.stockUnitCode}`,
     },
     {
       key: 'components',
@@ -427,7 +427,7 @@ function BomForm({
         onAdd={() => setLines((current) => [...current, blankComponent()])}
       />
       <div
-        className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
+        className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
         onKeyDown={moveOnEnter}
       >
         <table className="line-table sm:min-w-[40rem]">
@@ -458,10 +458,7 @@ function BomForm({
               return (
                 <tr key={line.key} data-line-row className="border-t border-line">
                   <LineNumberCell number={index + 1} />
-                  <td
-                    data-label={t('boms.component')}
-                    className="min-w-40 px-2 py-1 lg:min-w-64"
-                  >
+                  <td data-label={t('boms.component')} className="line-product px-2 py-1">
                     <SearchSelect
                       value={line.productId}
                       onChange={(id) => update(line.key, { productId: id })}
@@ -828,7 +825,7 @@ function ProductionEntry({
                     type="button"
                     disabled={!hasBom}
                     onClick={() => void fillFromBoms(made)}
-                    className="btn-secondary btn-sm"
+                    className="btn-secondary btn-sm min-h-[26px] max-sm:min-h-11"
                   >
                     {t('production.fillFromBom')}
                   </button>
@@ -938,7 +935,7 @@ function RunLines({
         }}
       />
       <div
-        className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
+        className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
         onKeyDown={moveOnEnter}
       >
         <table className="line-table">
@@ -965,10 +962,7 @@ function RunLines({
               return (
                 <tr key={line.key} data-line-row className="border-t border-line">
                   <LineNumberCell number={index + 1} />
-                  <td
-                    data-label={t('stock.product')}
-                    className="min-w-40 px-2 py-1 lg:min-w-64"
-                  >
+                  <td data-label={t('stock.product')} className="line-product px-2 py-1">
                     <SearchSelect
                       value={line.productId}
                       onChange={(productId) =>

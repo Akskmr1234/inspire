@@ -124,6 +124,52 @@ describe('what a printed sale says of its goods', () => {
   });
 });
 
+describe('the tax a printed sale totals', () => {
+  const taxed = (
+    ...components: readonly { component: number; percentage: number; amount: number }[]
+  ): SalesInvoiceDetail =>
+    invoice({
+      header: { ...invoice({}).header, taxable: 200, tax: 36, total: 236 },
+      lines: [
+        {
+          lineNumber: 1,
+          productId: 'p-1',
+          quantity: 2,
+          rate: 100,
+          discount: 0,
+          taxable: 200,
+          tax: 36,
+          components,
+          serialNumbers: [],
+        } as unknown as SalesInvoiceDetail['lines'][number],
+      ],
+    });
+  const totals = (sale: SalesInvoiceDetail): readonly (readonly [string, number])[] =>
+    printableSale(sale, lookups, labels).totals.map((row) => [row.label, row.amount]);
+
+  it('is each head by itself under GST, as the bill has to state it', () => {
+    expect(
+      totals(
+        taxed(
+          { component: 2, percentage: 9, amount: 18 },
+          { component: 3, percentage: 9, amount: 18 },
+        ),
+      ),
+    ).toEqual([
+      ['Taxable', 200],
+      ['CGST 9%', 18],
+      ['SGST 9%', 18],
+    ]);
+  });
+
+  it('is one figure under VAT', () => {
+    expect(totals(taxed({ component: 1, percentage: 18, amount: 36 }))).toEqual([
+      ['Taxable', 200],
+      ['Tax', 36],
+    ]);
+  });
+});
+
 describe('who a printed sale is made out to', () => {
   it('is the walk-in customer the counter typed: name, address and mobile', () => {
     const printed = printableSale(

@@ -34,6 +34,7 @@ import { useSession } from '@/stores/session';
 import { useGodownsOn, useTaxOn } from '@/stores/settings';
 import { usePartyOption } from '@/lib/partyLabel';
 import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /** Sales over a period, by month, day, bill, item and more, with every filter the counter uses. */
 export function SalesReportPage(): React.JSX.Element {
@@ -95,7 +96,7 @@ function TransactionReportScreen({
   readonly profit: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const taxOn = useTaxOn();
+  const firmTaxes = useTaxOn();
   const sales = document === 'Sales';
 
   const groups = profit ? PROFIT_GROUPS : sales ? SALES_GROUPS : PURCHASE_GROUPS;
@@ -112,6 +113,9 @@ function TransactionReportScreen({
     queryKey: ['transaction-report', document, from, to, groupBy, filters],
     queryFn: () => fetchTransactionReport(document, from, to, groupBy, filters),
   });
+  // Tax charged before the firm stopped charging any is still part of what those bills
+  // came to, and the figures beside it would not add up without it.
+  const taxOn = firmTaxes || (query.data?.totals.tax ?? 0) !== 0;
 
   const set = (patch: Partial<TransactionFilters>): void =>
     setFilters((current) => ({ ...current, ...patch }));
@@ -190,6 +194,7 @@ function TransactionReportScreen({
       key: 'quantity',
       header: t('txReports.quantity'),
       value: (row) => row.quantity,
+      render: (row) => quantityText(row.quantity),
       numeric: true,
     };
 

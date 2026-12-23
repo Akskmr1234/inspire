@@ -164,11 +164,31 @@ public sealed class FirmTests
         // every supply would look intra-state and under-charge inter-state sales.
         Firm firm = Create("IN", CurrencyCode.Inr, TaxRegime.IndiaGst, "Asia/Kolkata").Value;
 
-        firm.SetTaxRegistration("29ABCDE1234F1Z5", null)
+        firm.ChangeTaxRegime(TaxRegime.IndiaGst, " ")
             .Error.Code.ShouldBe("Firm.StateCodeRequiredForGst");
+        firm.StateCode.ShouldBeNull();
 
-        firm.SetTaxRegistration("29ABCDE1234F1Z5", "KA").IsSuccess.ShouldBeTrue();
+        firm.ChangeTaxRegime(TaxRegime.IndiaGst, " ka ").IsSuccess.ShouldBeTrue();
         firm.StateCode.ShouldBe("KA");
+    }
+
+    [Fact]
+    public void A_firm_moves_from_one_tax_to_another_only_with_what_the_new_one_needs()
+    {
+        Firm firm = Create("IN", CurrencyCode.Inr, TaxRegime.GccVat, "Asia/Kolkata").Value;
+
+        firm.ChangeTaxRegime(TaxRegime.IndiaGst, null).IsFailure.ShouldBeTrue();
+        firm.TaxRegime.ShouldBe(TaxRegime.GccVat);
+
+        firm.ChangeTaxRegime(TaxRegime.IndiaGst, "32").IsSuccess.ShouldBeTrue();
+        firm.TaxRegime.ShouldBe(TaxRegime.IndiaGst);
+
+        firm.ChangeTaxRegime(TaxRegime.None, null).IsSuccess.ShouldBeTrue();
+        firm.StateCode.ShouldBeNull();
+        firm.ChangeTaxRegime((TaxRegime)9, "32").Error.Code.ShouldBe("Firm.UnknownTaxRegime");
+        firm.ChangeTaxRegime(TaxRegime.GccVat, new string('X', 11))
+            .Error.Code.ShouldBe("Firm.StateCodeTooLong");
+        firm.TaxRegime.ShouldBe(TaxRegime.None);
     }
 
     [Fact]
@@ -177,8 +197,13 @@ public sealed class FirmTests
         // Place of supply is an Indian GST concept.
         Firm firm = Create("QA", CurrencyCode.Qar, TaxRegime.GccVat, "Asia/Qatar").Value;
 
-        firm.SetTaxRegistration("QA123456789", null).IsSuccess.ShouldBeTrue();
+        firm.ChangeTaxRegime(TaxRegime.GccVat, null).IsSuccess.ShouldBeTrue();
+        firm.SetTaxRegistrationNumber(" QA123456789 ").IsSuccess.ShouldBeTrue();
         firm.TaxRegistrationNumber.ShouldBe("QA123456789");
+
+        firm.SetTaxRegistrationNumber(new string('1', 51)).Error.Code.ShouldBe("Firm.TaxNumberTooLong");
+        firm.SetTaxRegistrationNumber(" ").IsSuccess.ShouldBeTrue();
+        firm.TaxRegistrationNumber.ShouldBeNull();
     }
 
     // ---------------------------------------------------------------- lifecycle

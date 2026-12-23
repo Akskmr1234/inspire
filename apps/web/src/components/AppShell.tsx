@@ -8,6 +8,7 @@ import i18next from '@/i18n';
 import { fetchMenu, labelFor, type Menu, type MenuEntry } from '@/lib/menu';
 import { prefetchScreens } from '@/lib/screens';
 import { applyPrimaryDefaults } from '@/lib/primaryDefaults';
+import { matchBooksTax } from '@/lib/matchBooks';
 import { useSettings } from '@/stores/settings';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { currentDisplayName, type ApiError } from '@/lib/api';
@@ -221,9 +222,12 @@ export function AppShell(): React.JSX.Element {
 
   // And read the firm's settings over this browser's copy, so every counter works to
   // the same setup, then fill its defaults with the Primary records where none is set.
-  // See `useSettings.hydrate` and `applyPrimaryDefaults`.
+  // See `useSettings.hydrate`, `applyPrimaryDefaults` and `matchBooksTax`.
   useEffect(() => {
-    void useSettings.getState().hydrate().then(applyPrimaryDefaults);
+    void useSettings
+      .getState()
+      .hydrate()
+      .then(() => Promise.all([applyPrimaryDefaults(), matchBooksTax()]));
   }, []);
 
   // And the theme the person's role, branch or firm chose for them: the colour and text

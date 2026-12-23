@@ -384,7 +384,7 @@ public sealed class TaxReturnReaderTests
 
             if (regime == TaxRegime.IndiaGst)
             {
-                books.Firm.SetTaxRegistration("REG-1", "KL").IsSuccess.ShouldBeTrue();
+                books.Firm.ChangeTaxRegime(regime, "KL").IsSuccess.ShouldBeTrue();
             }
 
             context.Firms.Add(books.Firm);

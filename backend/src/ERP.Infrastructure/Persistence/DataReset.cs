@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Storage;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Data;
+using ERP.Domain.Taxation;
 using ERP.Domain.Tenancy;
 using ERP.Infrastructure.Persistence.Seeding;
 using ERP.SharedKernel.Files;
@@ -141,7 +142,7 @@ public sealed class DataReset : IDataReset
                 "Firm.NotFound", "The selected firm no longer exists."));
         }
 
-        string[] kept = KeptLedgers(firm);
+        string[] kept = KeptLedgers();
 
         Dictionary<string, int> transactions = new(StringComparer.Ordinal)
         {
@@ -206,7 +207,7 @@ public sealed class DataReset : IDataReset
                 $"Type the firm's name, '{firm.Name}', to confirm. Nothing was cleared."));
         }
 
-        string[] kept = KeptLedgers(firm);
+        string[] kept = KeptLedgers();
 
         string[] statements = scope == DataResetScope.Everything
             ? [.. Transactions, .. Masters]
@@ -304,10 +305,16 @@ public sealed class DataReset : IDataReset
     }
 
     /// <summary>The ledgers the chart of accounts seeded, which a reset keeps.</summary>
-    private static string[] KeptLedgers(Firm firm) =>
+    /// <remarks>
+    /// Those of every tax system, not only the one the firm is under now: a firm that changed
+    /// from one to the other still has its first tax's heads posting to those accounts.
+    /// </remarks>
+    private static string[] KeptLedgers() =>
     [
         .. ChartOfAccountsTemplate.CommonLedgers.Select(ledger => ledger.Code),
-        .. ChartOfAccountsTemplate.TaxLedgersFor(firm.TaxRegime).Select(ledger => ledger.Code),
+        .. Enum.GetValues<TaxRegime>()
+            .SelectMany(ChartOfAccountsTemplate.TaxLedgersFor)
+            .Select(ledger => ledger.Code),
     ];
 
     private static string TableOf(string sql)

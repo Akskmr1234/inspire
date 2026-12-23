@@ -43,6 +43,7 @@ import {
 import { isCashOrBank, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { lineAmounts, moneyAlways as money } from '@/lib/money';
+import { quantityText } from '@/lib/quantity';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { postSalesInvoice, SalesPaymentMode, TaxMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
@@ -852,7 +853,7 @@ function ServiceSaleForm({
               label={t('service.salesman')}
             />
           </Field>
-          <Field label={t('service.customer')} className="xl:col-span-2">
+          <Field label={t('service.account')} className="xl:col-span-2">
             <SearchSelect
               value={account}
               onChange={setAccount}
@@ -984,7 +985,7 @@ function ServiceSaleForm({
             onChange={(alternateMobile) => setCustomer({ ...customer, alternateMobile })}
           />
           <SuggestInput
-            label={t('service.customer')}
+            label={t('service.customerName')}
             required
             value={customer.name}
             onChange={(name) => setCustomer({ ...customer, name })}
@@ -1150,19 +1151,25 @@ function ServiceSaleForm({
               />
             )}
 
-            <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface">
+            <div className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface">
               <table className="line-table">
                 <thead className="bg-surface-2">
                   <tr>
-                    <th className="px-2 py-2 text-start">{t('serviceSales.product')}</th>
+                    <th className="line-product px-2 py-2 text-start">
+                      {t('serviceSales.product')}
+                    </th>
                     {godownsOn && (
                       <th className="px-2 py-2 text-start">{t('service.godown')}</th>
                     )}
-                    <th className="px-2 py-2 text-start">{t('serviceSales.code')}</th>
-                    <th className="px-2 py-2 w-24 text-end">{t('serviceSales.qty')}</th>
-                    <th className="px-2 py-2 w-24 text-end">{t('service.rate')}</th>
+                    {/* The product's own box opens with its code: beside it only where
+                        there is room for both. */}
+                    <th className="px-2 py-2 text-start @max-[56rem]/lines:hidden">
+                      {t('serviceSales.code')}
+                    </th>
+                    <th className="px-2 py-2 text-end">{t('serviceSales.qty')}</th>
+                    <th className="px-2 py-2 text-end">{t('service.rate')}</th>
                     <th className="px-2 py-2 text-start">{t('serviceSales.uom')}</th>
-                    <th className="px-2 py-2 w-24 text-end">{t('service.total')}</th>
+                    <th className="px-2 py-2 text-end">{t('service.total')}</th>
                     <th className="w-8" />
                   </tr>
                 </thead>
@@ -1178,7 +1185,7 @@ function ServiceSaleForm({
                       <tr key={line.key} className="border-t border-line">
                         <td
                           data-label={t('serviceSales.product')}
-                          className="min-w-48 px-2 py-1"
+                          className="line-product px-2 py-1"
                         >
                           <SearchSelect
                             value={line.productId}
@@ -1199,13 +1206,13 @@ function ServiceSaleForm({
                         )}
                         <td
                           data-label={t('serviceSales.code')}
-                          className="px-2 py-1 font-mono text-xs"
+                          className="whitespace-nowrap px-2 py-1 font-mono text-xs @max-[56rem]/lines:hidden"
                         >
                           {product?.code ?? ''}
                         </td>
                         <td
                           data-label={t('serviceSales.qty')}
-                          className="min-w-20 px-2 py-1"
+                          className="px-2 py-1 text-end"
                         >
                           <input
                             type="number"
@@ -1217,10 +1224,10 @@ function ServiceSaleForm({
                             onChange={(event) =>
                               setLine(line.key, { quantity: event.target.value })
                             }
-                            className="field-input-sm w-full text-end font-mono tabular-nums"
+                            className="field-input-sm line-count ms-auto text-end font-mono tabular-nums"
                           />
                         </td>
-                        <td data-label={t('service.rate')} className="min-w-24 px-2 py-1">
+                        <td data-label={t('service.rate')} className="px-2 py-1 text-end">
                           <input
                             type="number"
                             min="0"
@@ -1231,7 +1238,7 @@ function ServiceSaleForm({
                             onChange={(event) =>
                               setLine(line.key, { rate: event.target.value })
                             }
-                            className="field-input-sm w-full text-end font-mono tabular-nums"
+                            className="field-input-sm line-price ms-auto text-end font-mono tabular-nums"
                           />
                         </td>
                         <td
@@ -1270,12 +1277,18 @@ function ServiceSaleForm({
                 </tbody>
                 <tfoot className="bg-surface-2 font-semibold">
                   <tr className="border-t border-line">
-                    <td colSpan={godownsOn ? 3 : 2} />
+                    <td colSpan={godownsOn ? 2 : 1} />
+                    <td className="@max-[56rem]/lines:hidden" />
                     <td
                       data-label={t('serviceSales.qty')}
                       className="cell-numeric px-2 py-2"
                     >
-                      {lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)}
+                      {quantityText(
+                        lines.reduce(
+                          (sum, line) => sum + (Number(line.quantity) || 0),
+                          0,
+                        ),
+                      )}
                     </td>
                     <td colSpan={2} />
                     <td

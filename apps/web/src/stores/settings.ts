@@ -8,19 +8,18 @@ import {
   type CountryCurrency,
 } from '@/lib/currencies';
 import { listMyFirms } from '@/lib/firms';
+import { readFirmTax, type FirmTax } from '@/lib/firmTax';
 
 /**
  * The preferences that decide how the screens behave, rather than what the server
  * holds.
  *
- * Kept in the browser, per installation, and deliberately so: every one of these is
- * a question about how this workstation should behave — whether to call a
- * translation service, which tax rates to offer on a rate picker, how many rows a
- * page holds — and none of them changes what any document means. The firm's regime
- * and its own state are the exception in kind: they belong on the firm record and
- * the API does not expose it yet, so they are set here and the screens that need
- * them read them from here. When the firm endpoint arrives this store reads from it
- * instead and nothing else moves.
+ * One set for each firm, with a copy in the browser: whether to call a translation
+ * service, which tax rates to offer on a rate picker, how many rows a page holds. None
+ * of them changes what any document means. The tax regime and the firm's state are the
+ * exception in kind: the books charge by the firm's own record, and what is here is what
+ * the screens show of it. The two are saved together under Settings; see
+ * `src/lib/firmTax.ts`.
  */
 /**
  * Where a sale's line rate comes from: one of the product's own rates, the customer's
@@ -164,8 +163,13 @@ export interface AppSettings {
    * branch with no entry here follows `decimals`.
    */
   readonly decimalsByBranch: Readonly<Record<string, number>>;
-  /** Number of decimal places for quantity values throughout the system (e.g. 2 or 3). */
-  readonly quantityDecimals: number;
+  /**
+   * The fewest decimals a quantity is written with; none writes it as it was entered.
+   *
+   * Not `quantityDecimals`, its name in an earlier release: that was saved as two for every
+   * firm, chosen or not, and nothing read it.
+   */
+  readonly quantityPlaces: number;
   /** Whether device attributes (IMEI, Serial Number, Warranty, Model) are enabled. */
   readonly enableDeviceAttributes: boolean;
   /** Default sales rate type: retail, wholesale, or maximum retail price (MRP). */
@@ -370,7 +374,7 @@ export interface DefaultAdditionalLedgerConfig {
 export const DECIMAL_CHOICES: readonly number[] = [0, 1, 2, 3, 4];
 
 /** The rates a GST firm charges, and the rates a VAT firm does. */
-export const GST_RATES: readonly number[] = [0, 0.25, 3, 5, 12, 18, 28];
+export const GST_RATES: readonly number[] = [0, 0.25, 3, 5, 12, 18, 28, 40];
 
 /** The Gulf's VAT rates. Two, and one of them is zero. */
 export const VAT_RATES: readonly number[] = [0, 5];
@@ -405,7 +409,7 @@ const DEFAULTS: AppSettings = {
   currencySubunitArabic: '',
   indianNumbering: false,
   decimalsByBranch: {},
-  quantityDecimals: 2,
+  quantityPlaces: 0,
   enableDeviceAttributes: true,
   defaultSalesRateType: 'retail',
   defaultTaxMode: 'TAX',
@@ -538,7 +542,11 @@ const OWNER_KEY = 'erp.settings.firm';
 /** What names a record of the one firm the settings are of, or the money it trades in. */
 const FIRM_ONLY: readonly (keyof AppSettings)[] = [
   'primaryDefaultsApplied',
+  'taxEnabled',
+  'taxRegime',
   'firmStateCode',
+  'taxRates',
+  'defaultTaxRate',
   'firmTheme',
   'preferredWarehouseId',
   'defaultCategoryId',
@@ -615,6 +623,31 @@ async function currencyOf(firmId: string | null): Promise<Partial<AppSettings>> 
   } catch {
     return {};
   }
+}
+
+/**
+ * The settings with the tax the firm's books charge, where nobody chose it here.
+ *
+ * GCC VAT is what every firm's settings start with, so finding it says nothing about the
+ * firm. A tax chosen since is kept, and Settings points out where the books are behind it.
+ */
+function withBooksTax(settings: AppSettings, books: FirmTax | null): AppSettings {
+  if (
+    books === null ||
+    settings.taxEnabled === false ||
+    settings.taxRegime !== DEFAULTS.taxRegime ||
+    books.regime === settings.taxRegime
+  ) {
+    return settings;
+  }
+
+  return {
+    ...settings,
+    taxRegime: books.regime,
+    firmStateCode: books.stateCode ?? '',
+    taxRates: ratesFor(books.regime),
+    defaultTaxRate: usualRate(books.regime),
+  };
 }
 
 /** Whose settings this browser holds, or null where that was never noted. */
@@ -768,7 +801,22 @@ export const useSettings = create<SettingsState>((set, get) => ({
   },
 
   reset: () => {
-    set(DEFAULTS);
+    const { sync, taxEnabled, taxRegime, firmStateCode } = get();
+    // What a firm starts with is not only this list: its books say what tax they charge
+    // and in which currency, and putting the screens back changes neither.
+    const fresh: AppSettings =
+      sync === 'local'
+        ? DEFAULTS
+        : {
+            ...DEFAULTS,
+            taxEnabled,
+            taxRegime,
+            firmStateCode,
+            taxRates: ratesFor(taxRegime),
+            defaultTaxRate: usualRate(taxRegime),
+          };
+
+    set(fresh);
 
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -776,12 +824,18 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // As above.
     }
 
-    if (get().sync === 'firm') {
-      saveToFirm(DEFAULTS, () => set({ sync: 'read-only' }));
+    if (sync === 'firm') {
+      saveToFirm(fresh, () => set({ sync: 'read-only' }));
+    }
+
+    if (sync !== 'local') {
+      void currencyOf(currentFirmId()).then((money) => get().update(money));
     }
   },
 
   hydrate: async () => {
+    // Asked for alongside, so neither waits for the other.
+    const booksTax = readFirmTax();
     let held: string | null;
 
     try {
@@ -802,10 +856,12 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // for another firm, it leaves behind what only that one has.
       const from = owner();
       const start = from !== null && from !== here ? forAnotherFirm(local) : local;
-      const next: AppSettings =
+      const next = withBooksTax(
         start.currencyCode === '' && start.country === ''
           ? { ...start, ...(await currencyOf(here)) }
-          : start;
+          : start,
+        await booksTax,
+      );
 
       set({ ...next, sync: 'firm' });
       store(next);
@@ -834,7 +890,10 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
     // Over the defaults, as `read` does, so a setting added since the firm last saved
     // arrives at its default rather than as `undefined`.
-    const next: AppSettings = upgrade({ ...DEFAULTS, ...firm, ...device });
+    const next = withBooksTax(
+      upgrade({ ...DEFAULTS, ...firm, ...device }),
+      await booksTax,
+    );
 
     set({ ...next, sync: 'firm' });
     store(next);
@@ -845,6 +904,11 @@ export const useSettings = create<SettingsState>((set, get) => ({
 /** The rates that suit a regime, for the screen that resets them. */
 export function ratesFor(regime: number): readonly number[] {
   return regime === TaxRegime.indiaGst ? GST_RATES : VAT_RATES;
+}
+
+/** The rate most goods are taxed at under a regime, which a line starts from. */
+export function usualRate(regime: number): number {
+  return regime === TaxRegime.indiaGst ? 18 : 5;
 }
 
 /** Whether tax is shown and charged: switched on in Settings, under a regime that has it. */

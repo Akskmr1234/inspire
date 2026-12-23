@@ -8,10 +8,7 @@ import type { ApiError } from '@/lib/api';
 import { shortageOf, type BatchShare, type BatchShortage } from '@/lib/batches';
 import { DEFAULT_POLICIES, getPolicies, type FirmPolicies } from '@/lib/policies';
 import { fetchProductBatches, type BatchStockRow } from '@/lib/stock';
-
-function trim(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-}
+import { quantityText } from '@/lib/quantity';
 
 /** What the firm has chosen about batches, as the entry screens need it. */
 export interface BatchRules {
@@ -58,7 +55,7 @@ export function BatchShort({
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
-      {t('stock.batchHolds', { quantity: trim(held) })}
+      {t('stock.batchHolds', { quantity: quantityText(held) })}
       {shares && (
         <button
           type="button"
@@ -176,7 +173,7 @@ export function BatchPick({
           value: keyOf(batch),
           label: batch.batchNumber,
           detail: [
-            t('stock.batchLeft', { quantity: trim(batch.quantity) }),
+            t('stock.batchLeft', { quantity: quantityText(batch.quantity) }),
             ...(batch.daysToExpiry !== null && batch.daysToExpiry < 0
               ? [t('stock.expired')]
               : []),
@@ -257,7 +254,7 @@ export function BatchNumberInput({
       <datalist id={`${id}-known`}>
         {(batches.data ?? []).map((batch) => (
           <option key={batch.batchId} value={batch.batchNumber}>
-            {`${trim(batch.quantity)}${batch.expiresOn ? ` · ${batch.expiresOn}` : ''}`}
+            {`${quantityText(batch.quantity)}${batch.expiresOn ? ` · ${batch.expiresOn}` : ''}`}
           </option>
         ))}
       </datalist>

@@ -424,6 +424,15 @@ internal static class PurchaseTaxContext
                 firm.StateCode is { } firmState
                 && supplier.StateCode is { } supplierState
                 && !string.Equals(firmState, supplierState, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The conditions a purchase or a return was taxed under, as its lines have them.</summary>
+    /// <param name="invoice">The document, or <c>null</c> where there is none.</param>
+    /// <returns>Its conditions, or <c>null</c> where it charged no tax.</returns>
+    internal static TaxContext? ChargedOn(PurchaseInvoice? invoice) =>
+        invoice is null
+            ? null
+            : TaxContext.ChargedUnder(
+                invoice.Lines.SelectMany(line => line.Components).Select(component => component.Type));
 }
 
 /// <summary>Handles <see cref="ConfirmPurchaseOrderCommand"/>.</summary>

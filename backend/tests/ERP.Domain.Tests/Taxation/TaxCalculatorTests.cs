@@ -18,6 +18,22 @@ public sealed class TaxCalculatorTests
     private static readonly CurrencyCode Qar = CurrencyCode.Qar;
     private static readonly CurrencyCode Inr = CurrencyCode.Inr;
 
+    // ------------------------------------------- what a document was taxed under
+
+    [Theory]
+    [InlineData(TaxRegime.GccVat, false, TaxComponentType.Vat)]
+    [InlineData(TaxRegime.IndiaGst, false, TaxComponentType.Cgst, TaxComponentType.Sgst)]
+    [InlineData(TaxRegime.IndiaGst, true, TaxComponentType.Igst)]
+    [InlineData(TaxRegime.IndiaGst, true, TaxComponentType.Cess, TaxComponentType.Igst)]
+    public void The_heads_a_document_charged_say_what_it_was_taxed_under(
+        TaxRegime regime, bool interState, params TaxComponentType[] heads) =>
+        TaxContext.ChargedUnder(heads)
+            .ShouldBe(new TaxContext(regime, DocumentTaxMode.Taxable, false, interState));
+
+    [Fact]
+    public void A_document_that_charged_nothing_says_nothing_about_tax() =>
+        TaxContext.ChargedUnder([]).ShouldBeNull();
+
     // ------------------------------------------- specification worked examples
 
     [Fact]

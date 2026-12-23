@@ -20,8 +20,8 @@ public sealed class FirmConfiguration : IEntityTypeConfiguration<Firm>
         builder.Property(f => f.Code).HasMaxLength(20).IsRequired();
         builder.Property(f => f.Name).HasMaxLength(200).IsRequired();
         builder.Property(f => f.NameArabic).HasMaxLength(200);
-        builder.Property(f => f.TaxRegistrationNumber).HasMaxLength(50);
-        builder.Property(f => f.StateCode).HasMaxLength(10);
+        builder.Property(f => f.TaxRegistrationNumber).HasMaxLength(Firm.MaximumTaxNumberLength);
+        builder.Property(f => f.StateCode).HasMaxLength(Firm.MaximumStateCodeLength);
         builder.Property(f => f.TimeZoneId).HasMaxLength(64).IsRequired();
 
         // Persisted as an integer rather than a string. The value is compared in

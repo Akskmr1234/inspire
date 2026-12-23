@@ -24,6 +24,9 @@ namespace ERP.Infrastructure.Security;
 /// </remarks>
 public sealed partial class FirmAdministration : IFirmAdministration
 {
+    private static readonly Error NoFirmInSession = Error.NotFound(
+        "Firm.NotFound", "Choose the firm to work in first.");
+
     private readonly ConfigurationDbContext _context;
     private readonly DatabaseSeeder _seeder;
     private readonly ITenantContext _tenantContext;
@@ -174,6 +177,19 @@ public sealed partial class FirmAdministration : IFirmAdministration
         }
 
         Firm firm = created.Value;
+
+        // It starts in the state of the firm it is added from, which its own tax settings
+        // can then correct: under GST every bill needs one.
+        if (from.StateCode is not null)
+        {
+            Result placed = firm.ChangeTaxRegime(from.TaxRegime, from.StateCode);
+
+            if (placed.IsFailure)
+            {
+                return Result.Failure<FirmSummary>(placed.Error);
+            }
+        }
+
         Result details = Apply(firm, request);
 
         if (details.IsFailure)
@@ -274,11 +290,53 @@ public sealed partial class FirmAdministration : IFirmAdministration
         return Result.Success((await DescribeAsync([firm], null, cancellationToken))[0]);
     }
 
+    /// <inheritdoc />
+    public async Task<Result<FirmTax>> ReadTaxAsync(CancellationToken cancellationToken = default)
+    {
+        Firm? firm = _tenantContext.FirmId is null ? null : await CurrentFirmAsync(cancellationToken);
+
+        return firm is null
+            ? Result.Failure<FirmTax>(NoFirmInSession)
+            : Result.Success(new FirmTax(firm.TaxRegime, firm.StateCode));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<FirmTax>> SaveTaxAsync(
+        FirmTax request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        Firm? firm = _tenantContext.FirmId is { } id
+            ? await _context.Firms.FirstOrDefaultAsync(candidate => candidate.Id == id, cancellationToken)
+            : null;
+
+        if (firm is null)
+        {
+            return Result.Failure<FirmTax>(NoFirmInSession);
+        }
+
+        Result changed = firm.ChangeTaxRegime(request.Regime, request.StateCode);
+
+        if (changed.IsFailure)
+        {
+            return Result.Failure<FirmTax>(changed.Error);
+        }
+
+        // The accounts come first. A firm put on GST without them could not post a bill,
+        // while an account nothing posts to yet does no harm.
+        await _seeder.EnsureTaxAccountsAsync(firm, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _provisioner.SyncAsync(firm.TenantId, firm.Id, cancellationToken);
+
+        return Result.Success(new FirmTax(firm.TaxRegime, firm.StateCode));
+    }
+
     private static Result Apply(Firm firm, SaveFirmRequest request)
     {
         firm.SetArabicName(request.NameArabic);
 
-        Result tax = firm.SetTaxRegistration(request.TaxRegistrationNumber, firm.StateCode);
+        Result tax = firm.SetTaxRegistrationNumber(request.TaxRegistrationNumber);
 
         if (tax.IsFailure)
         {

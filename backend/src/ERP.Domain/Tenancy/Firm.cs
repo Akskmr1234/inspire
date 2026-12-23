@@ -25,6 +25,12 @@ namespace ERP.Domain.Tenancy;
 /// </remarks>
 public sealed class Firm : AggregateRoot<FirmId>, ITenantScoped, IAuditable, ISoftDeletable
 {
+    /// <summary>The most characters a state code may have.</summary>
+    public const int MaximumStateCodeLength = 10;
+
+    /// <summary>The most characters a tax registration number may have.</summary>
+    public const int MaximumTaxNumberLength = 50;
+
     private readonly List<Branch> _branches = [];
 
     private Firm(
@@ -241,25 +247,67 @@ public sealed class Firm : AggregateRoot<FirmId>, ITenantScoped, IAuditable, ISo
         return branch;
     }
 
-    /// <summary>Records the firm's tax registration details.</summary>
-    /// <param name="registrationNumber">The VAT number or GSTIN.</param>
-    /// <param name="stateCode">The firm's state code, required under Indian GST.</param>
+    /// <summary>Records the number the firm is registered for tax under.</summary>
+    /// <param name="registrationNumber">The VAT number or GSTIN, or nothing to clear it.</param>
     /// <returns>Success, or a validation failure.</returns>
-    public Result SetTaxRegistration(string? registrationNumber, string? stateCode)
+    public Result SetTaxRegistrationNumber(string? registrationNumber)
     {
+        string? number = string.IsNullOrWhiteSpace(registrationNumber) ? null : registrationNumber.Trim();
+
+        if (number is { Length: > MaximumTaxNumberLength })
+        {
+            return Result.Failure(Error.Validation(
+                "Firm.TaxNumberTooLong",
+                $"A tax number has at most {MaximumTaxNumberLength} characters."));
+        }
+
+        TaxRegistrationNumber = number;
+
+        return Result.Success();
+    }
+
+    /// <summary>Puts the firm under a tax system, trading from a state.</summary>
+    /// <param name="regime">The tax system its documents are charged under from now on.</param>
+    /// <param name="stateCode">
+    /// The state it trades from. Required under Indian GST; elsewhere a note of where it is.
+    /// </param>
+    /// <returns>Success, or a validation failure.</returns>
+    /// <remarks>
+    /// What is already saved keeps the tax it was saved with: a document carries its own
+    /// heads and amounts, and none of them is worked out again.
+    /// </remarks>
+    public Result ChangeTaxRegime(TaxRegime regime, string? stateCode)
+    {
+        if (!Enum.IsDefined(regime))
+        {
+            return Result.Failure(Error.Validation(
+                "Firm.UnknownTaxRegime", "Choose GCC VAT, India GST or no tax."));
+        }
+
+        string? state = string.IsNullOrWhiteSpace(stateCode)
+            ? null
+            : stateCode.Trim().ToUpperInvariant();
+
         // Without the firm's own state there is nothing to compare the customer's
         // against, so every GST document would silently fall through to the
         // intra-state branch and under-charge on inter-state supply.
-        if (TaxRegime == TaxRegime.IndiaGst && string.IsNullOrWhiteSpace(stateCode))
+        if (regime == TaxRegime.IndiaGst && state is null)
         {
             return Result.Failure(Error.Validation(
                 "Firm.StateCodeRequiredForGst",
-                "A state code is required under Indian GST to determine whether a " +
-                "supply is inter-state."));
+                "Choose the state the firm is registered in. Under Indian GST it decides " +
+                "between IGST and CGST with SGST."));
         }
 
-        TaxRegistrationNumber = registrationNumber?.Trim();
-        StateCode = stateCode?.Trim().ToUpperInvariant();
+        if (state is { Length: > MaximumStateCodeLength })
+        {
+            return Result.Failure(Error.Validation(
+                "Firm.StateCodeTooLong",
+                $"A state code has at most {MaximumStateCodeLength} characters."));
+        }
+
+        TaxRegime = regime;
+        StateCode = state;
 
         return Result.Success();
     }

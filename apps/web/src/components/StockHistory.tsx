@@ -17,6 +17,7 @@ import {
   type StockHistoryRow,
 } from '@/lib/stock';
 import { today as currentDay } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The history of stock corrections, line by line: what the system held before, what
@@ -49,9 +50,6 @@ export function StockHistoryTable({
     queryKey: ['warehouses', false],
     queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
   });
-
-  const quantity = (value: number): string =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 6 });
 
   const columns: readonly GridColumn<StockHistoryRow>[] = [
     { key: 'date', header: t('stock.date'), value: (row) => row.date },
@@ -95,14 +93,14 @@ export function StockHistoryTable({
       header: t('history.previous'),
       value: (row) => row.previousQuantity,
       numeric: true,
-      render: (row) => quantity(row.previousQuantity),
+      render: (row) => quantityText(row.previousQuantity),
     },
     {
       key: 'actual',
       header: t('history.actual'),
       value: (row) => row.actualQuantity,
       numeric: true,
-      render: (row) => quantity(row.actualQuantity),
+      render: (row) => quantityText(row.actualQuantity),
     },
     {
       key: 'adjusted',
@@ -117,7 +115,7 @@ export function StockHistoryTable({
           )}
         >
           {row.adjustedQuantity > 0 ? '+' : ''}
-          {quantity(row.adjustedQuantity)} {row.stockUnitCode}
+          {quantityText(row.adjustedQuantity)} {row.stockUnitCode}
         </span>
       ),
     },

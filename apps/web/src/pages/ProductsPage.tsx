@@ -27,6 +27,7 @@ import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
 import { useSeesCost } from '@/lib/rights';
 import { useSession } from '@/stores/session';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The product master.
@@ -173,7 +174,7 @@ export function ProductsPage(): React.JSX.Element {
       render: (row) =>
         row.itemType === 1 ? (
           <span className={row.stockQuantity < 0 ? 'text-red-600 dark:text-red-400' : ''}>
-            {row.stockQuantity.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+            {quantityText(row.stockQuantity)}
           </span>
         ) : (
           ''

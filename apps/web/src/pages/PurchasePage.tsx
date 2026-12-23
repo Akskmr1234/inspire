@@ -26,7 +26,6 @@ import {
   BillCard,
   CompactField,
   FooterSection,
-  formatQuantity,
   InvoiceBody,
   InvoiceCard,
   InvoiceFields,
@@ -42,6 +41,7 @@ import {
   NarrationInput,
   NumberCell,
   PartyCard,
+  PostedEditBar,
   RemoveLineButton,
   useLineAttention,
   ValueField,
@@ -130,6 +130,7 @@ import {
 } from '@/lib/loadFrom';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
+import { taxHeads } from '@/lib/taxReturns';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
@@ -137,6 +138,7 @@ import { today as currentDay } from '@/lib/dates';
 import { useEver } from '@/lib/useEver';
 import { useOnHand } from '@/lib/onHand';
 import { purchaseRight, useMay } from '@/lib/rights';
+import { quantityText } from '@/lib/quantity';
 
 /** A line as the screen holds it, before it is worth sending. */
 interface DraftLine {
@@ -584,7 +586,7 @@ function EntryDialog({
   const { taxRates, defaultTaxRate, preferredWarehouseId, allowSaveDraft } =
     useSettings();
   const { places: bookPlaces, round: roundMoney } = useBookCurrency();
-  const taxOn = useTaxOn();
+  const firmTaxes = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
   // Direct save makes every purchase final as it is saved, so there is no draft to offer.
@@ -596,9 +598,8 @@ function EntryDialog({
   const isReturn = isPurchaseReturn(kind);
   const today = currentDay();
 
-  // A firm that charges no tax enters every purchase without it.
-  const [mode, setMode] = useState<number>(
-    editing?.mode ?? (taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax),
+  const [chosenMode, setMode] = useState<number>(
+    editing?.mode ?? (firmTaxes ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax),
   );
   const [draft, setDraft] = useState<HeaderDraft>({
     date: editing?.date ?? today,
@@ -609,6 +610,24 @@ function EntryDialog({
     returnsInvoiceId: editing?.returnsInvoiceId ?? '',
     narration: editing?.narration ?? '',
   });
+  // The purchase a return is against, for the units it brought in and the tax it paid.
+  const returned = useQuery<PurchaseInvoiceDetail, ApiError>({
+    queryKey: ['purchase-invoice', draft.returnsInvoiceId],
+    queryFn: () => getPurchaseInvoice(draft.returnsInvoiceId),
+    enabled: isReturn && draft.returnsInvoiceId !== '',
+  });
+
+  // A firm that charges no tax enters every purchase without it. One that was taxed keeps
+  // its tax all the same - corrected, it would otherwise lose it without a word - and what
+  // goes back takes the tax that was paid on it.
+  const taxOn =
+    firmTaxes ||
+    (editing?.header.tax ?? 0) !== 0 ||
+    (returned.data?.header.tax ?? 0) !== 0;
+  const mode = taxOn ? chosenMode : PurchaseTaxMode.nonTax;
+  // Marked non-tax, nothing on it is taxed. The lines keep their rates, for when it is
+  // marked taxable again.
+  const isTaxed = mode !== PurchaseTaxMode.nonTax;
   const [editReason, setEditReason] = useState('');
   // The number the series will issue this document, read without reserving it. The
   // field said "issued when the draft is saved" and nothing more; now it says which.
@@ -756,20 +775,13 @@ function EntryDialog({
     }
   }, [warehouses.data, preferredWarehouseId, draft.warehouseId, godownsOn]);
 
-  // The purchase a return is against, for the units it brought in.
-  const returned = useQuery<PurchaseInvoiceDetail, ApiError>({
-    queryKey: ['purchase-invoice', draft.returnsInvoiceId],
-    queryFn: () => getPurchaseInvoice(draft.returnsInvoiceId),
-    enabled: isReturn && draft.returnsInvoiceId !== '',
-  });
-
   const lineColumns: readonly LineColumn[] = [
     { key: 'product', label: t('purchase.product'), defaultOn: true, fixed: true },
     ...productDetailColumns(t),
     { key: 'quantity', label: t('purchase.quantity'), defaultOn: true, fixed: true },
     { key: 'rate', label: t('purchase.rate'), defaultOn: true, fixed: true },
     { key: 'discount', label: t('purchase.discount'), defaultOn: true },
-    ...(taxOn
+    ...(isTaxed
       ? [
           { key: 'taxPercent', label: t('purchase.taxPercent'), defaultOn: true },
           { key: 'taxAmount', label: t('purchase.taxAmount'), defaultOn: false },
@@ -788,7 +800,7 @@ function EntryDialog({
     let taxed = 0;
 
     for (const line of lines) {
-      const { taxable: net, tax: onLine } = amountsOf(line, taxOn, bookPlaces);
+      const { taxable: net, tax: onLine } = amountsOf(line, isTaxed, bookPlaces);
 
       if (net > 0) {
         taxed += net;
@@ -809,7 +821,7 @@ function EntryDialog({
       // The lines as taxed, each rounded as the server rounds it: what the bill saves.
       taxable: taxed,
     };
-  }, [lines, taxOn, bookPlaces]);
+  }, [lines, isTaxed, bookPlaces]);
 
   const chargesTotal = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
 
@@ -999,7 +1011,7 @@ function EntryDialog({
           productId: line.productId,
           quantity: Number(line.quantity),
           rate: Number(line.rate || 0),
-          taxPercentage: taxOn ? Number(line.taxPercentage || 0) : 0,
+          taxPercentage: isTaxed ? Number(line.taxPercentage || 0) : 0,
           discount: Number(line.discount || 0),
           batchNumber: line.batchNumber.trim() || null,
           expiresOn: line.expiresOn || null,
@@ -1112,9 +1124,6 @@ function EntryDialog({
         },
       ];
 
-  /** The tax mode another document was made in, where the firm charges tax at all. */
-  const modeLike = (other: number): number => (taxOn ? other : PurchaseTaxMode.nonTax);
-
   /** The charges an order agreed, as far as the firm bills them; its first bill has them. */
   const chargesOf = (order: PurchaseOrderDetail): readonly DraftCharge[] =>
     isPartlyBilled(order.lines)
@@ -1146,7 +1155,7 @@ function EntryDialog({
         warehouseId: invoice.warehouseId,
         returnsInvoiceId: id,
       }));
-      setMode(modeLike(invoice.mode));
+      setMode(invoice.mode);
       setLines(left.map((line) => ({ ...lineFrom(line), ...discountOf(line) })));
       return;
     }
@@ -1191,7 +1200,7 @@ function EntryDialog({
         narration: current.narration || note.number,
       }));
       if (order) {
-        setMode(modeLike(order.mode));
+        setMode(order.mode);
         setCharges(chargesOf(order));
       }
       setLines(loaded);
@@ -1227,7 +1236,7 @@ function EntryDialog({
       warehouseId: order.warehouseId,
       narration: current.narration || number,
     }));
-    setMode(modeLike(order.mode));
+    setMode(order.mode);
     setCharges(chargesOf(order));
     setLines(
       left.map((line) => ({
@@ -1361,18 +1370,12 @@ function EntryDialog({
           </p>
         )}
         {editing && editing.header.status === PurchaseInvoiceStatus.posted && (
-          <div className="alert-warn flex flex-wrap items-end gap-3 text-xs">
-            <p className="min-w-0 flex-1">{t('purchase.editPostedHint')}</p>
-            <label className="flex flex-col gap-1">
-              <span className="font-medium">{t('purchase.editReason')}</span>
-              <input
-                value={editReason}
-                onChange={(event) => setEditReason(event.target.value)}
-                className="field-input-sm w-64"
-                maxLength={400}
-              />
-            </label>
-          </div>
+          <PostedEditBar
+            hint={t('purchase.editPostedHint')}
+            label={t('purchase.editReason')}
+            reason={editReason}
+            onReason={setEditReason}
+          />
         )}
 
         <InvoiceCard>
@@ -1617,6 +1620,7 @@ function EntryDialog({
                     key={line.key}
                     number={index + 1}
                     line={line}
+                    taxed={isTaxed}
                     isReturn={isReturn}
                     returnable={unitsToReturn(returned.data, line.productId)}
                     received={received}
@@ -1650,7 +1654,7 @@ function EntryDialog({
                   {
                     key: 'quantity',
                     label: t('purchase.quantity'),
-                    value: formatQuantity(lineSums.quantity),
+                    value: quantityText(lineSums.quantity),
                   },
                   {
                     key: 'rate',
@@ -1702,17 +1706,7 @@ function EntryDialog({
         {/* Along the foot: who the document is with; everything that changes what
             it comes to - the tax treatment and the additional ledgers - in one
             card; and the bill set out line by line. */}
-        <InvoiceFooter
-          className={
-            isReturn
-              ? taxOn || chargesShown
-                ? 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)]'
-                : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-              : taxOn || chargesShown
-                ? 'xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1fr)]'
-                : 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)]'
-          }
-        >
+        <InvoiceFooter>
           <PartyCard
             icon={<IconTruck className="size-[18px]" />}
             title={t('invoice.supplierDetails')}
@@ -1824,11 +1818,6 @@ function EntryDialog({
           )}
 
           <BillCard
-            className={
-              isReturn && (taxOn || (chargesShown && !chargesInBill))
-                ? 'md:col-span-2 lg:col-span-1'
-                : ''
-            }
             {...(chargesShown && chargesInBill ? { charges: chargePanel } : {})}
             label={totalLabel}
             total={billTotal}
@@ -1937,6 +1926,7 @@ function productPatch(
 function LineRow({
   number,
   line,
+  taxed,
   isReturn,
   returnable,
   received,
@@ -1955,6 +1945,8 @@ function LineRow({
   /** Its place on the document, from 1. */
   readonly number: number;
   readonly line: DraftLine;
+  /** Whether the document is taxed at all. */
+  readonly taxed: boolean;
   readonly isReturn: boolean;
   /** The units of the purchase being returned, where it says which they were. */
   readonly returnable: InvoiceUnits | undefined;
@@ -1977,11 +1969,9 @@ function LineRow({
 }): React.JSX.Element {
   const { t } = useTranslation();
 
-  const taxOn = useTaxOn();
   const product = products.find((candidate) => candidate.id === line.productId);
   const { places: bookPlaces } = useBookCurrency();
-  // The tax the line would carry, whether or not the bill charges it.
-  const { taxable: net, tax } = amountsOf(line, true, bookPlaces);
+  const { taxable: net, tax, total } = amountsOf(line, taxed, bookPlaces);
 
   const wanted = Number(line.quantity);
   const needsBatch = product?.tracksBatches === true;
@@ -2015,7 +2005,7 @@ function LineRow({
     <>
       <tr data-line-row className="border-t border-line">
         <LineNumberCell number={number} />
-        <td data-label={t('purchase.product')} className="min-w-40 px-2 py-1 lg:min-w-64">
+        <td data-label={t('purchase.product')} className="line-product px-2 py-1">
           {/*
             The picker shows what each product is and what is on the shelf, and it
             can be typed into. It was a native select listing `code — description`
@@ -2043,6 +2033,7 @@ function LineRow({
           onChange={(value) => onChange({ quantity: value })}
         />
         <NumberCell
+          holds="price"
           concealed={!line.productId}
           value={line.rate}
           error={errors['rate']}
@@ -2079,7 +2070,7 @@ function LineRow({
               value={line.taxPercentage}
               onChange={(event) => onChange({ taxPercentage: event.target.value })}
               className={clsx(
-                'field-input-sm ms-auto w-20 text-end tabular-nums lg:w-24',
+                'field-input-sm line-count ms-auto text-end tabular-nums',
                 errors['taxPercentage'] && 'field-invalid',
               )}
             />
@@ -2109,7 +2100,7 @@ function LineRow({
             data-label={t('sales.lineTotal')}
             className="px-2 py-1 text-end font-semibold tabular-nums"
           >
-            {Number.isFinite(net) ? moneyAlways(net + (taxOn ? tax : 0)) : '—'}
+            {Number.isFinite(net) ? moneyAlways(total) : '—'}
           </td>
         )}
 
@@ -2429,7 +2420,7 @@ function DocumentDialog({
                         data-label={t('purchase.quantity')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {line.quantity}
+                        {quantityText(line.quantity)}
                         {(line.returnedQuantity ?? 0) > 0 && (
                           <span className="block text-xs text-ink-muted">
                             {t('sales.returnedQuantity', {
@@ -2471,7 +2462,7 @@ function DocumentDialog({
             the lines because the header carries neither — it keeps the taxable value,
             which is what is left after the discount.
           */}
-          <div className="line-totals flex flex-wrap items-end justify-end gap-6">
+          <div className="flex flex-wrap items-end justify-end gap-6">
             <DocumentTotals
               gross={document.lines.reduce(
                 (running, line) => running + line.quantity * line.rate,
@@ -2482,6 +2473,7 @@ function DocumentDialog({
                 0,
               )}
               tax={document.header.tax}
+              heads={taxHeads(document.lines)}
               charges={document.header.chargeTotal}
               rounding={document.header.roundingDifference}
               currency={document.currency}

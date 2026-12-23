@@ -442,6 +442,15 @@ internal static class SalesTaxContext
                 firm.StateCode is { } firmState
                 && customer.StateCode is { } customerState
                 && !string.Equals(firmState, customerState, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The conditions a sale or a return was taxed under, as its lines have them.</summary>
+    /// <param name="invoice">The document, or <c>null</c> where there is none.</param>
+    /// <returns>Its conditions, or <c>null</c> where it charged no tax.</returns>
+    internal static TaxContext? ChargedOn(SalesInvoice? invoice) =>
+        invoice is null
+            ? null
+            : TaxContext.ChargedUnder(
+                invoice.Lines.SelectMany(line => line.Components).Select(component => component.Type));
 }
 
 /// <summary>Handles <see cref="ConfirmSalesOrderCommand"/>.</summary>

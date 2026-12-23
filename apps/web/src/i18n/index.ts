@@ -124,6 +124,7 @@ const en = {
   },
   invoice: {
     customerDetails: 'Customer details',
+    taxNo: 'Tax no.',
     total: 'Total',
     roundOff: 'Round off',
     grandTotal: 'Grand total',
@@ -1505,7 +1506,7 @@ const en = {
     debitNote: 'Raise debit note',
     receive: 'Goods received',
     handOver: 'Handed to supplier',
-    close: 'Close',
+    close: 'Close return',
     history: 'History',
   },
   auditLog: {
@@ -1930,7 +1931,7 @@ const en = {
   sales: {
     number: 'Number',
     billingName: 'Billing name',
-    billingNamePlaceholder: 'Walk-in customer’s name',
+    billingNamePlaceholder: 'Optional',
     walkingCustomer: 'Walk-in customer',
     customerName: 'Customer Name',
     customerMobile: 'Customer Mobile',
@@ -2522,6 +2523,15 @@ const en = {
     firmStateHint:
       'Compared with the customer\u2019s to decide IGST against CGST plus SGST.',
     noState: 'Not set',
+    taxSave: 'Save tax',
+    taxSaved:
+      'Saved. New documents are taxed this way. Check that Masters › Tax rates has the rates you charge.',
+    taxFromNowOn:
+      'Once you save, new documents are taxed this way. Documents already saved keep the tax they have.',
+    taxBehind:
+      'Your books are still set to {{tax}}. Save to have new documents taxed as chosen here.',
+    taxStateNeeded:
+      'Choose the state your firm is registered in. It decides between IGST and CGST with SGST.',
     taxRates: 'Tax rates',
     taxRatesHint: 'Separated by commas. These are what a rate picker offers.',
     defaultTaxRate: 'Default tax rate',
@@ -2605,7 +2615,9 @@ const en = {
     defaultSalesRateType: 'Sales rate',
     defaultTaxMode: 'Tax mode',
     quantityDecimals: 'Qty decimals',
-    quantityDecimalsHint: 'Number of decimal places for product quantities.',
+    quantityDecimalsHint:
+      'The fewest decimals a quantity is shown with. One with more is shown in full.',
+    quantityAsEntered: 'As entered',
     enableDeviceAttributes: 'Device attributes on products',
     enableDeviceAttributesHint:
       'Show device attributes (Device, Colour, Battery, RAM, Storage) in product details.',
@@ -3011,7 +3023,7 @@ const en = {
     setUpHint:
       'The firm is made with a head office, a chart of accounts and an open financial year, like the first one.',
     storage: 'Where its data is kept',
-    storageSchema: 'Its own schema in the company database',
+    storageSchema: 'Own schema in the company database',
     storageDatabase: 'A database of its own',
     storageShared: 'Shared with the other firms',
     storageHint:
@@ -3875,6 +3887,7 @@ const ar = {
   },
   invoice: {
     customerDetails: 'بيانات العميل',
+    taxNo: 'الرقم الضريبي',
     total: 'الإجمالي',
     roundOff: 'التقريب',
     grandTotal: 'الإجمالي الكلي',
@@ -5311,7 +5324,7 @@ const ar = {
     debitNote: 'إنشاء إشعار مدين',
     receive: 'تم استلام البضاعة',
     handOver: 'سُلّمت للمورد',
-    close: 'إغلاق',
+    close: 'إقفال المرتجع',
     history: 'السجل',
   },
   auditLog: {
@@ -5733,7 +5746,7 @@ const ar = {
   sales: {
     number: 'الرقم',
     billingName: 'اسم الفاتورة',
-    billingNamePlaceholder: 'اسم العميل النقدي',
+    billingNamePlaceholder: 'اختياري',
     walkingCustomer: 'عميل عابر',
     customerName: 'اسم العميل',
     customerMobile: 'جوال العميل',
@@ -6330,6 +6343,15 @@ const ar = {
     firmState: 'ولاية المنشأة',
     firmStateHint: 'تُقارن بولاية العميل لتحديد IGST مقابل CGST و SGST.',
     noState: 'غير محددة',
+    taxSave: 'حفظ الضريبة',
+    taxSaved:
+      'تم الحفظ. تُحتسب الضريبة على المستندات الجديدة بهذه الطريقة. تأكد من أن «البيانات الأساسية › نسب الضريبة» تحتوي على النسب التي تطبّقها.',
+    taxFromNowOn:
+      'بعد الحفظ تُحتسب الضريبة على المستندات الجديدة بهذه الطريقة. المستندات المحفوظة سابقاً تحتفظ بضريبتها.',
+    taxBehind:
+      'ما زالت دفاترك مضبوطة على {{tax}}. احفظ لتُحتسب الضريبة على المستندات الجديدة كما هو مختار هنا.',
+    taxStateNeeded:
+      'اختر الولاية المسجّلة فيها منشأتك، فهي تحدد بين IGST و CGST مع SGST.',
     taxRates: 'نسب الضريبة',
     taxRatesHint: 'مفصولة بفواصل. هذه هي النسب التي تظهر في قوائم الاختيار.',
     defaultTaxRate: 'نسبة الضريبة الافتراضية',
@@ -6407,7 +6429,9 @@ const ar = {
     defaultSalesRateType: 'سعر البيع',
     defaultTaxMode: 'الوضع الضريبي',
     quantityDecimals: 'كسور الكمية',
-    quantityDecimalsHint: 'عدد المنازل العشرية لكميات الأصناف.',
+    quantityDecimalsHint:
+      'أقل عدد من المنازل العشرية تُعرض به الكمية. الكمية ذات المنازل الأكثر تُعرض كاملة.',
+    quantityAsEntered: 'كما أُدخلت',
     enableDeviceAttributes: 'خصائص الجهاز',
     enableDeviceAttributesHint:
       'عرض سمات الجهاز (الجهاز، اللون، البطارية، الرام، السعة) في تفاصيل المنتج.',

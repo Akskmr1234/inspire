@@ -1,4 +1,5 @@
 import {
+  Children,
   createContext,
   Fragment,
   useContext,
@@ -34,6 +35,7 @@ import {
   shortcutProps,
   type EntryAction,
 } from '@/lib/shortcuts';
+import { quantityText } from '@/lib/quantity';
 
 /*
   The pieces every invoice is built from - sales and purchase, their returns, orders
@@ -479,6 +481,34 @@ export function InvoiceBody({
   );
 }
 
+/** Over a posted document being corrected: what saving it does, and why it is being changed. */
+export function PostedEditBar({
+  hint,
+  label,
+  reason,
+  onReason,
+}: {
+  readonly hint: string;
+  readonly label: string;
+  readonly reason: string;
+  readonly onReason: (reason: string) => void;
+}): React.JSX.Element {
+  return (
+    <div className="alert-warn flex flex-wrap items-center gap-x-4 gap-y-2 py-2 text-xs">
+      <p className="min-w-52 flex-1">{hint}</p>
+      <label className="flex min-w-0 grow items-center gap-2 sm:grow-0">
+        <span className="shrink-0 font-medium">{label}</span>
+        <input
+          value={reason}
+          onChange={(event) => onReason(event.target.value)}
+          className="field-input-sm min-w-0 grow sm:w-72"
+          maxLength={400}
+        />
+      </label>
+    </div>
+  );
+}
+
 /** A card of an invoice, under a heading with its icon - or with none, for the party. */
 export function InvoiceCard({
   icon,
@@ -596,7 +626,7 @@ export function InvoiceLines({
 
   return (
     <div
-      className="relative lg:min-h-[max(15rem,42vh,var(--lines-room,10rem))] lg:flex-1"
+      className="@container/lines relative lg:min-h-[max(15rem,42vh,var(--lines-room,10rem))] lg:flex-1"
       style={
         room === null
           ? undefined
@@ -773,7 +803,7 @@ export function AddLineButton({
           ? `${t('invoice.addItem')} (${shortcutFor('add-line')})`
           : t('invoice.addItem')
       }
-      className="inline-flex items-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-50 px-2.5 py-1 text-xs font-semibold whitespace-nowrap max-sm:min-h-11 max-sm:text-sm text-brand-700 transition hover:border-brand-500/50 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+      className="inline-flex min-h-[26px] items-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-50 px-2.5 py-1 text-xs font-semibold whitespace-nowrap max-sm:min-h-11 max-sm:text-sm text-brand-700 transition hover:border-brand-500/50 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
     >
       <IconPlus className="size-3.5" />
       {t('invoice.addItem')}
@@ -897,20 +927,21 @@ export function LineNumberCell({
 }
 
 /**
- * The foot of an invoice, under its lines: its cards - the narration, the payment,
- * the bill - side by side on a wide screen, so they take the height of the tallest
- * rather than the sum of them all. `className` sets the columns.
+ * The foot of an invoice, under its lines: its cards - the party, the rates, the
+ * payment, the bill - side by side where there is room, so they take the height of the
+ * tallest rather than the sum of them all. How many there are decides the columns; see
+ * `.invoice-foot`.
  */
 export function InvoiceFooter({
   children,
-  className,
 }: {
   readonly children: React.ReactNode;
-  readonly className?: string;
 }): React.JSX.Element {
   return (
-    <div className={clsx('grid shrink-0 gap-3 md:grid-cols-2', className)}>
-      {children}
+    <div className="@container/foot shrink-0">
+      <div className="invoice-foot" data-cards={Children.toArray(children).length}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -935,7 +966,7 @@ export function FooterSection({
   return (
     <section
       className={clsx(
-        'flex min-w-0 flex-col rounded-2xl border p-3.5 shadow-card short:p-3',
+        '@container/card flex min-w-0 flex-col rounded-2xl border p-3.5 shadow-card short:p-3',
         highlight
           ? 'border-brand-500/35 bg-brand-50 dark:bg-brand-500/10'
           : 'border-line bg-surface',
@@ -995,22 +1026,19 @@ export function ValueField({
       <span className="truncate text-xs text-ink-muted">{label}</span>
       <span
         className={clsx(
-          'flex min-h-8 items-center justify-end rounded-lg bg-surface-2 px-2.5 text-sm tabular-nums',
+          'flex min-h-8 grow items-center justify-end rounded-lg bg-surface-2 px-2.5 text-sm tabular-nums',
           tone === 'plain' ? 'font-medium text-ink' : 'font-semibold',
           tone === 'strong' && 'text-ink',
           tone === 'due' && 'text-red-600 dark:text-red-400',
           tone === 'good' && 'text-emerald-700 dark:text-emerald-400',
         )}
       >
-        {value}
+        <span className="bidi-text min-w-0 truncate" title={value}>
+          {value}
+        </span>
       </span>
     </div>
   );
-}
-
-/** A quantity as the lines show it: no more decimals than it has, up to three. */
-export function formatQuantity(quantity: number): string {
-  return Number(quantity.toFixed(3)).toString();
 }
 
 /** What a bill is built from, for its card to set out line by line. */
@@ -1051,14 +1079,12 @@ export function BillCard({
   total,
   breakdown,
   money,
-  className,
   charges: chargeEditor,
 }: {
   readonly label: string;
   readonly total: number;
   readonly breakdown: BillBreakdown;
   readonly money: (value: number) => string;
-  readonly className?: string;
   /**
    * The additional ledgers to enter here, among the bill's figures, where the firm
    * keeps them in the bill rather than in a card of their own. Drawn in place of
@@ -1088,13 +1114,12 @@ export function BillCard({
       highlight
       icon={<IconReceipt className="size-5" />}
       title={t('invoice.bill')}
-      className={className}
     >
       <div className="divide-y divide-brand-500/15">
         <div className="pb-1">
           <FigureRow
             label={t('invoice.items')}
-            value={t('invoice.itemsQty', { count: items, qty: formatQuantity(quantity) })}
+            value={t('invoice.itemsQty', { count: items, qty: quantityText(quantity) })}
           />
           <FigureRow label={t('invoice.itemsTotal')} value={money(gross)} />
           {discount !== 0 && (
@@ -1283,7 +1308,8 @@ export function PartyCard({
             .filter(Boolean)
             .join(', '),
         ],
-        [t('customers.registrationNumber'), party.taxDetails.registrationNumber ?? ''],
+        // The short caption: an Indian number is fifteen characters, and has to stay whole.
+        [t('invoice.taxNo'), party.taxDetails.registrationNumber ?? ''],
         [
           t('customers.creditLimit'),
           party.terms.creditLimit == null
@@ -1314,25 +1340,32 @@ export function PartyCard({
           }) !== 0 && <p className="text-xs text-ink-muted">{party.code}</p>}
           {/* Only what the account has: a caption with nothing after it - no tax
               number, no credit limit, no address - is left out rather than dashed. */}
-          <dl
-            className={clsx(
-              // The captions take the room they need and no more: a number cut short is
-              // no number, and the card is a narrow one.
-              'mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm',
-              hideDetails && 'hidden',
-            )}
-          >
-            {rows
-              .filter(([, value]) => value.trim() !== '')
-              .map(([label, value]) => (
-                <Fragment key={label}>
-                  <dt className="text-ink-muted">{label}</dt>
-                  <dd className="line-clamp-3 text-ink wrap-anywhere" title={value}>
-                    {value}
-                  </dd>
-                </Fragment>
-              ))}
-          </dl>
+          <div className={clsx('@container mt-2', hideDetails && 'hidden')}>
+            {/* The captions take the room they need and no more: a number cut short is no
+                number, and the card is a narrow one. */}
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+              {rows
+                .filter(([, value]) => value.trim() !== '')
+                .map(([label, value]) => (
+                  <Fragment key={label}>
+                    <dt className="text-ink-muted">{label}</dt>
+                    <dd
+                      className={clsx(
+                        'line-clamp-3 text-ink wrap-anywhere',
+                        // A long number in a card too narrow to hold it beside its caption
+                        // goes under it, whole, rather than breaking in the middle.
+                        value.length > 12 &&
+                          !value.includes(' ') &&
+                          '@max-[14rem]:col-span-2',
+                      )}
+                      title={value}
+                    >
+                      {value}
+                    </dd>
+                  </Fragment>
+                ))}
+            </dl>
+          </div>
         </>
       ) : (
         <div className="flex flex-1 flex-col items-start gap-2.5">
@@ -1468,12 +1501,15 @@ export function NumberCell({
   min = '0',
   concealed = false,
   quantity = false,
+  holds = quantity ? 'count' : 'amount',
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly label: string;
   /** The line's quantity: where the cursor goes when a line is to be counted again. */
   readonly quantity?: boolean;
+  /** What it has to have room for. A percentage takes no more than a count does. */
+  readonly holds?: 'count' | 'amount' | 'price';
   /**
    * Not shown yet - a line's quantity and rate wait for its product. The box is
    * still there, invisible, so Enter from the product lands in it and it appears.
@@ -1504,7 +1540,8 @@ export function NumberCell({
         {...(concealed ? { 'data-concealed': '' } : {})}
         onChange={(event) => onChange(event.target.value)}
         className={clsx(
-          'field-input-sm ms-auto w-20 text-end font-mono tabular-nums lg:w-24',
+          'field-input-sm ms-auto text-end font-mono tabular-nums',
+          `line-${holds}`,
           readOnly && 'bg-surface-2 text-ink-muted',
           error && 'field-invalid',
           concealed &&

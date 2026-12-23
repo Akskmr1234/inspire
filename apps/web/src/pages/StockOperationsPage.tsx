@@ -6,7 +6,6 @@ import {
   BillTotal,
   FigureRow,
   FooterSection,
-  formatQuantity,
   InvoiceActions,
   InvoiceBody,
   InvoiceCard,
@@ -110,6 +109,7 @@ import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
 import { useOnHand } from '@/lib/onHand';
 import { stockRight, useMay, useSeesCost } from '@/lib/rights';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * Stock operations.
@@ -297,7 +297,7 @@ export function StockOperationsPage({
       header: t('stock.quantity'),
       value: (row) => row.totalQuantity,
       numeric: true,
-      render: (row) => trim(row.totalQuantity),
+      render: (row) => quantityText(row.totalQuantity),
     },
     {
       key: 'value',
@@ -1248,7 +1248,10 @@ export function StockEntry({
                 {lines.map((line, index) => (
                   <tr key={line.key} data-line-row className="border-t border-line">
                     <LineNumberCell number={index + 1} />
-                    <td data-label={t('stock.product')} className="min-w-64 px-2 py-1">
+                    <td
+                      data-label={t('stock.product')}
+                      className="line-product px-2 py-1"
+                    >
                       <SearchSelect
                         value={line.productId}
                         onChange={(productId) =>
@@ -1269,6 +1272,7 @@ export function StockEntry({
                     />
                     {showRate && columns.shows('rate') && (
                       <NumberCell
+                        holds="price"
                         concealed={!line.productId}
                         label={t('stock.rate')}
                         value={line.rate}
@@ -1350,7 +1354,7 @@ export function StockEntry({
                   {
                     key: 'quantity',
                     label: quantityLabel,
-                    value: formatQuantity(totalQuantity),
+                    value: quantityText(totalQuantity),
                   },
                   ...(showRate && columns.shows('rate')
                     ? [
@@ -1373,7 +1377,7 @@ export function StockEntry({
           </InvoiceLines>
         </InvoiceCard>
 
-        <InvoiceFooter className="lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <InvoiceFooter>
           {party ? (
             <PartyCard
               icon={<IconUser className="size-[18px]" />}
@@ -1425,13 +1429,11 @@ export function StockEntry({
           >
             <FigureRow label={t('invoice.itemsCount')} value={validLines.length} />
             {showRate && (
-              <FigureRow label={quantityLabel} value={formatQuantity(totalQuantity)} />
+              <FigureRow label={quantityLabel} value={quantityText(totalQuantity)} />
             )}
             <BillTotal
               label={showRate ? t('stock.valuationTotal') : quantityLabel}
-              value={
-                showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity)
-              }
+              value={showRate ? moneyAlways(totalValuation) : quantityText(totalQuantity)}
             />
           </FooterSection>
         </InvoiceFooter>
@@ -1468,7 +1470,7 @@ export function StockEntry({
         }
         total={{
           label: showRate ? t('invoice.total') : quantityLabel,
-          amount: showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity),
+          amount: showRate ? moneyAlways(totalValuation) : quantityText(totalQuantity),
         }}
         primary={{
           label: busy
@@ -1679,10 +1681,10 @@ function BatchCell({
           detail: [
             seesCost
               ? t('stock.batchAvailable', {
-                  quantity: trim(batch.quantity),
+                  quantity: quantityText(batch.quantity),
                   rate: unitCost(batch.unitCost),
                 })
-              : t('stock.batchLeft', { quantity: trim(batch.quantity) }),
+              : t('stock.batchLeft', { quantity: quantityText(batch.quantity) }),
             ...(batch.quantity > 0 && !isSellable(batch) ? [t('stock.expired')] : []),
           ].join(' · '),
           ...(batch.expiresOn ? { meta: batch.expiresOn } : {}),
@@ -2010,13 +2012,13 @@ function StockDocumentView({
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('stock.quantity')} className="cell-numeric">
-                  {trim(line.quantity)}
+                  {quantityText(line.quantity)}
                 </td>
                 <td data-label={t('stock.unit')} className="px-3 py-1.5">
                   {line.unitCode}
                 </td>
                 <td data-label={t('stock.inStockUnits')} className="cell-numeric">
-                  {trim(line.stockQuantity)} {line.stockUnitCode}
+                  {quantityText(line.stockQuantity)} {line.stockUnitCode}
                 </td>
                 {seesCost && (
                   <td data-label={t('stock.rate')} className="cell-numeric">
@@ -2104,7 +2106,7 @@ function StockDocumentView({
                       movement.quantity < 0 ? 'text-red-700 dark:text-red-300' : '',
                     )}
                   >
-                    {trim(movement.quantity)}
+                    {quantityText(movement.quantity)}
                   </td>
                   {seesCost && (
                     <>
@@ -2112,7 +2114,9 @@ function StockDocumentView({
                       <td className="cell-numeric">{moneyAlways(movement.value)}</td>
                     </>
                   )}
-                  <td className="cell-numeric">{trim(movement.balanceQuantity)}</td>
+                  <td className="cell-numeric">
+                    {quantityText(movement.balanceQuantity)}
+                  </td>
                   {seesCost && (
                     <td className="cell-numeric">
                       {unitCost(movement.balanceAverageCost)}
@@ -2182,10 +2186,6 @@ function statusKey(status: number): string {
  * Quantities are kept to six places so any unit can express itself, but a shop
  * counting in whole pieces should see 12 rather than 12.000000.
  */
-export function trim(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-}
-
 export function Labelled({
   label,
   children,

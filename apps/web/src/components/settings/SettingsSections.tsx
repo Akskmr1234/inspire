@@ -13,12 +13,13 @@ import {
 import { NumberingSettings } from '@/components/NumberingSettings';
 import { useBatchRules } from '@/components/BatchPick';
 import { Locked } from '@/components/Locked';
+import { ActionOutcome } from '@/components/Modal';
 import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
 import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
-import { currentBranchId, type ApiError } from '@/lib/api';
+import { currentBranchId, currentFirmId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import {
   listMaster,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/inventory';
 import {
   AccountNature,
+  isCashOrBank,
   LedgerKind,
   listLedgers,
   type LedgerSummary,
@@ -43,13 +45,21 @@ import {
   type ChargeDocument,
   type ChargeSetup,
 } from '@/lib/charges';
+import {
+  chargesAsAsked,
+  chosenTax,
+  readFirmTax,
+  saveFirmTax,
+  type FirmTax,
+  type TaxChoice,
+} from '@/lib/firmTax';
 import { useMoney } from '@/lib/money';
 import { useMyFirm } from '@/lib/myFirm';
 import { useCurrency } from '@/lib/currency';
 import { COUNTRY_CURRENCIES, currencyOfCountry } from '@/lib/currencies';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { populateSampleTransactions } from '@/lib/sampleData';
-import { statesFor, TaxRegime } from '@/lib/states';
+import { stateName, statesFor, TaxRegime } from '@/lib/states';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import {
@@ -62,6 +72,7 @@ import {
   settingsForCurrency,
   useGodownsOn,
   useSettings,
+  usualRate,
   useTaxOn,
   type MasterCursor,
   type OnlinePaymentType,
@@ -975,11 +986,17 @@ export function InventorySettings(): React.JSX.Element {
         <SelectField
           label={t('settings.quantityDecimals')}
           hint={t('settings.quantityDecimalsHint')}
-          value={String(settings.quantityDecimals ?? 2)}
-          onChange={(value) => settings.update({ quantityDecimals: Number(value) })}
+          value={String(settings.quantityPlaces)}
+          onChange={(value) => settings.update({ quantityPlaces: Number(value) })}
           options={DECIMAL_CHOICES.map((choice) => ({
             value: String(choice),
-            label: t('prefs.decimalPlaces', { count: choice }),
+            label:
+              choice === 0
+                ? t('settings.quantityAsEntered')
+                : `${t('prefs.decimalPlaces', { count: choice })} — ${(5).toLocaleString(
+                    undefined,
+                    { minimumFractionDigits: choice },
+                  )}`,
           }))}
         />
       </SettingsCard>
@@ -1044,15 +1061,83 @@ export function InventorySettings(): React.JSX.Element {
   );
 }
 
+/** What each regime is called. */
+const TAX_NAMES: Readonly<Record<number, string>> = {
+  [TaxRegime.none]: 'settings.regimeNone',
+  [TaxRegime.gccVat]: 'settings.regimeVat',
+  [TaxRegime.indiaGst]: 'settings.regimeGst',
+};
+
 /**
  * Whether the firm charges tax, under which regime, from which state, and at which
  * rates. Under Accounts: it decides what every sale and purchase posts.
+ *
+ * The first three are the firm's own, which its books charge by, so they are saved with a
+ * button rather than as they are touched: a tax half chosen - GST, and no state yet - is
+ * one no bill may be raised under. The rates are only what the pickers offer.
  */
 function TaxSettingsCard(): React.JSX.Element {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const settings = useSettings();
   const [ratesDraft, setRatesDraft] = useState(settings.taxRates.join(', '));
-  const states = statesFor(settings.taxRegime);
+  const [draft, setDraft] = useState<TaxChoice | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const kept: TaxChoice = {
+    taxEnabled: settings.taxEnabled !== false,
+    taxRegime: settings.taxRegime,
+    firmStateCode: settings.firmStateCode,
+  };
+  const shown = draft ?? kept;
+  const states = statesFor(shown.taxRegime);
+
+  const booksKey = ['firm-tax', currentFirmId()];
+  const books = useQuery({ queryKey: booksKey, queryFn: readFirmTax });
+  // Chosen here once, before the books were ever told of it.
+  const behind = books.data != null && !chargesAsAsked(books.data, chosenTax(kept));
+
+  const change = (patch: Partial<TaxChoice>): void => {
+    setProblem(null);
+    saving.reset();
+
+    const next = { ...shown, ...patch };
+    const same =
+      next.taxEnabled === kept.taxEnabled &&
+      next.taxRegime === kept.taxRegime &&
+      next.firmStateCode === kept.firmStateCode;
+    setDraft(same ? null : next);
+  };
+
+  const saving = useMutation<FirmTax, ApiError, TaxChoice>({
+    mutationFn: (choice) => saveFirmTax(chosenTax(choice)),
+    onSuccess: (saved, choice) => {
+      queryClient.setQueryData(booksKey, saved);
+
+      // The rates belong to the regime: a firm moved from VAT to GST would otherwise
+      // still be offering five per cent and nothing else.
+      const moved = choice.taxRegime !== settings.taxRegime;
+      const rates = moved ? ratesFor(choice.taxRegime) : settings.taxRates;
+      settings.update({
+        ...choice,
+        ...(moved
+          ? { taxRates: rates, defaultTaxRate: usualRate(choice.taxRegime) }
+          : {}),
+      });
+      setRatesDraft(rates.join(', '));
+      setDraft(null);
+    },
+  });
+
+  const save = (): void => {
+    if (chosenTax(shown).regime === TaxRegime.indiaGst && shown.firmStateCode === '') {
+      setProblem(t('settings.taxStateNeeded'));
+      return;
+    }
+
+    setProblem(null);
+    saving.mutate(shown);
+  };
 
   const applyRates = (raw: string): void => {
     const parsed = raw
@@ -1072,29 +1157,20 @@ function TaxSettingsCard(): React.JSX.Element {
     <SettingsCard title={t('settings.taxTitle')} hint={t('settings.taxHint')}>
       <CheckField
         label={t('settings.taxEnabled')}
-        checked={settings.taxEnabled !== false}
-        onChange={(taxEnabled) => settings.update({ taxEnabled })}
+        checked={shown.taxEnabled}
+        onChange={(taxEnabled) => change({ taxEnabled })}
       />
       <SelectField
         label={t('settings.regime')}
-        value={settings.taxRegime}
-        onChange={(regime) => {
-          // The rates and the home state belong to the regime: a firm switched from
-          // VAT to GST would otherwise be offering 5% on a GST invoice and holding an
-          // emirate in the field that decides IGST.
-          const rates = ratesFor(regime);
-
-          settings.update({
-            taxRegime: regime,
-            taxRates: rates,
-            defaultTaxRate: rates.includes(settings.defaultTaxRate)
-              ? settings.defaultTaxRate
-              : (rates[0] ?? 0),
-            firmStateCode: '',
-          });
-
-          setRatesDraft(rates.join(', '));
-        }}
+        value={shown.taxRegime}
+        // The home state belongs to the regime: a firm moved from VAT to GST would
+        // otherwise hold an emirate in the field that decides IGST.
+        onChange={(taxRegime) =>
+          change({
+            taxRegime,
+            firmStateCode: taxRegime === kept.taxRegime ? kept.firmStateCode : '',
+          })
+        }
         options={[
           { value: TaxRegime.gccVat, label: t('settings.regimeVat') },
           { value: TaxRegime.indiaGst, label: t('settings.regimeGst') },
@@ -1108,8 +1184,8 @@ function TaxSettingsCard(): React.JSX.Element {
         className={states.length === 0 ? 'opacity-50' : ''}
       >
         <SearchSelect
-          value={settings.firmStateCode}
-          onChange={(code) => settings.update({ firmStateCode: code })}
+          value={shown.firmStateCode}
+          onChange={(firmStateCode) => change({ firmStateCode })}
           disabled={states.length === 0}
           clearable
           placeholder={t('settings.noState')}
@@ -1120,6 +1196,53 @@ function TaxSettingsCard(): React.JSX.Element {
           }))}
         />
       </Field>
+
+      {(draft !== null || behind) && (
+        <div className="space-y-2">
+          <p className="alert-warn text-sm">
+            {draft === null && books.data
+              ? t('settings.taxBehind', {
+                  tax: [
+                    t(TAX_NAMES[books.data.regime] ?? 'settings.regimeNone'),
+                    stateName(books.data.regime, books.data.stateCode),
+                  ]
+                    .filter((part) => part !== '')
+                    .join(', '),
+                })
+              : t('settings.taxFromNowOn')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              disabled={saving.isPending}
+              onClick={save}
+            >
+              {saving.isPending ? t('common.saving') : t('settings.taxSave')}
+            </button>
+            {draft !== null && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={saving.isPending}
+                onClick={() => {
+                  setDraft(null);
+                  setProblem(null);
+                  saving.reset();
+                }}
+              >
+                {t('common.cancel')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <ActionOutcome
+        error={
+          problem ?? (saving.error ? saving.error.detail || saving.error.code : null)
+        }
+        notice={saving.isSuccess && draft === null ? t('settings.taxSaved') : null}
+      />
 
       <TextField
         label={t('settings.taxRates')}
@@ -1148,6 +1271,8 @@ export function AccountsSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
   const ledgers = useAllLedgers();
+  // A payment debits, and a receipt credits, an account other than the cash or the bank.
+  const others = ledgers.filter((ledger) => !isCashOrBank(ledger));
 
   return (
     <Cards>
@@ -1188,13 +1313,13 @@ export function AccountsSettings(): React.JSX.Element {
           label={t('prefs.paymentDebitAccount')}
           value={settings.defaultDebitAccountId}
           onChange={(id) => settings.update({ defaultDebitAccountId: id })}
-          options={ledgerOptions(ledgers)}
+          options={ledgerOptions(others)}
         />
         <DefaultPicker
           label={t('prefs.receiptCreditAccount')}
           value={settings.defaultCreditAccountId}
           onChange={(id) => settings.update({ defaultCreditAccountId: id })}
-          options={ledgerOptions(ledgers)}
+          options={ledgerOptions(others)}
         />
       </SettingsCard>
 

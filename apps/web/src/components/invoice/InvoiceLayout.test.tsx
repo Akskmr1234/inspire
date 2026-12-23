@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import {
+  FooterSection,
+  InvoiceFooter,
   InvoiceLines,
   InvoiceWindow,
   PartyCard,
@@ -252,6 +254,27 @@ describe("the party's card", () => {
     );
 
     expect(screen.getAllByText(/primary customer/i)).toHaveLength(1);
+  });
+});
+
+describe('the foot of an invoice', () => {
+  // The columns are chosen by how many cards there are, so one that is not drawn - the
+  // rates, where the firm charges no tax and keeps no ledgers - must not leave a gap.
+  it('counts only the cards it shows', () => {
+    const rates = false;
+    const { container } = render(
+      <InvoiceFooter>
+        <FooterSection title="Customer">Noor</FooterSection>
+        {rates && <FooterSection title="Rates">5%</FooterSection>}
+        <FooterSection title="Payment">Cash</FooterSection>
+        {null}
+        <FooterSection title="Bill">10.00</FooterSection>
+      </InvoiceFooter>,
+    );
+
+    expect(container.querySelector('.invoice-foot')?.getAttribute('data-cards')).toBe(
+      '3',
+    );
   });
 });
 

@@ -8,7 +8,7 @@ import { BatchPick } from '@/components/BatchPick';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { DocumentSelect } from '@/components/DocumentSelect';
 import { DateField, SelectField, TextAreaField, TextField } from '@/components/Form';
-import { Modal } from '@/components/Modal';
+import { ActionOutcome, Modal } from '@/components/Modal';
 import { Panel } from '@/components/Panel';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -47,10 +47,11 @@ import {
 } from '@/lib/rmas';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
-import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
+import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as todayIso } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 const STATUS_KEYS: Record<number, string> = {
   [RmaStatus.requested]: 'requested',
@@ -173,7 +174,7 @@ export function RmasPage(): React.JSX.Element {
       header: t('rma.quantity'),
       value: (row) => row.quantity,
       numeric: true,
-      render: (row) => trim(row.quantity),
+      render: (row) => quantityText(row.quantity),
     },
     {
       key: 'status',
@@ -443,6 +444,7 @@ function RmaForm({
     () => new Map(stocked.map((product) => [product.id, product])),
     [stocked],
   );
+  const anyBatched = lines.some((line) => productById.get(line.productId)?.tracksBatches);
 
   const updateLine = (key: string, patch: Partial<LineDraft>): void =>
     setLines((current) =>
@@ -688,12 +690,18 @@ function RmaForm({
           count={lines.filter((line) => line.productId).length}
           onAdd={() => setLines((current) => [...current, blankLine()])}
         />
-        <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
+        <div className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
           <table className="line-table">
             <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
-                <th className="px-3 py-2 text-start font-semibold">{t('rma.product')}</th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
+                <th className="line-product px-3 py-2 text-start font-semibold">
+                  {t('rma.product')}
+                </th>
+                {anyBatched && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
@@ -710,7 +718,7 @@ function RmaForm({
 
                 return (
                   <tr key={line.key} className="border-t border-line">
-                    <td data-label={t('rma.product')} className="min-w-64 px-2 py-1">
+                    <td data-label={t('rma.product')} className="line-product px-2 py-1">
                       <SearchSelect
                         value={line.productId}
                         onChange={(productId) =>
@@ -722,33 +730,35 @@ function RmaForm({
                         options={productOptions}
                       />
                     </td>
-                    <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
-                      {product?.tracksBatches ? (
-                        <BatchPick
-                          productId={line.productId}
-                          warehouseId={godown}
-                          value={line.batchId}
-                          // What a customer brings back may be the last of its batch,
-                          // or come to a warehouse that never held any of it.
-                          includeEmpty={fromCustomer}
-                          pickOnly
-                          take={
-                            fromCustomer
-                              ? undefined
-                              : {
-                                  quantity: Number(line.quantity) || 0,
-                                  taken: lines
-                                    .filter((other) => other.key !== line.key)
-                                    .map((other) => other.batchId),
-                                  expiredToo: true,
-                                  onSplit: (shares) => splitLine(line.key, shares),
-                                }
-                          }
-                          onChange={(batchId) => updateLine(line.key, { batchId })}
-                        />
-                      ) : null}
-                    </td>
-                    <td data-label={t('stock.quantity')} className="px-2 py-1">
+                    {anyBatched && (
+                      <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
+                        {product?.tracksBatches ? (
+                          <BatchPick
+                            productId={line.productId}
+                            warehouseId={godown}
+                            value={line.batchId}
+                            // What a customer brings back may be the last of its batch,
+                            // or come to a warehouse that never held any of it.
+                            includeEmpty={fromCustomer}
+                            pickOnly
+                            take={
+                              fromCustomer
+                                ? undefined
+                                : {
+                                    quantity: Number(line.quantity) || 0,
+                                    taken: lines
+                                      .filter((other) => other.key !== line.key)
+                                      .map((other) => other.batchId),
+                                    expiredToo: true,
+                                    onSplit: (shares) => splitLine(line.key, shares),
+                                  }
+                            }
+                            onChange={(batchId) => updateLine(line.key, { batchId })}
+                          />
+                        ) : null}
+                      </td>
+                    )}
+                    <td data-label={t('stock.quantity')} className="px-2 py-1 text-end">
                       <input
                         aria-label={t('stock.quantity')}
                         type="number"
@@ -758,7 +768,7 @@ function RmaForm({
                         onChange={(event) =>
                           updateLine(line.key, { quantity: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-count ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
                     <td data-label={t('rma.serial')} className="px-2 py-1">
@@ -809,9 +819,8 @@ function RmaForm({
         />
       )}
 
-      {error && <Alert tone="error">{error}</Alert>}
-
       <div className="form-actions">
+        <ActionOutcome error={error} notice={null} />
         {rma && can('service:rma:approve') && (
           <>
             <button
@@ -953,6 +962,12 @@ function RmaView({
     return null;
   };
   const outcome = outcomeLink();
+  // Only the columns the goods on this return have something to say in.
+  const filled = {
+    serial: rma.lines.some((line) => line.serialNumber),
+    batch: rma.lines.some((line) => line.batchNumber),
+    reason: rma.lines.some((line) => line.reason),
+  };
 
   return (
     <div className="space-y-4">
@@ -1025,19 +1040,21 @@ function RmaView({
                 value={inspection}
                 onChange={setInspection}
               />
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() =>
-                  act.mutate(async () => {
-                    await inspectRma(rma.summary.id, condition, blank(inspection));
-                    return { message: t('rma.notices.inspected'), close: false };
-                  })
-                }
-                className="btn-secondary"
-              >
-                {t('rma.saveInspection')}
-              </button>
+              <div>
+                <button
+                  type="button"
+                  disabled={act.isPending}
+                  onClick={() =>
+                    act.mutate(async () => {
+                      await inspectRma(rma.summary.id, condition, blank(inspection));
+                      return { message: t('rma.notices.inspected'), close: false };
+                    })
+                  }
+                  className="btn-secondary"
+                >
+                  {t('rma.saveInspection')}
+                </button>
+              </div>
             </div>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -1073,11 +1090,21 @@ function RmaView({
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
-                <th className="px-3 py-2 text-start font-semibold">{t('rma.serial')}</th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
-                <th className="px-3 py-2 text-start font-semibold">
-                  {t('rma.lineReason')}
-                </th>
+                {filled.serial && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('rma.serial')}
+                  </th>
+                )}
+                {filled.batch && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
+                {filled.reason && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('rma.lineReason')}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -1097,20 +1124,26 @@ function RmaView({
                     </ProductPictureLabel>
                   </td>
                   <td data-label={t('stock.quantity')} className="cell-numeric">
-                    {trim(line.quantity)} {line.stockUnitCode}
+                    {quantityText(line.quantity)} {line.stockUnitCode}
                   </td>
-                  <td
-                    data-label={t('rma.serial')}
-                    className="px-3 py-2 font-mono text-xs"
-                  >
-                    {line.serialNumber ?? ''}
-                  </td>
-                  <td data-label={t('stock.batch')} className="px-3 py-2">
-                    {line.batchNumber ?? ''}
-                  </td>
-                  <td data-label={t('rma.lineReason')} className="px-3 py-2">
-                    {line.reason ?? ''}
-                  </td>
+                  {filled.serial && (
+                    <td
+                      data-label={t('rma.serial')}
+                      className="px-3 py-2 font-mono text-xs"
+                    >
+                      {line.serialNumber ?? ''}
+                    </td>
+                  )}
+                  {filled.batch && (
+                    <td data-label={t('stock.batch')} className="px-3 py-2">
+                      {line.batchNumber ?? ''}
+                    </td>
+                  )}
+                  {filled.reason && (
+                    <td data-label={t('rma.lineReason')} className="px-3 py-2">
+                      {line.reason ?? ''}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1197,10 +1230,23 @@ function RmaView({
         />
       )}
 
-      {notice && <Alert tone="ok">{notice}</Alert>}
-      {error && <Alert tone="error">{error}</Alert>}
+      <Panel title={t('rma.history')}>
+        <ol className="space-y-2 text-sm">
+          {rma.history.map((entry) => (
+            <li key={`${entry.at}-${entry.status}`} className="flex flex-wrap gap-x-3">
+              <span className="font-mono text-xs text-ink-muted">
+                {new Date(entry.at).toLocaleString()}
+              </span>
+              <span className="font-medium">{statusLabel(t, entry.status)}</span>
+              <span className="text-ink-muted">{entry.userName}</span>
+              {entry.note && <span>— {entry.note}</span>}
+            </li>
+          ))}
+        </ol>
+      </Panel>
 
       <div className="form-actions">
+        <ActionOutcome error={error} notice={notice} />
         {status === RmaStatus.approved && can('service:rma:edit') && (
           <button
             type="button"
@@ -1239,21 +1285,6 @@ function RmaView({
           {t('common.close')}
         </button>
       </div>
-
-      <Panel title={t('rma.history')}>
-        <ol className="space-y-2 text-sm">
-          {rma.history.map((entry) => (
-            <li key={`${entry.at}-${entry.status}`} className="flex flex-wrap gap-x-3">
-              <span className="font-mono text-xs text-ink-muted">
-                {new Date(entry.at).toLocaleString()}
-              </span>
-              <span className="font-medium">{statusLabel(t, entry.status)}</span>
-              <span className="text-ink-muted">{entry.userName}</span>
-              {entry.note && <span>— {entry.note}</span>}
-            </li>
-          ))}
-        </ol>
-      </Panel>
     </div>
   );
 }
@@ -1324,20 +1355,22 @@ function Photos({
             value={caption}
             onChange={setCaption}
           />
-          <label className="btn-secondary inline-flex cursor-pointer">
-            {busy ? t('common.saving') : t('rma.addPhoto')}
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              disabled={busy}
-              onChange={(event) => {
-                void add(event.target.files?.[0]);
-                event.target.value = '';
-              }}
-            />
-          </label>
+          <div>
+            <label className="btn-secondary inline-flex cursor-pointer">
+              {busy ? t('common.saving') : t('rma.addPhoto')}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                disabled={busy}
+                onChange={(event) => {
+                  void add(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         </div>
       )}
       {large && (

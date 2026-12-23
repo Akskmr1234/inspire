@@ -42,10 +42,10 @@ import {
   Labelled,
   StockEntry,
   StockEntryWindow,
-  trim,
 } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
 import { useOnHand } from '@/lib/onHand';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * Transfers between branches.
@@ -157,14 +157,14 @@ export function StockTransfersPage(): React.JSX.Element {
       header: t('transfers.requested'),
       value: (row) => row.requestedQuantity,
       numeric: true,
-      render: (row) => trim(row.requestedQuantity),
+      render: (row) => quantityText(row.requestedQuantity),
     },
     {
       key: 'dispatched',
       header: t('transfers.dispatched'),
       value: (row) => row.dispatchedQuantity,
       numeric: true,
-      render: (row) => trim(row.dispatchedQuantity),
+      render: (row) => quantityText(row.dispatchedQuantity),
     },
     {
       key: 'dispatchNumber',
@@ -538,16 +538,16 @@ function TransferView({
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('transfers.requested')} className="cell-numeric">
-                  {trim(line.quantity)} {line.unitCode}
+                  {quantityText(line.quantity)} {line.unitCode}
                 </td>
                 <td data-label={t('transfers.approved')} className="cell-numeric">
                   {status === StockTransferStatus.requested
                     ? '—'
-                    : `${trim(line.approvedQuantity)} ${line.stockUnitCode}`}
+                    : `${quantityText(line.approvedQuantity)} ${line.stockUnitCode}`}
                 </td>
                 <td data-label={t('transfers.dispatched')} className="cell-numeric">
                   {line.dispatchedQuantity > 0
-                    ? `${trim(line.dispatchedQuantity)} ${line.stockUnitCode}`
+                    ? `${quantityText(line.dispatchedQuantity)} ${line.stockUnitCode}`
                     : '—'}
                 </td>
                 <td
@@ -559,7 +559,7 @@ function TransferView({
                       'text-amber-700 dark:text-amber-400',
                   )}
                 >
-                  {trim(line.availableAtSource)} {line.stockUnitCode}
+                  {quantityText(line.availableAtSource)} {line.stockUnitCode}
                 </td>
                 <td data-label={t('stock.remarks')} className="px-3 py-1.5">
                   {line.remarks ?? ''}
@@ -1105,13 +1105,13 @@ function ApproveForm({
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('transfers.requested')} className="cell-numeric">
-                  {trim(line.stockQuantity)} {line.stockUnitCode}
+                  {quantityText(line.stockQuantity)} {line.stockUnitCode}
                 </td>
                 <td
                   data-label={t('transfers.availableAtSource')}
                   className="cell-numeric"
                 >
-                  {trim(line.availableAtSource)} {line.stockUnitCode}
+                  {quantityText(line.availableAtSource)} {line.stockUnitCode}
                 </td>
                 <td data-label={t('transfers.approved')} className="px-3 py-1.5 text-end">
                   <input

@@ -31,9 +31,10 @@ export function ShortcutHints({
       aria-label={t('shortcuts.title')}
       // One line, whatever the window has room for: the keys that do not fit wrap out of
       // sight rather than making the bar four lines tall. The way to all of them is first,
-      // so it is never one of those.
+      // so it is the last to go - whole, over the edge, behind a first item of no width.
       className="hidden h-5 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden text-[11px] text-ink-muted lg:flex"
     >
+      <li aria-hidden="true" className="-me-3 h-5 w-0" />
       {hint(describe({ code: 'Slash', alt: true }), t('shortcuts.hint.all'))}
       {actions.map((action) => {
         const shortcut = ENTRY_SHORTCUTS.find((candidate) => candidate.action === action);

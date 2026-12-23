@@ -10,9 +10,11 @@ import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
 import { ItemType, type ProductSummary } from '@/lib/products';
 import { moneyAlways, useMoney } from '@/lib/money';
+import { headName, type TaxHead } from '@/lib/taxReturns';
 import { setupName, type ChargeDocument, type ChargeSetup } from '@/lib/charges';
 import { useChargesShown, useSettings, useTaxOn } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The pieces the document entry screens share: the product picker, the
@@ -82,7 +84,7 @@ export function productOption(
     // it would only read as having run out.
     ...(onHand === undefined || product.itemType !== ItemType.stock
       ? {}
-      : { meta: `${onHand.toLocaleString(undefined, { maximumFractionDigits: 3 })}` }),
+      : { meta: quantityText(onHand) }),
     keywords: product.descriptionArabic ?? '',
   };
 }
@@ -535,6 +537,7 @@ export function DocumentTotals({
   gross,
   discount,
   tax,
+  heads = [],
   charges,
   rounding = 0,
   currency,
@@ -544,6 +547,8 @@ export function DocumentTotals({
   /** What came off the lines. Positive: it is shown as a deduction. */
   readonly discount: number;
   readonly tax: number;
+  /** The tax by head, where the document charged more than one kind; see `taxHeads`. */
+  readonly heads?: readonly TaxHead[];
   readonly charges: number;
   /** What the server moved the total by to reach a whole unit of the currency. */
   readonly rounding?: number;
@@ -589,7 +594,15 @@ export function DocumentTotals({
       */}
       <Line label={t('documents.net')} value={moneyAlways(net)} ruled={discount !== 0} />
 
-      {(taxOn || tax !== 0) && (
+      {heads.map((head) => (
+        <Line
+          key={headName(head)}
+          label={headName(head)}
+          value={moneyAlways(head.amount)}
+        />
+      ))}
+
+      {heads.length === 0 && (taxOn || tax !== 0) && (
         <Line label={t('documents.tax')} value={moneyAlways(tax)} />
       )}
 

@@ -8,6 +8,7 @@ import type { LedgerSummary } from '@/lib/ledgers';
 import type { SalesInvoiceDetail } from '@/lib/sales';
 import type { PurchaseInvoiceDetail } from '@/lib/purchase';
 import type { SalesOrderDetail } from '@/lib/orders';
+import { headName, taxHeads, type TaxHead } from '@/lib/taxReturns';
 
 /** The paper a template is laid out for. The two narrow ones are till rolls. */
 export type PaperSize = 'A4' | 'A5' | '80mm' | '58mm';
@@ -479,7 +480,10 @@ export const TOTAL_LABELS: Readonly<Record<TotalKey, string>> = {
   roundOff: 'printing.roundOff',
 };
 
-/** The figures under a document's lines, leaving out the ones that come to nothing. */
+/**
+ * The figures under a document's lines, leaving out the ones that come to nothing. The
+ * tax is one figure, or one for each head where the document charged GST.
+ */
 function totalsOf(
   header: {
     readonly taxable: number;
@@ -488,12 +492,18 @@ function totalsOf(
     readonly roundingDifference: number;
   },
   labels: Readonly<Record<TotalKey, string>>,
+  heads: readonly TaxHead[] = [],
 ): PrintableDocument['totals'] {
+  const oneTax =
+    header.tax !== 0
+      ? [{ label: labels.tax, key: 'tax' as const, amount: header.tax }]
+      : [];
+
   return [
     { label: labels.taxable, key: 'taxable', amount: header.taxable },
-    ...(header.tax !== 0
-      ? [{ label: labels.tax, key: 'tax' as const, amount: header.tax }]
-      : []),
+    ...(heads.length > 0
+      ? heads.map((head) => ({ label: headName(head), amount: head.amount }))
+      : oneTax),
     ...(header.chargeTotal !== 0
       ? [{ label: labels.charges, key: 'charges' as const, amount: header.chargeTotal }]
       : []),
@@ -625,7 +635,7 @@ export function printableSale(
       };
     }),
     entries: [],
-    totals: totalsOf(invoice.header, labels),
+    totals: totalsOf(invoice.header, labels, taxHeads(invoice.lines)),
     grandTotal: invoice.header.total,
     watermark: watermarkOf(invoice.header.status),
     customerId: invoice.customerLedgerId,
@@ -679,7 +689,7 @@ export function printablePurchase(
       };
     }),
     entries: [],
-    totals: totalsOf(invoice.header, labels),
+    totals: totalsOf(invoice.header, labels, taxHeads(invoice.lines)),
     grandTotal: invoice.header.total,
     watermark: watermarkOf(invoice.header.status),
     customerId: null,

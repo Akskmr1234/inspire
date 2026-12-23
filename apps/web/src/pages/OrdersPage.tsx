@@ -17,7 +17,6 @@ import {
   AddLineButton,
   BillCard,
   FooterSection,
-  formatQuantity,
   InvoiceBody,
   InvoiceCard,
   InvoiceFields,
@@ -121,6 +120,7 @@ import { shortcutProps } from '@/lib/shortcuts';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today as currentDay } from '@/lib/dates';
 import { useOnHand } from '@/lib/onHand';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * Purchase orders and sales orders.
@@ -682,6 +682,9 @@ function OrderEntryDialog({
   const [mode, setMode] = useState<number>(
     editing?.mode ?? (taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax),
   );
+  // Marked non-tax, nothing on it is taxed. The lines keep their rates, for when it is
+  // marked taxable again.
+  const isTaxed = taxOn && mode !== PurchaseTaxMode.nonTax;
   const [draft, setDraft] = useState<OrderHeaderDraft>({
     date: editing?.date ?? currentDay(),
     expectedOn: editing?.expectedOn ?? '',
@@ -826,7 +829,7 @@ function OrderEntryDialog({
     { key: 'quantity', label: t('orders.quantity'), defaultOn: true, fixed: true },
     { key: 'rate', label: t('orders.rate'), defaultOn: true, fixed: true },
     { key: 'discount', label: t('orders.discount'), defaultOn: true },
-    ...(taxOn
+    ...(isTaxed
       ? [{ key: 'taxPercent', label: t('orders.taxPercent'), defaultOn: true }]
       : []),
     { key: 'net', label: t('orders.net'), defaultOn: true, fixed: true },
@@ -842,7 +845,7 @@ function OrderEntryDialog({
     let taxed = 0;
 
     for (const line of lines) {
-      const { taxable: net, tax: onLine } = amountsOf(line, taxOn, bookPlaces);
+      const { taxable: net, tax: onLine } = amountsOf(line, isTaxed, bookPlaces);
 
       if (net > 0) {
         taxed += net;
@@ -863,7 +866,7 @@ function OrderEntryDialog({
       // The lines as taxed, each rounded as the server rounds it: what the bill saves.
       taxable: taxed,
     };
-  }, [lines, taxOn, bookPlaces]);
+  }, [lines, isTaxed, bookPlaces]);
 
   const { errors, submit } = useValidation<OrderHeaderDraft>((values) =>
     collect({
@@ -927,7 +930,7 @@ function OrderEntryDialog({
           productId: line.productId,
           quantity: Number(line.quantity),
           rate: Number(line.rate || 0),
-          taxPercentage: taxOn ? Number(line.taxPercentage || 0) : 0,
+          taxPercentage: isTaxed ? Number(line.taxPercentage || 0) : 0,
           discount: Number(line.discount || 0),
           ...(line.unitId ? { unitId: line.unitId } : {}),
         }));
@@ -1309,7 +1312,7 @@ function OrderEntryDialog({
                       <LineNumberCell number={index + 1} />
                       <td
                         data-label={t('orders.product')}
-                        className="min-w-40 px-2 py-1 lg:min-w-64"
+                        className="line-product px-2 py-1"
                       >
                         <SearchSelect
                           value={line.productId}
@@ -1338,6 +1341,7 @@ function OrderEntryDialog({
                         onChange={(value) => change(index, { quantity: value })}
                       />
                       <NumberCell
+                        holds="price"
                         concealed={!line.productId}
                         value={line.rate}
                         label={t('orders.rate')}
@@ -1372,7 +1376,7 @@ function OrderEntryDialog({
                               change(index, { taxPercentage: event.target.value })
                             }
                             className={clsx(
-                              'field-input-sm ms-auto w-20 text-end tabular-nums lg:w-24',
+                              'field-input-sm line-count ms-auto text-end tabular-nums',
                               errorsForLine['taxPercentage'] && 'field-invalid',
                             )}
                           />
@@ -1388,7 +1392,7 @@ function OrderEntryDialog({
                         data-label={t('orders.net')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {moneyAlways(amountsOf(line, taxOn, bookPlaces).taxable)}
+                        {moneyAlways(amountsOf(line, isTaxed, bookPlaces).taxable)}
                       </td>
 
                       {columns.shows('lineTotal') && (
@@ -1396,7 +1400,7 @@ function OrderEntryDialog({
                           data-label={t('sales.lineTotal')}
                           className="px-2 py-1 text-end font-semibold tabular-nums"
                         >
-                          {moneyAlways(amountsOf(line, taxOn, bookPlaces).total)}
+                          {moneyAlways(amountsOf(line, isTaxed, bookPlaces).total)}
                         </td>
                       )}
 
@@ -1423,7 +1427,7 @@ function OrderEntryDialog({
                   {
                     key: 'quantity',
                     label: t('orders.quantity'),
-                    value: formatQuantity(lineSums.quantity),
+                    value: quantityText(lineSums.quantity),
                   },
                   {
                     key: 'rate',
@@ -1466,13 +1470,7 @@ function OrderEntryDialog({
         {/* Along the foot: who the document is with; everything that changes what
             it comes to - the tax treatment and the additional ledgers - in one
             card; and the bill set out line by line. */}
-        <InvoiceFooter
-          className={
-            taxOn || chargesShown
-              ? 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)]'
-              : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-          }
-        >
+        <InvoiceFooter>
           <PartyCard
             icon={
               kind === 'purchase' ? (
@@ -1538,11 +1536,6 @@ function OrderEntryDialog({
           )}
 
           <BillCard
-            className={
-              taxOn || (chargesShown && !chargesInBill)
-                ? 'md:col-span-2 lg:col-span-1'
-                : ''
-            }
             {...(chargesShown && chargesInBill ? { charges: chargePanel } : {})}
             label={quotation ? t('invoice.quotationTotal') : t('invoice.orderTotal')}
             total={orderTotal}
@@ -1825,13 +1818,13 @@ function OrderDialog({
                         data-label={t('orders.ordered')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {line.quantity}
+                        {quantityText(line.quantity)}
                       </td>
                       <td
                         data-label={t('orders.invoiced')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {line.invoicedQuantity}
+                        {quantityText(line.invoicedQuantity)}
                       </td>
                       <td
                         data-label={t('orders.outstanding')}
@@ -1840,7 +1833,7 @@ function OrderDialog({
                           line.outstandingQuantity > 0 && 'font-semibold text-ink',
                         )}
                       >
-                        {line.outstandingQuantity}
+                        {quantityText(line.outstandingQuantity)}
                         {(line.notedQuantity ?? 0) > 0 && (
                           <span className="block text-xs font-normal text-ink-muted">
                             {t('orders.onNotes', { quantity: line.notedQuantity })}
@@ -1871,7 +1864,7 @@ function OrderDialog({
             added up from the lines because the header carries neither — it keeps the
             taxable value, which is what is left after the discount.
           */}
-          <div className="line-totals flex flex-wrap items-end justify-end gap-6">
+          <div className="flex flex-wrap items-end justify-end gap-6">
             <DocumentTotals
               gross={order.lines.reduce(
                 (running, line) => running + line.quantity * line.rate,

@@ -27,6 +27,7 @@ import {
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
 import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /** A row being typed: one dated quantity, in one warehouse, of one batch. */
 interface Row {
@@ -471,7 +472,7 @@ export function OpeningStockTab({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink">{t('openingStock.entered')}</h3>
           <span className="text-xs text-ink-muted tabular-nums">
-            {totalQuantity} {stockUnit} · {named.label(product.currency)}{' '}
+            {quantityText(totalQuantity)} {stockUnit} · {named.label(product.currency)}{' '}
             {moneyAlways(totalValue)}
           </span>
         </div>
@@ -541,7 +542,7 @@ export function OpeningStockTab({
                         <td className="px-2 py-1.5">{entry.document.warehouseName}</td>
                       )}
                       <td className="px-2 py-1.5 text-end tabular-nums">
-                        {entry.quantity}
+                        {quantityText(entry.quantity)}
                       </td>
                       <td className="px-2 py-1.5 text-end tabular-nums">
                         {moneyAlways(entry.rate)}

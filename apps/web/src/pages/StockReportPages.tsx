@@ -10,7 +10,7 @@ import { EmptyState, ReportFrame, ReportSummaryFigures } from '@/components/Repo
 import { PageHeading } from '@/components/PageHeading';
 import { PageTabs } from '@/components/PageTabs';
 import { StatusBadge } from '@/components/StatusBadge';
-import { trim, typeKey } from '@/pages/StockOperationsPage';
+import { typeKey } from '@/pages/StockOperationsPage';
 import type { ApiError } from '@/lib/api';
 import { useProductThumbnails } from '@/lib/photos';
 import { listMaster, type CategorySummary, type WarehouseSummary } from '@/lib/inventory';
@@ -44,6 +44,7 @@ import { moneyAlways, unitCost } from '@/lib/money';
 import { useSeesCost } from '@/lib/rights';
 import { SearchSelect } from '@/components/SearchSelect';
 import { today as currentDay } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The stock valuation.
@@ -105,7 +106,7 @@ export function StockValuationPage(): React.JSX.Element {
             row.isBelowReorderLevel && 'font-semibold text-amber-700 dark:text-amber-300',
           )}
         >
-          {trim(row.quantity)} {row.stockUnitCode}
+          {quantityText(row.quantity)} {row.stockUnitCode}
         </span>
       ),
     },
@@ -114,7 +115,7 @@ export function StockValuationPage(): React.JSX.Element {
       header: t('products.reorderLevel'),
       value: (row) => row.reorderLevel,
       numeric: true,
-      render: (row) => (row.reorderLevel === 0 ? '' : trim(row.reorderLevel)),
+      render: (row) => (row.reorderLevel === 0 ? '' : quantityText(row.reorderLevel)),
       hiddenByDefault: true,
     },
     {
@@ -336,7 +337,7 @@ function batchColumns(
       header: t('stock.onHand'),
       value: (row) => row.quantity,
       numeric: true,
-      render: (row) => `${trim(row.quantity)} ${row.stockUnitCode}`,
+      render: (row) => `${quantityText(row.quantity)} ${row.stockUnitCode}`,
     },
     {
       key: 'unitCost',
@@ -496,7 +497,7 @@ export function BatchProfitPage(): React.JSX.Element {
       header: t('stock.soldQuantity'),
       value: (row) => row.quantity,
       numeric: true,
-      render: (row) => trim(row.quantity),
+      render: (row) => quantityText(row.quantity),
     },
     {
       key: 'purchaseRate',
@@ -700,13 +701,13 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
           <div className="flex flex-wrap gap-3 text-sm">
             <Figure
               label={t('stock.opening')}
-              value={`${trim(report.openingQuantity)} ${report.stockUnitCode}`}
+              value={`${quantityText(report.openingQuantity)} ${report.stockUnitCode}`}
             />
-            <Figure label={t('stock.totalIn')} value={trim(report.totalIn)} />
-            <Figure label={t('stock.totalOut')} value={trim(report.totalOut)} />
+            <Figure label={t('stock.totalIn')} value={quantityText(report.totalIn)} />
+            <Figure label={t('stock.totalOut')} value={quantityText(report.totalOut)} />
             <Figure
               label={t('stock.closing')}
-              value={`${trim(report.closingQuantity)} ${report.stockUnitCode}`}
+              value={`${quantityText(report.closingQuantity)} ${report.stockUnitCode}`}
             />
           </div>
 
@@ -761,14 +762,16 @@ function ProductMovements({ title }: { readonly title: string }): React.JSX.Elem
                       <td className="px-3 py-1.5">{t(typeKey(row.documentType))}</td>
                       <td className="px-3 py-1.5">{row.warehouseName}</td>
                       <td className="cell-numeric">
-                        {row.quantityIn === 0 ? '' : trim(row.quantityIn)}
+                        {row.quantityIn === 0 ? '' : quantityText(row.quantityIn)}
                       </td>
                       <td className="cell-numeric">
-                        {row.quantityOut === 0 ? '' : trim(row.quantityOut)}
+                        {row.quantityOut === 0 ? '' : quantityText(row.quantityOut)}
                       </td>
                       <td className="cell-numeric">{unitCost(row.unitCost)}</td>
                       <td className="cell-numeric">{moneyAlways(row.value)}</td>
-                      <td className="cell-numeric">{trim(row.balanceQuantity)}</td>
+                      <td className="cell-numeric">
+                        {quantityText(row.balanceQuantity)}
+                      </td>
                       <td className="cell-numeric">{unitCost(row.balanceAverageCost)}</td>
                     </tr>
                   ))
@@ -830,14 +833,14 @@ export function ItemMovementPage(): React.JSX.Element {
       header: t('stock.in'),
       value: (row) => row.quantityIn,
       numeric: true,
-      render: (row) => `${trim(row.quantityIn)} ${row.stockUnitCode}`,
+      render: (row) => `${quantityText(row.quantityIn)} ${row.stockUnitCode}`,
     },
     {
       key: 'out',
       header: t('stock.out'),
       value: (row) => row.quantityOut,
       numeric: true,
-      render: (row) => `${trim(row.quantityOut)} ${row.stockUnitCode}`,
+      render: (row) => `${quantityText(row.quantityOut)} ${row.stockUnitCode}`,
     },
     {
       key: 'valueIn',
@@ -1209,7 +1212,9 @@ export function StockSummaryPage(): React.JSX.Element {
     value: pick,
     numeric: true,
     render: (row) => (
-      <span className={clsx(strong && 'font-semibold text-ink')}>{trim(pick(row))}</span>
+      <span className={clsx(strong && 'font-semibold text-ink')}>
+        {quantityText(pick(row))}
+      </span>
     ),
   });
 
@@ -1276,7 +1281,7 @@ export function StockSummaryPage(): React.JSX.Element {
       query={query}
       summary={(report) => {
         const sum = (pick: (row: StockSummaryRow) => number): string =>
-          trim(report.rows.reduce((total, row) => total + pick(row), 0));
+          quantityText(report.rows.reduce((total, row) => total + pick(row), 0));
         return (
           <ReportSummaryFigures
             title={t('reports.summary')}

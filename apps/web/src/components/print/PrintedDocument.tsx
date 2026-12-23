@@ -10,6 +10,7 @@ import {
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { quantityText } from '@/lib/quantity';
 
 /** How wide each paper prints, and the margin the page rule gives it. */
 export const PAPER: Readonly<
@@ -352,10 +353,12 @@ export function PrintedDocument({
                   )}
                 </td>
                 <td className="py-1 text-end font-mono">
-                  {line.quantity}
+                  {quantityText(line.quantity)}
                   {line.free ? (
                     <div className="text-[0.85em]">
-                      {(bilingual ? en : t)('sales.plusFree', { quantity: line.free })}
+                      {(bilingual ? en : t)('sales.plusFree', {
+                        quantity: quantityText(line.free),
+                      })}
                     </div>
                   ) : null}
                 </td>

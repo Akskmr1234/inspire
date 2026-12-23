@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using ERP.Api.Controllers;
+using ERP.Application.Inventory.Products;
 using ERP.Application.Inventory.Stock;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
@@ -213,6 +214,31 @@ public sealed class RmaEndpointTests
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task A_refund_gives_back_the_tax_that_was_paid_whatever_the_goods_are_taxed_at_now(int paid)
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        await ReceiveAsync(client, masters, masters.WarehouseId, 10m);
+        Guid sale = await SellAsync(client, masters, 2m, 40m, paid);
+        await TaxAsync(client, masters, 15.5m + (paid / 100m));
+
+        Guid id = await (await client.PostAsJsonAsync(
+            Rmas, Request(masters, RmaDirection.FromCustomer, masters.CustomerId, sale: sale)))
+            .Content.ReadFromJsonAsync<Guid>();
+        await StepAsync(client, id, "approve", null);
+        await StepAsync(client, id, "receive", null);
+
+        HttpResponseMessage refunded = await client.PostAsJsonAsync($"{Rmas}/{id}/refund", new { });
+        refunded.StatusCode.ShouldBe(HttpStatusCode.OK, await refunded.Content.ReadAsStringAsync());
+
+        SalesInvoiceDetail note = (await client.GetFromJsonAsync<SalesInvoiceDetail>(
+            $"/api/v1/sales/invoices/{(await refunded.Content.ReadFromJsonAsync<RmaOutcomeResponse>())!.DocumentId}"))!;
+        (note.Header.Taxable, note.Header.Tax).ShouldBe((40m, 40m * paid / 100m));
+    }
+
     [Fact]
     public async Task A_refusal_needs_a_reason_and_ends_the_return()
     {
@@ -271,7 +297,29 @@ public sealed class RmaEndpointTests
         return await response.Content.ReadFromJsonAsync<Guid>();
     }
 
-    private static async Task<Guid> SellAsync(HttpClient client, TestMasters masters, decimal quantity, decimal rate)
+    /// <summary>Puts the product on a tax rate of its own.</summary>
+    private static async Task TaxAsync(HttpClient client, TestMasters masters, decimal percentage)
+    {
+        HttpResponseMessage rate = await client.PostAsJsonAsync("/api/v1/inventory/tax-rates", new
+        {
+            Name = $"A rate since raised {Guid.NewGuid():N}"[..30],
+            Percentage = percentage,
+        });
+        rate.StatusCode.ShouldBe(HttpStatusCode.Created, await rate.Content.ReadAsStringAsync());
+
+        ProductDetail product = (await client.GetFromJsonAsync<ProductDetail>(
+            $"/api/v1/inventory/products/{masters.ProductId}"))!;
+
+        (await client.PutAsJsonAsync($"/api/v1/inventory/products/{masters.ProductId}/classification", new
+        {
+            product.CategoryId,
+            BrandId = (Guid?)null,
+            TaxSlabId = await rate.Content.ReadFromJsonAsync<Guid>(),
+        })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    private static async Task<Guid> SellAsync(
+        HttpClient client, TestMasters masters, decimal quantity, decimal rate, decimal tax = 0m)
     {
         HttpResponseMessage sold = await client.PostAsJsonAsync("/api/v1/sales/invoices", new
         {
@@ -279,7 +327,7 @@ public sealed class RmaEndpointTests
             CustomerLedgerId = masters.CustomerId,
             masters.WarehouseId,
             Kind = 1,
-            Lines = new[] { new { masters.ProductId, Quantity = quantity, Rate = rate, TaxPercentage = 0m } },
+            Lines = new[] { new { masters.ProductId, Quantity = quantity, Rate = rate, TaxPercentage = tax } },
         });
         sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
         Guid id = (await sold.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;

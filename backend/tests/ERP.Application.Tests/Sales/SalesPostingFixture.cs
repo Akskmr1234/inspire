@@ -70,7 +70,7 @@ internal sealed class SalesPostingFixture
 
         if (firmState is not null)
         {
-            Firm.SetTaxRegistration("REG-1", firmState).IsSuccess.ShouldBeTrue();
+            Firm.ChangeTaxRegime(regime, firmState).IsSuccess.ShouldBeTrue();
         }
 
         BranchId = SharedKernel.Tenancy.BranchId.NewId();
