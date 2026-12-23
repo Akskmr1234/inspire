@@ -19,7 +19,13 @@ export type Theme = 'light' | 'dark';
 export type Language = 'en' | 'ar';
 
 interface SessionState {
-  readonly status: 'unknown' | 'signedOut' | 'signedIn';
+  /** `unreachable` where the server could not be asked whether there is a session. */
+  readonly status: 'unknown' | 'unreachable' | 'signedOut' | 'signedIn';
+  /**
+   * Whether the session ended under a screen that is still open - the password was
+   * changed, or it stood too long. The person signs in again over it and carries on.
+   */
+  readonly lapsed: boolean;
   /**
    * Whether the person signed out themselves, rather than the session lapsing: then
    * whoever signs in next starts at home, not on the screen the last person left open.
@@ -59,6 +65,13 @@ interface SessionState {
   ) => Promise<api.MfaChallenge | null>;
   /** Finishes a sign-in whose second factor has passed. */
   completeSignIn: (auth: api.AuthenticationResponse, tenantCode: string) => Promise<void>;
+  /**
+   * Takes a session that ended up again, with the password of whoever's it was. The
+   * screen stays as it is, in the firm it was opened in.
+   */
+  signInAgain: (password: string) => Promise<api.MfaChallenge | null>;
+  /** Puts the question away; the next thing the server refuses brings it back. */
+  dismissLapse: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   /** Completes a first sign-in, and carries on signed in. */
   completeProfile: (body: api.CompleteProfileBody) => Promise<void>;
@@ -333,8 +346,23 @@ async function openFirmAskedFor(): Promise<void> {
   }
 }
 
+/**
+ * What the person may do. A refusal is an answer - nothing yet, as for somebody who has
+ * to change their password first - but no answer is none: taken for one, it would leave
+ * them signed in to an application that lets them do nothing.
+ */
+async function readPermissions(): Promise<readonly string[]> {
+  try {
+    return await api.fetchPermissions();
+  } catch (cause) {
+    if (api.unanswered(cause)) throw cause;
+    return [];
+  }
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   status: 'unknown',
+  lapsed: false,
   endedByUser: false,
   displayName: api.getStoredDisplayName(),
   tenantCode: api.getStoredTenantCode(),
@@ -349,7 +377,16 @@ export const useSession = create<SessionState>((set, get) => ({
   language: readLanguage(),
 
   restore: async () => {
-    const restored = await api.restoreSession();
+    let restored = false;
+    let permissions: readonly string[] = [];
+
+    try {
+      restored = await api.restoreSession();
+      if (restored) permissions = await readPermissions();
+    } catch {
+      set({ status: 'unreachable' });
+      return;
+    }
 
     if (!restored) {
       set({
@@ -361,7 +398,6 @@ export const useSession = create<SessionState>((set, get) => ({
       return;
     }
 
-    const permissions = await api.fetchPermissions().catch(() => []);
     const tenantCode = api.getStoredTenantCode();
     const displayName = api.currentDisplayName() || get().displayName;
 
@@ -399,14 +435,29 @@ export const useSession = create<SessionState>((set, get) => ({
     return null;
   },
 
+  signInAgain: async (password) => {
+    const tenantCode = get().tenantCode ?? '';
+    const auth = await api.login(api.currentUserName() ?? '', password, tenantCode);
+    if (auth.mfa) return auth.mfa;
+
+    await get().completeSignIn(auth, tenantCode);
+    return null;
+  },
+
+  dismissLapse: () => set({ lapsed: false }),
+
   completeSignIn: async (auth, tenantCode) => {
-    api.applyDefaultSelection();
-    await openFirmAskedFor();
-    const permissions = await api.fetchPermissions().catch(() => []);
+    // What is on the screen belongs to the firm it was opened in.
+    if (!get().lapsed) {
+      api.applyDefaultSelection();
+      await openFirmAskedFor();
+    }
+    const permissions = await readPermissions();
     const displayName = auth.displayName || api.currentDisplayName() || '';
 
     set({
       status: 'signedIn',
+      lapsed: false,
       endedByUser: false,
       displayName,
       tenantCode: tenantCode || api.getStoredTenantCode(),
@@ -446,6 +497,7 @@ export const useSession = create<SessionState>((set, get) => ({
       sidebar: null,
       logo: null,
       status: 'signedOut',
+      lapsed: false,
       endedByUser: true,
       displayName: null,
       tenantCode: null,
@@ -467,6 +519,7 @@ export const useSession = create<SessionState>((set, get) => ({
       sidebar: null,
       logo: null,
       status: 'signedOut',
+      lapsed: false,
       endedByUser: true,
       displayName: null,
       tenantCode: null,
@@ -563,6 +616,10 @@ export const useSession = create<SessionState>((set, get) => ({
     return held.has(WILDCARD_PERMISSION) || held.has(permissionCode);
   },
 }));
+
+api.onSessionEnded(() => {
+  if (useSession.getState().status === 'signedIn') useSession.setState({ lapsed: true });
+});
 
 // Cross-tab theme synchronization listener
 if (typeof window !== 'undefined') {

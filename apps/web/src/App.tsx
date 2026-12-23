@@ -4,6 +4,9 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Allowed } from '@/components/Allowed';
 import { AppShell } from '@/components/AppShell';
 import { HomeRedirect } from '@/components/HomeRedirect';
+import { ReadTrouble } from '@/components/ReadTrouble';
+import { ServerAway } from '@/components/ServerAway';
+import { SignInAgain } from '@/components/SignInAgain';
 import { lazyScreen } from '@/lib/screens';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
@@ -313,8 +316,15 @@ function SignInRedirect(): React.JSX.Element {
 
 export function App(): React.JSX.Element {
   const { t } = useTranslation();
-  const { status, mustChangePassword, mustCompleteProfile, theme, language, restore } =
-    useSession();
+  const {
+    status,
+    lapsed,
+    mustChangePassword,
+    mustCompleteProfile,
+    theme,
+    language,
+    restore,
+  } = useSession();
 
   useEffect(() => {
     applyPresentation(theme, language);
@@ -339,6 +349,10 @@ export function App(): React.JSX.Element {
     );
   }
 
+  if (status === 'unreachable') {
+    return <ServerAway />;
+  }
+
   if (status === 'signedOut') {
     return (
       <Routes>
@@ -356,6 +370,7 @@ export function App(): React.JSX.Element {
 
   return (
     <Suspense fallback={<RouteFallback />}>
+      {lapsed ? <SignInAgain /> : <ReadTrouble />}
       <Routes>
         <Route element={<AppShell />}>
           <Route path="/change-password" element={<ChangePasswordPage />} />

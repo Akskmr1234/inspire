@@ -48,13 +48,15 @@ function useInvalidateLedgers(): () => Promise<void> {
   };
 }
 
-export function useAccountGroups(): ReturnType<
-  typeof useQuery<readonly AccountGroupSummary[], ApiError>
-> {
+export function useAccountGroups(
+  /** Off for somebody who may not read them, who would only be refused. */
+  enabled = true,
+): ReturnType<typeof useQuery<readonly AccountGroupSummary[], ApiError>> {
   return useQuery<readonly AccountGroupSummary[], ApiError>({
     queryKey: ['account-groups'],
     queryFn: listAccountGroups,
     staleTime: 60 * 1000,
+    enabled,
   });
 }
 

@@ -81,8 +81,11 @@ describe('DashboardPage with no dashboard given', () => {
     renderPage(<DashboardPage />, '/dashboard', ['inventory:product:view']);
 
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('The server did not answer.'),
+      expect(screen.getByRole('alert').textContent).toContain(
+        'The server did not answer.',
+      ),
     );
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByText('No dashboard assigned.')).toBeNull();
   });
 });

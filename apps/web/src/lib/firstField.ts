@@ -1,6 +1,6 @@
 /** The boxes a line of text or a figure is typed into: not a date, a tick or a picker. */
 const TYPED =
-  'input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], textarea';
+  'input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], input[type="password"], textarea';
 
 /**
  * Where the cursor starts in a window that has not said for itself.

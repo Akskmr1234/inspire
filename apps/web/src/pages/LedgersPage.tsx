@@ -102,6 +102,8 @@ export function LedgersPage(): React.JSX.Element {
   // the accounts are listed.
   const seesBalances = can('accounting:report:view');
   const [viewMode, setViewMode] = useState<ViewMode>(seesBalances ? 'hierarchy' : 'grid');
+  // Everybody may read the accounts, to pick one; how they are grouped goes with the chart.
+  const seesGroups = can('accounting:ledger:view');
   // A ledger being edited: its id, 'new', or nothing.
   const [editing, setEditing] = useState<string | null>(null);
   const [groupEditing, setGroupEditing] = useState<AccountGroupSummary | 'new' | null>(
@@ -118,7 +120,7 @@ export function LedgersPage(): React.JSX.Element {
     queryFn: () => request<readonly LedgerSummary[]>('/accounting/ledgers'),
   });
 
-  const groups = useAccountGroups();
+  const groups = useAccountGroups(seesGroups);
 
   const tbQuery = useQuery<TrialBalance, ApiError>({
     queryKey: ['trial-balance-for-ledgers', range.from, range.to],
@@ -259,7 +261,7 @@ export function LedgersPage(): React.JSX.Element {
     [t, ledgerActions],
   );
 
-  const controls = (
+  const controls = (seesBalances || seesGroups) && (
     <div className="filter-row">
       {seesBalances && viewMode !== 'groups' ? (
         <DateRangeControls
@@ -289,7 +291,15 @@ export function LedgersPage(): React.JSX.Element {
               ]
             : []),
           { value: 'grid', label: t('reports.flatList'), icon: IconColumns },
-          { value: 'groups', label: t('ledgerMaster.groups'), icon: IconGrid },
+          ...(seesGroups
+            ? [
+                {
+                  value: 'groups' as const,
+                  label: t('ledgerMaster.groups'),
+                  icon: IconGrid,
+                },
+              ]
+            : []),
         ]}
       />
     </div>

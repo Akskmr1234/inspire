@@ -23,6 +23,7 @@ import { MobileSearch } from '@/components/MobileSearch';
 import { SuggestInput } from '@/components/SuggestInput';
 import { IconClose } from '@/components/icons';
 import { LinesHeading } from '@/components/invoice/InvoiceLayout';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ApiError } from '@/lib/api';
 import { chargeRows, useChargeSetup } from '@/lib/charges';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
@@ -58,6 +59,7 @@ import { shortcutProps } from '@/lib/shortcuts';
 import { usePartyOption } from '@/lib/partyLabel';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { today } from '@/lib/dates';
+import { noRowsWords } from '@/lib/unread';
 
 const LIST = '/service/sales';
 
@@ -193,18 +195,14 @@ export function ServiceSalesPage(): React.JSX.Element {
         </p>
       )}
 
-      {sales.isError && (
-        <p role="alert" className="alert-error">
-          {sales.error.detail || sales.error.code}
-        </p>
-      )}
+      <LoadFailed query={sales} />
 
       <DataGrid
         gridKey="service-sales"
         rows={sales.data ?? []}
         columns={columns}
         rowKey={(row) => row.id}
-        emptyMessage={sales.isPending ? t('common.loading') : t('serviceSales.none')}
+        emptyMessage={noRowsWords(t, sales, t('serviceSales.none'))}
         filters={
           <select
             aria-label={t('service.statusLabel')}
@@ -251,9 +249,7 @@ export function ServiceSaleEntryPage(): React.JSX.Element {
       <section className="page">
         <PageHeading title={t('serviceSales.title')} />
         {existing.isError ? (
-          <p role="alert" className="alert-error">
-            {existing.error.detail || existing.error.code}
-          </p>
+          <LoadFailed query={existing} />
         ) : (
           <p className="flex items-center gap-2 text-sm text-ink-muted">
             <Spinner /> {t('common.loading')}

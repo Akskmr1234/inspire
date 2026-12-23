@@ -10,6 +10,7 @@ import { DocumentSelect } from '@/components/DocumentSelect';
 import { DateField, SelectField, TextAreaField, TextField } from '@/components/Form';
 import { ActionOutcome, Modal } from '@/components/Modal';
 import { Panel } from '@/components/Panel';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
@@ -314,7 +315,7 @@ function RmaEditor({
       {id !== null && rma.isPending ? (
         <p className="text-sm text-ink-muted">{t('common.loading')}</p>
       ) : rma.error ? (
-        <Alert tone="error">{rma.error.detail || rma.error.code}</Alert>
+        <LoadFailed query={rma} />
       ) : rma.data && rma.data.summary.status !== RmaStatus.requested ? (
         <RmaView rma={rma.data} onClose={onClose} />
       ) : (

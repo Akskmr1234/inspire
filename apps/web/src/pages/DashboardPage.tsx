@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
+import { LoadFailed } from '@/components/LoadFailed';
 import { NeedsAttention } from '@/components/NeedsAttention';
 import { EmptyState, moneyAlways } from '@/components/ReportFrame';
 import { IconCash, IconChart, IconLayers } from '@/components/icons';
@@ -132,11 +133,7 @@ export function DashboardPage(): React.JSX.Element {
     return (
       <section className="page">
         <PageHeading title={t('nav.dashboard')} />
-        {dashboards.isError && (
-          <div role="alert" className="alert-error">
-            {dashboards.error.detail || dashboards.error.code}
-          </div>
-        )}
+        <LoadFailed query={dashboards} />
         <Shortcuts>{customizeButton}</Shortcuts>
         {/*
           The charts are nobody's arrangement, so a reader with no dashboard still has
@@ -180,11 +177,7 @@ export function DashboardPage(): React.JSX.Element {
         subtitle={data.data ? t('reports.asAtDate', { date: data.data.asAt }) : undefined}
       />
 
-      {data.isError && (
-        <div role="alert" className="alert-error">
-          {data.error.detail || data.error.code}
-        </div>
-      )}
+      <LoadFailed query={data} />
 
       <Shortcuts>{customizeButton}</Shortcuts>
 

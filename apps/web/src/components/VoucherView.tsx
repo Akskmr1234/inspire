@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Modal, ModalButton } from '@/components/Modal';
+import { LoadFailed } from '@/components/LoadFailed';
 import { Spinner } from '@/components/ReportFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { VoucherPrintDialog } from '@/components/VoucherEditDialog';
@@ -160,11 +161,7 @@ export function VoucherView({
       onClose={onClose}
     >
       {voucher.isPending && <Spinner />}
-      {voucher.isError && (
-        <p role="alert" className="alert-error">
-          {voucher.error.detail || voucher.error.code}
-        </p>
-      )}
+      <LoadFailed query={voucher} />
 
       {data && (
         <>

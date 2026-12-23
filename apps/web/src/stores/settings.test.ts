@@ -18,6 +18,8 @@ const { FIRMS, here } = vi.hoisted(() => ({
     held: null as string | null,
     /** What the server answers a save with, where it does not take it. */
     refuses: null as Error | null,
+    /** Whether the server is out of reach, for reading and saving alike. */
+    away: false,
     tax: null as { regime: number; stateCode: string | null } | null,
   },
 }));
@@ -33,6 +35,7 @@ vi.mock('@/lib/api', async () => {
         path: string,
         options?: { readonly method?: string; readonly body?: unknown },
       ) => {
+        if (here.away) throw new actual.ApiError(0, 'Http.Unreachable', '');
         if (path === '/platform/firms/mine') return FIRMS;
         if (path === '/settings/tax') return here.tax ?? {};
         if (options?.method === 'PUT') {
@@ -68,6 +71,7 @@ beforeEach(() => {
   here.user = 'u1';
   here.held = null;
   here.refuses = null;
+  here.away = false;
   here.tax = null;
   // Local first: putting back a firm's settings would save them as that firm's.
   useSettings.setState({ sync: 'local' });
@@ -147,6 +151,31 @@ it('takes a firm’s own settings as they were saved', async () => {
     enableDriver: false,
   });
   expect(kept()).toBeNull();
+});
+
+describe('settings the server did not answer for', () => {
+  it('are to be asked for again, with what was changed until then', async () => {
+    here.held = JSON.stringify({ salesRoundTo: 1, enableDriver: true });
+    here.away = true;
+    expect(await useSettings.getState().hydrate()).toBe(false);
+
+    useSettings.getState().update({ salesRoundTo: 0.5 });
+    here.away = false;
+    expect(await useSettings.getState().hydrate()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const both = { salesRoundTo: 0.5, enableDriver: true };
+    expect(useSettings.getState()).toMatchObject({ ...both, sync: 'firm' });
+    expect(JSON.parse(here.held ?? '{}')).toMatchObject(both);
+  });
+
+  it('are left at that where it says there are none to read', async () => {
+    vi.mocked(request).mockRejectedValueOnce(new ApiError(404, 'Firm.None', ''));
+    vi.mocked(request).mockRejectedValueOnce(new ApiError(404, 'Firm.None', ''));
+
+    expect(await useSettings.getState().hydrate()).toBe(true);
+    expect(useSettings.getState().sync).toBe('local');
+  });
 });
 
 describe('a change to the firm’s settings', () => {

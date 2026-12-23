@@ -901,7 +901,6 @@ const en = {
     valuationTotal: 'Total value',
     choose: '— choose —',
     noneFound: 'No documents.',
-    notFound: 'Document not found.',
     number: 'Number',
     date: 'Date',
     type: 'Type',
@@ -3065,6 +3064,8 @@ const en = {
     storedForFirm:
       'Shared by every workstation in this firm: a change here reaches every counter. Rows per page stays with this browser.',
     storedReadOnly: 'Admin only. Changes stay in this browser.',
+    notReadYet:
+      'The firm’s settings could not be read yet, so these are what this computer last had. They will be read as soon as the server answers.',
     notSavedYet:
       'Your latest changes are not saved for the firm yet. They are kept in this browser and tried again by themselves.',
   },
@@ -4170,6 +4171,37 @@ const en = {
     dayCloseHint:
       'Who may close the day is a role permission: Point of sale › Approve, under Roles.',
   },
+  /** Said of a request that failed where the server gave no reason of its own. */
+  failure: {
+    unreachable: 'Could not reach the server. Check your connection and try again.',
+    offline:
+      'You are offline, so nothing was saved. Check your connection and try again.',
+    noAnswer:
+      'The connection was lost before the server answered. Check whether this was saved before you try again.',
+    partMissing: 'Part of this screen could not be loaded.',
+    notLoaded: 'This could not be loaded.',
+    serverAway: 'The server is not answering just now. Try again in a minute.',
+    serverError:
+      'Something went wrong on the server. Try again, and tell your administrator if it keeps happening.',
+    notUnderstood:
+      'The server could not read part of what was entered. Check the numbers and dates.',
+    sessionEnded: 'Your session has ended. Sign in again to carry on.',
+    notFound: 'This could not be found. It may have been removed.',
+    tooLarge: 'This is too large to send.',
+    tooMany: 'Too many requests at once. Wait a minute and try again.',
+    workplaceWithdrawn:
+      'You can no longer work in this firm or branch, so nothing was saved. Reload the page to carry on in another.',
+  },
+  serverAway: {
+    title: 'Could not reach the server',
+    message: 'Check your connection. This page keeps trying by itself.',
+  },
+  signInAgain: {
+    title: 'Sign in again',
+    message:
+      'Your session has ended. Enter your password to carry on: what you have typed is still here.',
+    passwordOf: 'Password for {{name}}',
+  },
   common: {
     readOnlyRole: 'Your role can view this but not change it.',
     notForRole:
@@ -5151,7 +5183,6 @@ const ar = {
     valuationTotal: 'القيمة الإجمالية',
     choose: '— اختر —',
     noneFound: 'لا مستندات.',
-    notFound: 'المستند غير موجود.',
     number: 'الرقم',
     date: 'التاريخ',
     type: 'النوع',
@@ -7312,6 +7343,8 @@ const ar = {
     storedForFirm:
       'مشتركة بين جميع أجهزة هذه المنشأة: أي تغيير هنا يصل إلى كل نقطة بيع. يبقى عدد الصفوف في الصفحة خاصاً بهذا المتصفح.',
     storedReadOnly: 'للمسؤول فقط. التغييرات في هذا المتصفح.',
+    notReadYet:
+      'تعذّرت قراءة إعدادات الشركة حتى الآن، وما يظهر هو آخر ما كان على هذا الجهاز. ستُقرأ حالما يستجيب الخادم.',
     notSavedYet:
       'لم تُحفظ تغييراتك الأخيرة للمنشأة بعد. هي محفوظة في هذا المتصفح وستُعاد المحاولة تلقائياً.',
   },
@@ -8458,6 +8491,32 @@ const ar = {
     allowDiscount: 'يمكن لأمين الصندوق منح خصم على سطر',
     allowRateChange: 'يمكن لأمين الصندوق تغيير السعر',
     dayCloseHint: 'إقفال اليوم صلاحية دور: نقطة البيع › اعتماد، ضمن الأدوار.',
+  },
+  failure: {
+    unreachable: 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال وحاول مرة أخرى.',
+    offline: 'أنت غير متصل، ولم يُحفظ شيء. تحقّق من الاتصال وحاول مرة أخرى.',
+    noAnswer:
+      'انقطع الاتصال قبل أن يردّ الخادم. تأكّد مما إذا كان قد حُفظ قبل أن تحاول مرة أخرى.',
+    partMissing: 'تعذّر تحميل جزء من هذه الشاشة.',
+    notLoaded: 'تعذّر تحميل هذا.',
+    serverAway: 'الخادم لا يستجيب الآن. حاول مرة أخرى بعد دقيقة.',
+    serverError: 'حدث خطأ في الخادم. حاول مرة أخرى، وأبلغ المسؤول إن تكرّر.',
+    notUnderstood: 'تعذّر على الخادم قراءة جزء مما أُدخل. تحقّق من الأرقام والتواريخ.',
+    sessionEnded: 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
+    notFound: 'لم يُعثر على هذا. ربما حُذف.',
+    tooLarge: 'هذا أكبر من أن يُرسل.',
+    tooMany: 'طلبات كثيرة في وقت واحد. انتظر دقيقة ثم حاول مرة أخرى.',
+    workplaceWithdrawn:
+      'لم يعد بإمكانك العمل في هذه الشركة أو هذا الفرع، ولم يُحفظ شيء. أعد تحميل الصفحة للمتابعة في غيره.',
+  },
+  serverAway: {
+    title: 'تعذّر الوصول إلى الخادم',
+    message: 'تحقّق من الاتصال. تواصل هذه الصفحة المحاولة تلقائيًا.',
+  },
+  signInAgain: {
+    title: 'سجّل الدخول مرة أخرى',
+    message: 'انتهت جلستك. أدخل كلمة المرور للمتابعة: ما كتبته ما زال هنا.',
+    passwordOf: 'كلمة مرور {{name}}',
   },
   common: {
     readOnlyRole: 'يتيح لك دورك عرض هذا دون تغييره.',

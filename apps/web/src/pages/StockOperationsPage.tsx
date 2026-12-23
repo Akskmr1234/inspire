@@ -32,6 +32,7 @@ import { usePartyOption } from '@/lib/partyLabel';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -1839,8 +1840,13 @@ function StockDocumentView({
     );
   }
 
-  if (query.isError || !query.data) {
-    return <Alert tone="error">{query.error?.detail ?? t('stock.notFound')}</Alert>;
+  if (query.isError) {
+    return (
+      <section className="page">
+        <PageHeading title={heading} />
+        <LoadFailed query={query} />
+      </section>
+    );
   }
 
   const document = query.data;

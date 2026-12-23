@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { IconChevron } from '@/components/icons';
+import { LoadFailed } from '@/components/LoadFailed';
 import { PageHeading } from '@/components/PageHeading';
 import type { ApiError } from '@/lib/api';
 import { useMoney } from '@/lib/money';
@@ -200,18 +201,7 @@ export function ReportFrame<TData>({
       */}
       {query.isFetching && !query.isPending && <div className="progress-sweep" />}
 
-      {query.isError && (
-        <div role="alert" className="alert-error">
-          <p>{query.error.detail || query.error.code}</p>
-          <button
-            type="button"
-            onClick={() => void query.refetch()}
-            className="mt-2 rounded-md px-2 py-1 text-sm font-semibold underline underline-offset-2 transition hover:bg-red-500/10"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      )}
+      <LoadFailed query={query} />
 
       {query.isPending && <ReportSkeleton />}
 

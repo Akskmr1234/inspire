@@ -8,6 +8,7 @@ import { RowAction } from '@/components/MasterFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
 import { VoucherLink, VoucherReference } from '@/components/VoucherView';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { moneyAlways as money } from '@/lib/money';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/lib/vouchers';
 import { useSession } from '@/stores/session';
 import { today } from '@/lib/dates';
+import { noRowsWords } from '@/lib/unread';
 
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
 const STATUS_TONES: Record<number, StatusTone> = { 1: 'warn', 2: 'success', 3: 'danger' };
@@ -237,18 +239,14 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
         </p>
       )}
 
-      {list.isError && (
-        <p role="alert" className="alert-error">
-          {list.error.detail || list.error.code}
-        </p>
-      )}
+      <LoadFailed query={list} />
 
       <DataGrid
         gridKey={`voucher-list-${kind}`}
         rows={list.data?.vouchers ?? []}
         columns={columns}
         rowKey={(row) => row.voucherId}
-        emptyMessage={list.isPending ? t('common.loading') : t(words.none)}
+        emptyMessage={noRowsWords(t, list, t(words.none))}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <input

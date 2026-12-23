@@ -7,6 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { DateField, Field, SelectField, TextField } from '@/components/Form';
 import { DocumentSelect } from '@/components/DocumentSelect';
@@ -2371,6 +2372,8 @@ function DocumentDialog({
           <span className="skeleton block h-24 w-full rounded-lg" />
         </div>
       )}
+
+      <LoadFailed query={query} />
 
       {document && (
         <>

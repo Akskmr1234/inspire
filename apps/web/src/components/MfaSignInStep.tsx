@@ -25,10 +25,13 @@ const POLL_MS = 2000;
 export function MfaSignInStep({
   challenge,
   tenantCode,
+  onDone,
   onCancel,
 }: {
   readonly challenge: MfaChallenge;
   readonly tenantCode: string;
+  /** Called once signed in, where something is to be carried on with. */
+  readonly onDone?: () => void;
   /** Back to the password step: the ticket expired, or the user chose to. */
   readonly onCancel: (message?: string) => void;
 }): React.JSX.Element {
@@ -92,6 +95,7 @@ export function MfaSignInStep({
           const auth = await pollMfaPush(challenge, sent.pushTicket, tenantCode);
           if (auth) {
             await completeSignIn(auth, tenantCode);
+            onDone?.();
             return;
           }
           pollTimer.current = window.setTimeout(() => void poll(), POLL_MS);
@@ -106,7 +110,7 @@ export function MfaSignInStep({
       setPushState('idle');
       fail(cause);
     }
-  }, [challenge, completeSignIn, factor, fail, tenantCode]);
+  }, [challenge, completeSignIn, factor, fail, onDone, tenantCode]);
 
   // Push goes out the moment it is the chosen factor, so the phone is already
   // buzzing by the time the user reaches for it.
@@ -129,6 +133,7 @@ export function MfaSignInStep({
     try {
       const auth = await verifyMfaCode(challenge, factor.factorId, code, tenantCode);
       await completeSignIn(auth, tenantCode);
+      onDone?.();
     } catch (cause) {
       setCode('');
       fail(cause);
@@ -146,6 +151,8 @@ export function MfaSignInStep({
 
   return (
     <form
+      // Nothing to save here, so a window it is in does not ask whether to.
+      data-no-confirm=""
       onSubmit={(event) => void submit(event)}
       className="animate-rise relative w-full"
     >

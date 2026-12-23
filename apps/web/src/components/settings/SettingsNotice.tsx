@@ -1,19 +1,26 @@
 import { useTranslation } from 'react-i18next';
-import { useSettings } from '@/stores/settings';
+import { useSettings, type SettingsSync } from '@/stores/settings';
+
+/** What each state out of the ordinary has to say for itself. */
+const WORDS: Partial<Record<SettingsSync, string>> = {
+  unread: 'settings.notReadYet',
+  unsent: 'settings.notSavedYet',
+  'read-only': 'settings.storedReadOnly',
+};
 
 /**
- * Says so when a change to the firm's settings has not reached the firm: refused, or
- * not sent yet and being tried again. Nothing at all while they are in step.
+ * Says so when the firm's settings could not be read yet, or a change to them has not
+ * reached the firm: refused, or not sent yet. Nothing at all while they are in step.
  */
 export function SettingsNotice(): React.JSX.Element | null {
   const { t } = useTranslation();
-  const sync = useSettings((state) => state.sync);
+  const words = WORDS[useSettings((state) => state.sync)];
 
-  if (sync !== 'read-only' && sync !== 'unsent') return null;
+  if (!words) return null;
 
   return (
     <p role="status" className="alert-warn text-sm">
-      {t(sync === 'unsent' ? 'settings.notSavedYet' : 'settings.storedReadOnly')}
+      {t(words)}
     </p>
   );
 }

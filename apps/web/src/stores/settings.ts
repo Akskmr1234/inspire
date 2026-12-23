@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ApiError, currentFirmId, currentUserId, request } from '@/lib/api';
+import { ApiError, currentFirmId, currentUserId, request, unanswered } from '@/lib/api';
 import { TaxRegime } from '@/lib/states';
 import { NO_DEFAULT_CHARGES, type DefaultCharge } from '@/lib/charges';
 import {
@@ -700,6 +700,8 @@ const SERVER_KEY = 'preferences';
 export type SettingsSync =
   /** Not yet read from the server: what is on screen is this browser's copy. */
   | 'local'
+  /** As `local`, the server not having answered. It is asked again. */
+  | 'unread'
   /** Read from, and kept in step with, the firm's copy. */
   | 'firm'
   /** As `firm`, but the latest changes could not be sent yet; they are tried again. */
@@ -720,8 +722,11 @@ interface SettingsState extends AppSettings {
    * Called once somebody is signed in. A firm that has never saved its settings is
    * seeded from the first workstation that has, so the counter that was set up
    * before this change carries its setup to every other one.
+   *
+   * False where the server did not answer. The screens then go by this browser's copy,
+   * which may be another firm's, so it is to be asked for again.
    */
-  hydrate: () => Promise<void>;
+  hydrate: () => Promise<boolean>;
 }
 
 /** The part of the settings the firm shares. */
@@ -971,7 +976,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
     // What a firm starts with is not only this list: its books say what tax they charge
     // and in which currency, and putting the screens back changes neither.
     const fresh: AppSettings =
-      sync === 'local'
+      sync === 'local' || sync === 'unread'
         ? DEFAULTS
         : {
             ...DEFAULTS,
@@ -994,21 +999,26 @@ export const useSettings = create<SettingsState>((set, get) => ({
       saveToFirm(shared(fresh));
     }
 
-    if (sync !== 'local') {
+    if (sync !== 'local' && sync !== 'unread') {
       void currencyOf(currentFirmId()).then((money) => get().update(money));
     }
   },
 
   hydrate: () => {
     reading = true;
-    turn = turn
+    const answered = turn
       .then(() => readFirmCopy(set, get))
       // Whatever went wrong, the screens have this browser's copy and saving goes on.
-      .catch(() => undefined)
-      .finally(() => {
-        reading = false;
-      });
-    return turn;
+      .then(
+        () => true,
+        (cause: unknown) => !unanswered(cause),
+      );
+    // Not answered, it is still to be read, and what is changed until then is the firm's.
+    turn = answered.then((read) => {
+      reading = !read;
+      if (!read && get().sync === 'local') set({ sync: 'unread' });
+    });
+    return answered;
   },
 }));
 
@@ -1024,16 +1034,7 @@ async function readFirmCopy(
 ): Promise<void> {
   // Asked for alongside, so neither waits for the other.
   const booksTax = readFirmTax();
-  let held: Partial<AppSettings> | null;
-
-  try {
-    held = await readHeld();
-  } catch {
-    // No firm selected, or the server is unreachable: carry on with this browser's
-    // copy, which is what every screen used before there was a firm copy at all.
-    return;
-  }
-
+  const held = await readHeld();
   const local = settingsOf(get());
   const here = currentFirmId();
 

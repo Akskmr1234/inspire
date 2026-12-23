@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render as renderBare, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { UseQueryResult } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import '@/i18n';
 import { BalanceBadge, ReportFrame, money, moneyAlways } from '@/components/ReportFrame';
 import type { ApiError } from '@/lib/api';
@@ -34,6 +38,17 @@ function queryIn(
         : null,
     refetch,
   } as unknown as UseQueryResult<Data, ApiError>;
+}
+
+/** Rendered within the client that every screen has around it. */
+function render(element: React.ReactElement): ReturnType<typeof renderBare> {
+  const client = new QueryClient();
+
+  return renderBare(element, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
 }
 
 function frame(query: UseQueryResult<Data, ApiError>, isEmpty?: (data: Data) => boolean) {

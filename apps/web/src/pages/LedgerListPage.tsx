@@ -6,8 +6,10 @@ import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { isPlainKind, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { noRowsWords } from '@/lib/unread';
 import { useSession } from '@/stores/session';
 
 /** The translation key of each kind, under `ledgerKinds`. */
@@ -118,18 +120,14 @@ export function LedgerListPage(): React.JSX.Element {
     <section className="page">
       <PageHeading title={t('ledgerList.title')} />
 
-      {ledgers.isError && (
-        <p role="alert" className="alert-error">
-          {ledgers.error.detail || ledgers.error.code}
-        </p>
-      )}
+      <LoadFailed query={ledgers} />
 
       <DataGrid
         gridKey="ledger-list"
         rows={rows}
         columns={columns}
         rowKey={(row) => row.ledgerId}
-        emptyMessage={ledgers.isPending ? t('common.loading') : t('ledgerList.none')}
+        emptyMessage={noRowsWords(t, ledgers, t('ledgerList.none'))}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <select

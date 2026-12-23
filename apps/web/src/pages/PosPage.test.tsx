@@ -95,9 +95,11 @@ vi.mock('@/lib/api', async () => {
 });
 
 const { PosPage } = await import('@/pages/PosPage');
-const { request } = await import('@/lib/api');
+const { ApiError, request } = await import('@/lib/api');
 
 const before = useSettings.getState();
+/** The till as it answers when nothing is wrong. */
+const answers = vi.mocked(request).getMockImplementation()!;
 
 beforeEach(() => {
   setMatchingMedia();
@@ -105,7 +107,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.mocked(request).mockClear();
+  vi.mocked(request).mockReset().mockImplementation(answers);
   useSettings.setState(before);
 });
 
@@ -176,5 +178,38 @@ describe('a bill at the counter', () => {
       paymentMode: 4,
       receivedIntoLedgerId: 'cbq',
     });
+  });
+});
+
+describe('a till the server does not answer', () => {
+  const words = 'Could not reach the server. Check your connection and try again.';
+
+  /** Leaves some of what the till asks for without an answer. */
+  function unanswered(...paths: readonly string[]): void {
+    vi.mocked(request).mockImplementation((path, options) =>
+      paths.some((lost) => path.startsWith(lost))
+        ? Promise.reject(new ApiError(0, 'Http.Unreachable', words))
+        : answers(path, options),
+    );
+  }
+
+  it('says so, rather than asking for a shift that may well be open', async () => {
+    const user = userEvent.setup();
+    unanswered('/sales/pos/status');
+    renderPage(<PosPage />, '/sales/pos');
+
+    expect((await screen.findByRole('alert')).textContent).toContain(words);
+    expect(screen.queryByRole('button', { name: 'Open shift' })).toBeNull();
+
+    vi.mocked(request).mockImplementation(answers);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /A4 copier paper/ })).toBeTruthy();
+  });
+
+  it('says why there is nothing to sell', async () => {
+    unanswered('/inventory/products');
+    renderPage(<PosPage />, '/sales/pos');
+
+    expect((await screen.findByRole('alert')).textContent).toContain(words);
   });
 });

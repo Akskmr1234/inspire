@@ -6,8 +6,10 @@ import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { noRowsWords } from '@/lib/unread';
 import { useSession } from '@/stores/session';
 
 /**
@@ -70,18 +72,14 @@ export function EmployeesPage(): React.JSX.Element {
     <section className="page">
       <PageHeading title={t('employees.title')} />
 
-      {ledgers.isError && (
-        <p role="alert" className="alert-error">
-          {ledgers.error.detail || ledgers.error.code}
-        </p>
-      )}
+      <LoadFailed query={ledgers} />
 
       <DataGrid
         gridKey="employees"
         rows={rows}
         columns={columns}
         rowKey={(row) => row.ledgerId}
-        emptyMessage={ledgers.isPending ? t('common.loading') : t('employees.none')}
+        emptyMessage={noRowsWords(t, ledgers, t('employees.none'))}
         actions={
           can('accounting:ledger:create') && (
             <GridAction label={t('employees.new')} onClick={() => setEditing('new')} />

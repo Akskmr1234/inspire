@@ -371,8 +371,11 @@ function draftFrom(
   };
 }
 
-/** The country most of a firm's customers are in, which a new one most likely is too. */
-function usualCountry(rows: readonly CustomerSummary[]): string {
+/**
+ * The country a new customer is most likely in: where most of the firm's customers are,
+ * and before any of them says, where the firm itself trades.
+ */
+function usualCountry(rows: readonly CustomerSummary[], firmCountry: string): string {
   const counts = new Map<string, number>();
 
   for (const row of rows) {
@@ -380,7 +383,7 @@ function usualCountry(rows: readonly CustomerSummary[]): string {
     if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
   }
 
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? firmCountry;
 }
 
 /** Scales a picture down to a small JPEG, which is all a customer card needs. */
@@ -463,7 +466,7 @@ function CustomerForm({
     ...draftFrom(
       existing,
       existing ? printSetup.customerPrint[existing.customerId] : undefined,
-      usualCountry(rows),
+      usualCountry(rows, settings.country),
     ),
     code: existing?.code ?? suggested,
   }));

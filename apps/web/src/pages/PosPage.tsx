@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api';
 import { BarcodeScan } from '@/components/BarcodeScan';
 import { BatchPick } from '@/components/BatchPick';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
+import { LoadFailed } from '@/components/LoadFailed';
 import { Modal } from '@/components/Modal';
 import { PageHeading } from '@/components/PageHeading';
 import { PrintCenter } from '@/components/print/PrintCenter';
@@ -568,11 +569,16 @@ export function PosPage(): React.JSX.Element {
     (type) => type.active && type.name.trim(),
   );
 
-  if (status.isPending) {
+  // Not knowing whether a shift is open is not the same as there being none to sell in.
+  if (!status.data) {
     return (
       <section className="page">
         <PageHeading title={t('pos.title')} />
-        <p className="text-sm text-ink-muted">{t('common.loading')}</p>
+        {status.isError ? (
+          <LoadFailed query={status} />
+        ) : (
+          <p className="text-sm text-ink-muted">{t('common.loading')}</p>
+        )}
       </section>
     );
   }
@@ -678,6 +684,8 @@ export function PosPage(): React.JSX.Element {
                 </span>
               )}
             </div>
+
+            <LoadFailed query={products} />
 
             <div ref={scanBox}>
               <BarcodeScan
@@ -1388,6 +1396,7 @@ function DayCloseDialog({
 
   return (
     <Modal title={t('pos.dayCloseTitle', { date })} size="form" onClose={onCancel}>
+      <LoadFailed query={day} />
       {day.data && <TakingsTable takings={day.data.takings} />}
       {day.data?.isClosed ? (
         <p className="alert-success text-sm">{t('pos.dayIsClosed')}</p>
@@ -1422,7 +1431,7 @@ function DayCloseDialog({
           <div className="form-actions">
             <button
               type="submit"
-              disabled={close.isPending || (day.data?.openShifts ?? 0) > 0}
+              disabled={close.isPending || !day.data || day.data.openShifts > 0}
               className="btn-danger"
             >
               {t('pos.dayClose')}
@@ -1448,7 +1457,7 @@ function HistoryDialog({
   readonly onClose: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const bills = useQuery({
+  const bills = useQuery<readonly SalesInvoiceSummary[], ApiError>({
     queryKey: ['pos-history', date],
     queryFn: () => listEverySalesInvoice({ from: date, to: date }),
   });
@@ -1470,6 +1479,7 @@ function HistoryDialog({
   return (
     <Modal title={t('pos.historyTitle')} subtitle={date} onClose={onClose}>
       {bills.isPending && <p className="text-sm text-ink-muted">{t('common.loading')}</p>}
+      <LoadFailed query={bills} />
       {bills.data && mine.length === 0 && (
         <p className="text-sm text-ink-muted">{t('pos.noBillsYet')}</p>
       )}

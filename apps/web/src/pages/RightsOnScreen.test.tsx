@@ -44,6 +44,15 @@ it('lists the accounts, without balances, for somebody who may not read the repo
   expect(screen.queryByRole('button', { name: 'New group' })).toBeNull();
 });
 
+it('does not offer the groups, nor ask for them, where only a list may be read', async () => {
+  renderPage(<LedgersPage />, '/', ['inventory:product:view']);
+
+  expect((await screen.findAllByRole('row')).length).toBeGreaterThan(1);
+  expect(asked).not.toContain('/accounting/account-groups');
+  expect(screen.queryByRole('button', { name: 'Groups' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Flat Grid' })).toBeNull();
+});
+
 it('counts what is waiting only on screens the user has', async () => {
   renderPage(<NeedsAttention />, '/', ['sales:order:view']);
 

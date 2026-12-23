@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@/components/Form';
 import { IconBarcode } from '@/components/icons';
+import { ApiError, unanswered } from '@/lib/api';
 import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import { findSerial, type SerialNumberView } from '@/lib/stock';
 
@@ -12,6 +13,9 @@ import { findSerial, type SerialNumberView } from '@/lib/stock';
  * Its own code; then the server's search, which also matches every barcode on the
  * product - taken only when it finds exactly one, so a scan never adds whichever of
  * several products happened to come first.
+ *
+ * @throws ApiError Where the server did not answer: nobody can say there is no such
+ * product then.
  */
 export async function findScanned(
   scanned: string,
@@ -32,8 +36,19 @@ export async function findScanned(
     const only = matches.length === 1 ? matches[0] : undefined;
 
     return only ? (products.find((product) => product.id === only.id) ?? only) : null;
-  } catch {
+  } catch (cause) {
+    if (unanswered(cause)) throw cause;
     return null;
+  }
+}
+
+/** The units a scanned serial number names: none, too, for somebody who may not look. */
+async function unitsScanned(scanned: string): Promise<readonly SerialNumberView[]> {
+  try {
+    return await findSerial(scanned);
+  } catch (cause) {
+    if (unanswered(cause)) throw cause;
+    return [];
   }
 }
 
@@ -125,26 +140,20 @@ export function BarcodeScan({
   const latestUnits = useRef(onScanUnits);
   latestUnits.current = onScanUnits;
 
-  const say = (text: string, found: boolean): void => {
+  const say = (text: string, found: boolean, forMs = 3000): void => {
     window.clearTimeout(timer.current);
     setNotice({ text, found });
-    timer.current = window.setTimeout(() => setNotice(null), 3000);
+    timer.current = window.setTimeout(() => setNotice(null), forMs);
   };
 
-  const scan = async (): Promise<void> => {
-    const scanned = code.trim();
-
-    if (!scanned) return;
-
-    setCode('');
-
+  const add = async (scanned: string): Promise<void> => {
     // A product's own code first; then a unit whose number it is, so an IMEI adds the
     // very handset; and only then whatever the server's search makes of it.
     if (
       latestUnits.current &&
       !products.some((product) => product.code.toLowerCase() === scanned.toLowerCase())
     ) {
-      const units = await findSerial(scanned).catch(() => []);
+      const units = await unitsScanned(scanned);
       const answer = units.length > 0 ? latestUnits.current(units) : null;
 
       if (answer !== null) {
@@ -175,6 +184,22 @@ export function BarcodeScan({
       }
     } else {
       say(t('stock.barcodeNotFound', { barcode: scanned }), false);
+    }
+  };
+
+  const scan = async (): Promise<void> => {
+    const scanned = code.trim();
+
+    if (!scanned) return;
+
+    setCode('');
+
+    try {
+      await add(scanned);
+    } catch (cause) {
+      // Longer than the rest: it names the goods that are not on the bill.
+      const why = cause instanceof ApiError ? cause.detail : t('failure.unreachable');
+      say(`${scanned}: ${why}`, false, 10_000);
     }
   };
 

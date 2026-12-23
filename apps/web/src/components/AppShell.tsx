@@ -207,6 +207,9 @@ function BackButton(): React.JSX.Element | null {
   );
 }
 
+/** How soon the firm's settings are asked for again where the server did not answer. */
+const SETTINGS_RETRY_MS = 10_000;
+
 export function AppShell(): React.JSX.Element {
   const { t } = useTranslation();
   const location = useLocation();
@@ -219,10 +222,24 @@ export function AppShell(): React.JSX.Element {
   // the same setup, then fill its defaults with the Primary records where none is set.
   // See `useSettings.hydrate`, `applyPrimaryDefaults` and `matchBooksTax`.
   useEffect(() => {
-    void useSettings
-      .getState()
-      .hydrate()
-      .then(() => Promise.all([applyPrimaryDefaults(), matchBooksTax()]));
+    let open = true;
+    let timer: number | undefined;
+    const read = async (): Promise<void> => {
+      const answered = await useSettings.getState().hydrate();
+      // Signed out while it was on its way: whoever comes next asks for themselves.
+      if (!open) return;
+      if (answered) {
+        await Promise.all([applyPrimaryDefaults(), matchBooksTax()]);
+      } else {
+        timer = window.setTimeout(() => void read(), SETTINGS_RETRY_MS);
+      }
+    };
+    void read();
+
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // And the theme the person's role, branch or firm chose for them: the colour and text

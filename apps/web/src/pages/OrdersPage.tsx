@@ -40,6 +40,7 @@ import { ShortcutHints } from '@/components/ShortcutHints';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printableOrder } from '@/lib/printing';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { CheckField, DateField, Field, SelectField, TextField } from '@/components/Form';
 import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
@@ -1754,6 +1755,8 @@ function OrderDialog({
           <span className="skeleton block h-24 w-full rounded-lg" />
         </div>
       )}
+
+      <LoadFailed query={query} />
 
       {order && (
         <>

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
@@ -386,7 +387,7 @@ function JobCardEditor({
       {id !== null && card.isPending ? (
         <p className="text-sm text-ink-muted">{t('common.loading')}</p>
       ) : card.error ? (
-        <Alert tone="error">{card.error.detail || card.error.code}</Alert>
+        <LoadFailed query={card} />
       ) : (
         <JobCardForm
           key={card.data?.summary.id ?? 'new'}
