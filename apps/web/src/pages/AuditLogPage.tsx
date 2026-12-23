@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ACTION_TONES, AuditEntryDetail } from '@/components/AuditEntryDetail';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
-import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { StatusBadge } from '@/components/StatusBadge';
 import type { ApiError } from '@/lib/api';
+import { auditRecordName, auditSummary } from '@/lib/auditDetail';
 import {
-  auditChanges,
   auditModuleName,
   fetchAuditLogFilters,
   listAuditLog,
@@ -23,11 +24,8 @@ const PAGE_SIZE = 50;
 
 const ACTIONS = ['Create', 'Update', 'Delete'] as const;
 
-const ACTION_TONES: Record<string, StatusTone> = {
-  Create: 'success',
-  Update: 'info',
-  Delete: 'danger',
-};
+/** How many of the fields an entry changed are named in the list; the rest are counted. */
+const NAMED_CHANGES = 3;
 
 /**
  * The audit trail: every master and transaction created, changed or deleted, by whom and
@@ -78,6 +76,32 @@ export function AuditLogPage(): React.JSX.Element {
 
   const actionLabel = (value: string): string => t(`auditLog.actions.${value}`, value);
   const moduleLabel = (value: string): string => auditModuleName(value, t);
+  // Worked out once for the page: an import's entry can hold hundreds of lines, and the
+  // list asks for its cells again at every turn.
+  const changes = useMemo(
+    () =>
+      new Map(
+        (query.data?.items ?? []).map((entry) => {
+          const changed = auditSummary(entry, t);
+          const more = changed.length - NAMED_CHANGES;
+
+          return [
+            entry.id,
+            [
+              ...changed.slice(0, NAMED_CHANGES),
+              ...(more > 0 ? [t('auditLog.more', { count: more })] : []),
+            ].join(', '),
+          ];
+        }),
+      ),
+    [query.data, t],
+  );
+  const titleOf = (entry: AuditLogEntry): string => {
+    const record = auditRecordName(entry, t);
+    const module = moduleLabel(entry.module);
+
+    return record ? t('auditLog.entryTitle', { module, record }) : module;
+  };
 
   const columns: readonly GridColumn<AuditLogEntry>[] = [
     {
@@ -114,14 +138,14 @@ export function AuditLogPage(): React.JSX.Element {
     {
       key: 'record',
       header: t('auditLog.record'),
-      value: (row) => row.recordLabel ?? row.recordId,
+      value: (row) => auditRecordName(row, t),
       wide: true,
     },
     {
-      key: 'fields',
-      header: t('auditLog.fields'),
-      value: (row) => auditChanges(row).length,
-      numeric: true,
+      key: 'changes',
+      header: t('auditLog.what'),
+      value: (row) => changes.get(row.id) ?? '',
+      wide: true,
     },
   ];
 
@@ -222,99 +246,10 @@ export function AuditLogPage(): React.JSX.Element {
       </ReportFrame>
 
       {open && (
-        <Modal
-          title={`${moduleLabel(open.module)} · ${open.recordLabel ?? open.recordId}`}
-          size="wide"
-          onClose={() => setOpen(null)}
-        >
-          <EntryDetail entry={open} actionLabel={actionLabel} />
+        <Modal title={titleOf(open)} size="wide" onClose={() => setOpen(null)}>
+          <AuditEntryDetail entry={open} />
         </Modal>
       )}
     </>
   );
-}
-
-function EntryDetail({
-  entry,
-  actionLabel,
-}: {
-  readonly entry: AuditLogEntry;
-  readonly actionLabel: (value: string) => string;
-}): React.JSX.Element {
-  const { t } = useTranslation();
-  const changes = auditChanges(entry);
-
-  return (
-    <div className="space-y-4">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-ink-muted">{t('auditLog.when')}</dt>
-        <dd>{localMoment(entry.occurredAtUtc)}</dd>
-        <dt className="text-ink-muted">{t('auditLog.user')}</dt>
-        <dd>{entry.userName}</dd>
-        <dt className="text-ink-muted">{t('auditLog.action')}</dt>
-        <dd>
-          <StatusBadge
-            tone={ACTION_TONES[entry.action] ?? 'neutral'}
-            label={actionLabel(entry.action)}
-          />
-        </dd>
-        <dt className="text-ink-muted">{t('auditLog.recordId')}</dt>
-        <dd className="font-mono text-xs break-all">{entry.recordId}</dd>
-      </dl>
-
-      <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line">
-        <table className="line-table">
-          <thead className="bg-surface-2 text-[13px] text-ink-muted">
-            <tr>
-              <th className="px-3 py-2 text-start font-semibold">
-                {t('auditLog.field')}
-              </th>
-              <th className="px-3 py-2 text-start font-semibold">
-                {t('auditLog.before')}
-              </th>
-              <th className="px-3 py-2 text-start font-semibold">
-                {t('auditLog.after')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {changes.map((change) => (
-              <tr key={change.field} className="border-t border-line align-top">
-                <td data-label={t('auditLog.field')} className="px-3 py-2 font-medium">
-                  {change.field}
-                </td>
-                <td data-label={t('auditLog.before')} className="px-3 py-2">
-                  <Value value={change.before} />
-                </td>
-                <td data-label={t('auditLog.after')} className="px-3 py-2">
-                  <Value value={change.after} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/** A value as it was recorded: plain where it is one, laid out where it is a list of lines. */
-function Value({ value }: { readonly value: unknown }): React.JSX.Element {
-  if (value === undefined) {
-    return <span className="text-ink-muted">—</span>;
-  }
-
-  if (value === null) {
-    return <span className="text-ink-muted italic">null</span>;
-  }
-
-  if (typeof value === 'object') {
-    return (
-      <pre className="max-h-64 overflow-auto rounded-md bg-surface-3 p-2 text-xs whitespace-pre-wrap">
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    );
-  }
-
-  return <span className="break-words">{String(value)}</span>;
 }
