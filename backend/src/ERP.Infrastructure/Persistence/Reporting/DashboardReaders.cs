@@ -16,10 +16,16 @@ namespace ERP.Infrastructure.Persistence.Reporting;
 public sealed class DashboardReader : IDashboardReader
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
 
     /// <summary>Initialises a new instance of the <see cref="DashboardReader"/> class.</summary>
-    /// <param name="context">The database context.</param>
-    public DashboardReader(ErpDbContext context) => _context = context;
+    /// <param name="context">The firm's books, where its dashboards are kept.</param>
+    /// <param name="configuration">The configuration database, where roles are kept.</param>
+    public DashboardReader(ErpDbContext context, ConfigurationDbContext configuration)
+    {
+        _context = context;
+        _configuration = configuration;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<DashboardView>> ReadForUserAsync(
@@ -27,15 +33,19 @@ public sealed class DashboardReader : IDashboardReader
         UserId userId,
         CancellationToken cancellationToken = default)
     {
+        // Two reads rather than a join: who holds which role is kept in the configuration
+        // database, and a firm may keep its books, and so its dashboards, in one of its own.
+        List<RoleId> held = await _configuration.Set<UserRole>()
+            .Where(userRole => userRole.UserId == userId)
+            .Select(userRole => userRole.RoleId)
+            .ToListAsync(cancellationToken);
+
         // Every dashboard assigned to any role the user holds. Distinct, because
         // overlapping audiences are the ordinary case - somebody who is both an
         // accountant and an administrator would otherwise see the same dashboard twice.
         List<DashboardId> assigned = await _context.Set<DashboardRole>()
-            .Join(
-                _context.Set<UserRole>().Where(userRole => userRole.UserId == userId),
-                assignment => assignment.RoleId,
-                userRole => userRole.RoleId,
-                (assignment, _) => assignment.DashboardId)
+            .Where(assignment => held.Contains(assignment.RoleId))
+            .Select(assignment => assignment.DashboardId)
             .Distinct()
             .ToListAsync(cancellationToken);
 

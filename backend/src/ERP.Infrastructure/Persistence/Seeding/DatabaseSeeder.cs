@@ -93,6 +93,7 @@ public sealed class SeedOptions
 public sealed partial class DatabaseSeeder
 {
     private readonly ErpDbContext _context;
+    private readonly ConfigurationDbContext _configuration;
     private readonly ITenantContext _tenantContext;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IClock _clock;
@@ -101,6 +102,7 @@ public sealed partial class DatabaseSeeder
 
     /// <summary>Initialises a new instance of the <see cref="DatabaseSeeder"/> class.</summary>
     /// <param name="context">The database context.</param>
+    /// <param name="configuration">The configuration database, where roles are kept.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="passwordHasher">The password hasher.</param>
     /// <param name="clock">The clock.</param>
@@ -108,6 +110,7 @@ public sealed partial class DatabaseSeeder
     /// <param name="logger">The logger.</param>
     public DatabaseSeeder(
         ErpDbContext context,
+        ConfigurationDbContext configuration,
         ITenantContext tenantContext,
         IPasswordHasher passwordHasher,
         IClock clock,
@@ -117,6 +120,7 @@ public sealed partial class DatabaseSeeder
         ArgumentNullException.ThrowIfNull(options);
 
         _context = context;
+        _configuration = configuration;
         _tenantContext = tenantContext;
         _passwordHasher = passwordHasher;
         _clock = clock;
@@ -985,7 +989,8 @@ public sealed partial class DatabaseSeeder
             .Select(dashboard => dashboard.Code)
             .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
 
-        Dictionary<string, RoleId> rolesByName = await _context.Roles
+        // Not from the firm's books: one that keeps them in a store of its own has no roles there.
+        Dictionary<string, RoleId> rolesByName = await _configuration.Roles
             .Select(role => new { role.Name, role.Id })
             .ToDictionaryAsync(role => role.Name, role => role.Id, StringComparer.Ordinal, cancellationToken);
 

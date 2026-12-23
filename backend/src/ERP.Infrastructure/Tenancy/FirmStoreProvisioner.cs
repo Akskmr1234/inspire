@@ -374,5 +374,6 @@ public sealed partial class FirmStoreProvisioner
         await source.OpenAsync(cancellationToken);
 
         await FirmRowCopier.CopyAsync(source, destination, tenantId, firmId, cancellationToken);
+        await FirmDashboardRoles.GiveAsync(source, destination, firmId, cancellationToken);
     }
 }

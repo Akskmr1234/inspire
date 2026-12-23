@@ -202,8 +202,10 @@ public sealed class RightsPerDocumentMigrationTests
 
         await using ErpDbContext context = _fixture.CreateContext(tenantContext);
 
+        await using ConfigurationDbContext configuration = _fixture.CreateConfigurationContext(tenantContext);
         DatabaseSeeder seeder = new(
             context,
+            configuration,
             tenantContext,
             hasher,
             new SystemClock(),
