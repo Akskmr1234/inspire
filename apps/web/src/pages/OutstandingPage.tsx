@@ -27,9 +27,15 @@ interface OutstandingParty {
   readonly ledgerId: string;
   readonly ledgerCode: string;
   readonly ledgerName: string;
+  /** The open bills with what stands on account: what their statement says they owe. */
   readonly totalOutstanding: number;
   readonly totalOverdue: number;
   readonly bills: readonly OutstandingBill[];
+  /**
+   * What is on their account and in no open bill - money paid ahead, goods returned after
+   * they were paid for, a balance brought forward. Negative where it is in their favour.
+   */
+  readonly onAccount: number;
 }
 
 interface OutstandingBills {
@@ -38,6 +44,7 @@ interface OutstandingBills {
   readonly parties: readonly OutstandingParty[];
   readonly totalOutstanding: number;
   readonly totalOverdue: number;
+  readonly totalOnAccount: number;
   readonly currencies: readonly string[];
 }
 
@@ -47,6 +54,7 @@ interface AgingRow {
   readonly ledgerName: string;
   readonly notDue: number;
   readonly buckets: readonly number[];
+  readonly onAccount: number;
   readonly total: number;
 }
 
@@ -57,6 +65,7 @@ interface AgingAnalysis {
   readonly rows: readonly AgingRow[];
   readonly totalNotDue: number;
   readonly bucketTotals: readonly number[];
+  readonly totalOnAccount: number;
   readonly total: number;
   readonly currencies: readonly string[];
 }
@@ -67,8 +76,8 @@ type View = 'bills' | 'aging';
  * What customers owe the firm, or what the firm owes suppliers, bill by bill or aged.
  *
  * One screen for both sides, because the two reports are the same shape read from
- * opposite ends. Read from the open bills, so a party appears here when their account
- * is kept bill-wise; the balance of any other party is on their ledger statement.
+ * opposite ends. Everybody whose account is not settled is here, with their open bills
+ * and whatever stands on account beside them, so each comes to what their statement says.
  */
 export function OutstandingPage({
   side,
@@ -147,7 +156,7 @@ export function OutstandingPage({
       controls={controls}
       query={bills}
     >
-      {(data) => <BillWise data={data} side={side} />}
+      {(data) => <BillWise data={data} side={side} overdueOnly={overdueOnly} />}
     </ReportFrame>
   ) : (
     <ReportFrame
@@ -164,9 +173,11 @@ export function OutstandingPage({
 function BillWise({
   data,
   side,
+  overdueOnly,
 }: {
   readonly data: OutstandingBills;
   readonly side: 'debtors' | 'creditors';
+  readonly overdueOnly: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const named = useCurrency();
@@ -174,14 +185,17 @@ function BillWise({
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
   if (data.parties.length === 0) {
-    return (
+    return overdueOnly ? (
+      <EmptyState message={t('outstanding.nothingOverdue')} />
+    ) : (
       <EmptyState
         message={t(`outstanding.nothing.${side}`)}
-        hint={t('outstanding.billWiseHint')}
+        hint={t('outstanding.settledHint')}
       />
     );
   }
 
+  const onAccount = !showsAsZero(data.totalOnAccount);
   const toggle = (id: string): void =>
     setOpen((current) => {
       const next = new Set(current);
@@ -192,7 +206,12 @@ function BillWise({
 
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+      <dl
+        className={clsx(
+          'grid grid-cols-2 gap-3 text-sm',
+          onAccount ? 'sm:grid-cols-4' : 'sm:grid-cols-3',
+        )}
+      >
         <Total label={t('outstanding.parties')} value={String(data.parties.length)} />
         <Total
           label={t('outstanding.totalOutstanding')}
@@ -204,6 +223,12 @@ function BillWise({
           value={`${named.label(data.currency)} ${moneyAlways(data.totalOverdue)}`}
           warn={data.totalOverdue > 0}
         />
+        {onAccount && (
+          <Total
+            label={t('outstanding.onAccount')}
+            value={`${named.label(data.currency)} ${moneyAlways(data.totalOnAccount)}`}
+          />
+        )}
       </dl>
       {data.currencies.length > 1 && (
         <p className="alert-warn text-sm">{t('outstanding.mixedCurrencies')}</p>
@@ -225,8 +250,22 @@ function BillWise({
                     {party.ledgerName}
                   </span>
                   <span className="block text-xs text-ink-muted">
-                    {party.ledgerCode} ·{' '}
-                    {t('outstanding.billCount', { count: party.bills.length })}
+                    <bdi>{party.ledgerCode}</bdi>
+                    {party.bills.length > 0 &&
+                      ` · ${t('outstanding.billCount', { count: party.bills.length })}`}
+                    {!showsAsZero(party.onAccount) && (
+                      <>
+                        {` · ${t('outstanding.onAccount')}`}
+                        {party.bills.length > 0 && (
+                          <>
+                            {' '}
+                            <bdi className="tabular-nums">
+                              {moneyAlways(party.onAccount)}
+                            </bdi>
+                          </>
+                        )}
+                      </>
+                    )}
                   </span>
                 </span>
                 <span className="text-end">
@@ -249,7 +288,9 @@ function BillWise({
                       <thead>
                         <tr>
                           <th className="text-start">{t('outstanding.bill')}</th>
-                          <th className="text-start">{t('reports.date')}</th>
+                          <th className="hidden text-start sm:table-cell">
+                            {t('reports.date')}
+                          </th>
                           <th className="text-start">{t('outstanding.due')}</th>
                           <th className="hidden text-end sm:table-cell">
                             {t('outstanding.original')}
@@ -258,15 +299,35 @@ function BillWise({
                             {t('outstanding.settled')}
                           </th>
                           <th className="text-end">{t('outstanding.outstanding')}</th>
-                          <th className="text-end">{t('outstanding.daysOverdue')}</th>
+                          <th className="hidden text-end sm:table-cell">
+                            {t('outstanding.daysOverdue')}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         {party.bills.map((bill) => (
                           <tr key={bill.billId}>
-                            <td className="font-mono">{bill.billNumber}</td>
-                            <td>{bill.billDate}</td>
-                            <td>{bill.dueDate}</td>
+                            {/* On a phone the dates go two to a column, or they break
+                                in half and push what is owed off the screen. */}
+                            <td>
+                              <span className="font-mono [overflow-wrap:anywhere]">
+                                {bill.billNumber}
+                              </span>
+                              <span className="block text-xs whitespace-nowrap text-ink-muted sm:hidden">
+                                {bill.billDate}
+                              </span>
+                            </td>
+                            <td className="hidden whitespace-nowrap sm:table-cell">
+                              {bill.billDate}
+                            </td>
+                            <td className="whitespace-nowrap">
+                              {bill.dueDate}
+                              {bill.daysOverdue > 0 && (
+                                <span className="block text-xs text-amber-700 sm:hidden dark:text-amber-300">
+                                  {t('outstanding.daysLate', { count: bill.daysOverdue })}
+                                </span>
+                              )}
+                            </td>
                             <td className="cell-numeric hidden sm:table-cell">
                               {moneyAlways(bill.originalAmount)}
                             </td>
@@ -278,7 +339,7 @@ function BillWise({
                             </td>
                             <td
                               className={clsx(
-                                'cell-numeric',
+                                'cell-numeric hidden sm:table-cell',
                                 bill.daysOverdue > 0 &&
                                   'text-amber-700 dark:text-amber-300',
                               )}
@@ -287,6 +348,23 @@ function BillWise({
                             </td>
                           </tr>
                         ))}
+                        {!showsAsZero(party.onAccount) && (
+                          <tr>
+                            <td colSpan={2}>
+                              {t('outstanding.onAccount')}{' '}
+                              <span className="block text-xs text-ink-muted">
+                                {t('outstanding.onAccountHint')}
+                              </span>
+                            </td>
+                            <td className="hidden sm:table-cell" />
+                            <td className="hidden sm:table-cell" />
+                            <td className="hidden sm:table-cell" />
+                            <td className="cell-numeric font-semibold">
+                              {moneyAlways(party.onAccount)}
+                            </td>
+                            <td className="cell-numeric hidden sm:table-cell">—</td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -331,10 +409,12 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
     return (
       <EmptyState
         message={t('outstanding.nothingAged')}
-        hint={t('outstanding.billWiseHint')}
+        hint={t('outstanding.settledHint')}
       />
     );
   }
+
+  const onAccount = data.rows.some((row) => !showsAsZero(row.onAccount));
 
   return (
     <div className="space-y-3">
@@ -351,6 +431,7 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
                   {label}
                 </th>
               ))}
+              {onAccount && <th className="text-end">{t('outstanding.onAccount')}</th>}
               <th className="text-end">{t('outstanding.total')}</th>
             </tr>
           </thead>
@@ -374,6 +455,7 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
                     {amount(value)}
                   </td>
                 ))}
+                {onAccount && <td className="cell-numeric">{amount(row.onAccount)}</td>}
                 <td className="cell-numeric font-semibold">{moneyAlways(row.total)}</td>
               </tr>
             ))}
@@ -389,6 +471,9 @@ function AgeWise({ data }: { readonly data: AgingAnalysis }): React.JSX.Element 
                   {moneyAlways(value)}
                 </td>
               ))}
+              {onAccount && (
+                <td className="cell-numeric">{moneyAlways(data.totalOnAccount)}</td>
+              )}
               <td className="cell-numeric">
                 {named.label(data.currency)} {moneyAlways(data.total)}
               </td>

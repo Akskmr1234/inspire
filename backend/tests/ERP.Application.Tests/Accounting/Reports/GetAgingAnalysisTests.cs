@@ -128,6 +128,25 @@ public sealed class GetAgingAnalysisTests
     }
 
     [Fact]
+    public async Task What_stands_on_account_has_a_column_of_its_own_and_is_in_the_total()
+    {
+        // Money paid ahead has no due date, so it belongs in none of the ages - but a total
+        // without it is not what the customer owes.
+        Fixture fixture = new();
+        fixture.Open("2000", "Al Mansoor", 500m, daysOverdue: 45);
+        fixture.Balance("2000", "Al Mansoor", 350m);
+        fixture.Balance("1000", "Zenith", 120m);
+
+        AgingAnalysisResponse report = (await fixture.Handle(Query())).Value;
+
+        report.Rows.Select(row => (row.LedgerCode, row.NotDue, row.Buckets.Sum(), row.OnAccount, row.Total))
+            .ShouldBe([("1000", 0m, 0m, 120m, 120m), ("2000", 0m, 500m, -150m, 350m)]);
+        report.BucketTotals.ShouldBe([0m, 500m, 0m, 0m]);
+        report.TotalOnAccount.ShouldBe(-30m);
+        report.Total.ShouldBe(470m);
+    }
+
+    [Fact]
     public async Task An_empty_ledger_produces_an_empty_report_rather_than_a_failure()
     {
         Fixture fixture = new();
@@ -191,6 +210,7 @@ public sealed class GetAgingAnalysisTests
     private sealed class Fixture
     {
         private readonly List<OutstandingBillRow> _rows = [];
+        private readonly List<PartyBalanceRow> _balances = [];
         private readonly GetAgingAnalysisQueryHandler _handler;
 
         internal Fixture(bool firmSelected = true)
@@ -205,6 +225,11 @@ public sealed class GetAgingAnalysisTests
                     Arg.Any<FirmId>(), Arg.Any<BillType>(), Arg.Any<DateOnly>(),
                     Arg.Any<LedgerId?>(), Arg.Any<CancellationToken>())
                 .Returns(_ => _rows);
+            reader
+                .ReadBalancesAsync(
+                    Arg.Any<FirmId>(), Arg.Any<BillType>(), Arg.Any<DateOnly>(),
+                    Arg.Any<LedgerId?>(), Arg.Any<CancellationToken>())
+                .Returns(_ => _balances);
 
             IFirmRepository firms = Substitute.For<IFirmRepository>();
             firms.FindAsync(Firm.Id, Arg.Any<CancellationToken>()).Returns(Firm);
@@ -248,6 +273,14 @@ public sealed class GetAgingAnalysisTests
                 0m,
                 "QAR"));
         }
+
+        /// <summary>Registers what a party's account comes to.</summary>
+        internal void Balance(string ledgerCode, string ledgerName, decimal balance) =>
+            _balances.Add(new PartyBalanceRow(
+                _rows.FirstOrDefault(row => row.LedgerCode == ledgerCode)?.LedgerId ?? Guid.CreateVersion7(),
+                ledgerCode,
+                ledgerName,
+                balance));
 
         internal Task<Result<AgingAnalysisResponse>> Handle(GetAgingAnalysisQuery query) =>
             _handler.Handle(query, TestContext.Current.CancellationToken);

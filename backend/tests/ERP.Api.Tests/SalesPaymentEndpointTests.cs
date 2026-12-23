@@ -4,6 +4,7 @@ using ERP.Application.Abstractions;
 using ERP.Application.Accounting.Ledgers;
 using ERP.Application.Accounting.Reports;
 using ERP.Application.Accounting.Vouchers;
+using ERP.Application.Platform.Dashboards;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
 using ERP.Domain.Accounting;
@@ -430,6 +431,61 @@ public sealed class SalesPaymentEndpointTests
 
         return body;
     }
+
+    [Fact]
+    public async Task Money_taken_on_account_comes_off_what_every_report_says_the_customer_owes()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client, billWise: true);
+        await BuyAsync(client, masters);
+        Guid cash = await LedgerOfKindAsync(client, LedgerKind.Cash);
+        DashboardChartsResponse before = await ChartsAsync(client);
+
+        // Fifteen sold on credit, then four paid without saying which bill it is for.
+        HttpResponseMessage sold = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            PaymentMode = SalesPaymentMode.Credit,
+            Post = true,
+        }));
+        sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
+
+        HttpResponseMessage paid = await client.PostAsJsonAsync(Vouchers, new
+        {
+            Type = VoucherType.CashReceipt,
+            Date = Today,
+            PaymentMode = "Cash",
+            PostImmediately = true,
+            Lines = new object[]
+            {
+                new { LedgerId = cash, Side = EntrySide.Debit, Amount = 4m },
+                new { LedgerId = masters.CustomerId, Side = EntrySide.Credit, Amount = 4m },
+            },
+        });
+        paid.StatusCode.ShouldBe(HttpStatusCode.Created, await paid.Content.ReadAsStringAsync());
+        (await AccountAsync(client, masters.CustomerId)).Balance.ShouldBe(11m);
+
+        string one = $"asAt={Today:yyyy-MM-dd}&ledgerId={masters.CustomerId}";
+        OutstandingBillsResponse outstanding = (await client.GetFromJsonAsync<OutstandingBillsResponse>(
+            $"/api/v1/accounting/reports/debtors?{one}"))!;
+        OutstandingParty party = outstanding.Parties.ShouldHaveSingleItem();
+        party.Bills.ShouldHaveSingleItem().OutstandingAmount.ShouldBe(15m);
+        party.OnAccount.ShouldBe(-4m);
+        party.TotalOutstanding.ShouldBe(11m);
+        outstanding.TotalOutstanding.ShouldBe(11m);
+
+        AgingAnalysisResponse aging = (await client.GetFromJsonAsync<AgingAnalysisResponse>(
+            $"/api/v1/accounting/reports/debtors-aging?{one}"))!;
+        aging.TotalOnAccount.ShouldBe(-4m);
+        aging.Total.ShouldBe(11m);
+
+        DashboardChartsResponse after = await ChartsAsync(client);
+        (after.ReceivablesOnAccount - before.ReceivablesOnAccount).ShouldBe(-4m);
+        (after.Receivables!.Sum(age => age.Amount) - before.Receivables!.Sum(age => age.Amount)).ShouldBe(15m);
+    }
+
+    private static async Task<DashboardChartsResponse> ChartsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<DashboardChartsResponse>(
+            $"/api/v1/dashboards/charts?from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}"))!;
 
     private static async Task<Guid> LedgerOfKindAsync(HttpClient client, LedgerKind kind) =>
         (await client.GetFromJsonAsync<List<LedgerSummary>>("/api/v1/accounting/ledgers"))!

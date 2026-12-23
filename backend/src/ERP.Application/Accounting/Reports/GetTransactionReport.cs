@@ -112,7 +112,7 @@ public sealed record GetTransactionReportQuery(
 /// <param name="Key">What the row is, as the screen sorts and drills down on it.</param>
 /// <param name="Label">What the row is called.</param>
 /// <param name="Detail">More about it: a bill's date and party, a product's code.</param>
-/// <param name="Bills">How many bills it covers.</param>
+/// <param name="Bills">How many bills it covers; a return comes off the amounts and is not one.</param>
 /// <param name="Quantity">The quantity, in stock units, net of returns.</param>
 /// <param name="Amount">The goods before tax.</param>
 /// <param name="Tax">The tax on them.</param>

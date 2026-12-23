@@ -184,6 +184,36 @@ public sealed class OutstandingBillsReaderTests
         (await books.ReadAsync(JuneEnd, firmId: FirmId.NewId())).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_balance_is_the_opening_one_and_everything_posted_up_to_the_date()
+    {
+        Books books = await Books.CreateAsync(_fixture);
+        Ledger opened = await books.AddPartyAsync("3000", "Gulf Traders", opening: 500m);
+        Ledger supplier = await books.AddPartyAsync("4000", "Doha Wholesale", kind: LedgerKind.Supplier);
+        await books.AddPartyAsync("5000", "Never Traded");
+
+        // Sold 300 to the first customer and took 1,000 ahead from the second; what is only
+        // a draft, or dated later, is not in the books on the day.
+        await books.PostAsync("JV-1", JuneEnd, post: true, (null, 300m), (supplier, -300m));
+        await books.PostAsync("JV-2", JuneEnd, post: true, (supplier, 1_000m), (opened, -1_000m));
+        await books.PostAsync("JV-3", JuneEnd, post: false, (null, 40m), (supplier, -40m));
+        await books.PostAsync("JV-4", JuneEnd.AddDays(1), post: true, (null, 25m), (supplier, -25m));
+
+        (await books.ReadBalancesAsync(JuneEnd))
+            .OrderBy(row => row.LedgerCode, StringComparer.Ordinal)
+            .Select(row => (row.LedgerCode, row.LedgerName, row.Balance))
+            .ShouldBe([("2000", "Al Mansoor Trading", 300m), ("3000", "Gulf Traders", -500m)]);
+
+        // A supplier's is read from their side: what the firm owes them is positive.
+        (await books.ReadBalancesAsync(JuneEnd, BillType.Payable))
+            .Select(row => (row.LedgerCode, row.Balance))
+            .ShouldBe([("4000", -700m)]);
+
+        // And one party's by itself.
+        (await books.ReadBalancesAsync(JuneEnd.AddDays(1), party: opened))
+            .ShouldHaveSingleItem().Balance.ShouldBe(-500m);
+    }
+
     /// <summary>
     /// A tenant with one firm, one customer, and a voucher to hang settlements on.
     /// </summary>
@@ -198,6 +228,8 @@ public sealed class OutstandingBillsReaderTests
         private Ledger Customer { get; set; } = null!;
 
         private VoucherId SettlingVoucherId { get; set; }
+
+        private FinancialYear Year { get; set; } = null!;
 
         /// <summary>Creates the chart of accounts and voucher the tests hang off.</summary>
         /// <param name="fixture">The database fixture.</param>
@@ -225,6 +257,7 @@ public sealed class OutstandingBillsReaderTests
             FinancialYear year = FinancialYear.Create(
                 books._tenantId, books._firmId, "2026",
                 new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), []).Value;
+            books.Year = year;
 
             Voucher receipt = Voucher.CreateDraft(
                 books._tenantId, books._firmId, BranchId.NewId(), year,
@@ -242,8 +275,11 @@ public sealed class OutstandingBillsReaderTests
         /// <summary>Adds a second party to the same firm.</summary>
         /// <param name="code">The ledger code.</param>
         /// <param name="name">The ledger name.</param>
+        /// <param name="opening">What they owed when the books were opened.</param>
+        /// <param name="kind">Customer or supplier.</param>
         /// <returns>The new party.</returns>
-        internal async Task<Ledger> AddPartyAsync(string code, string name)
+        internal async Task<Ledger> AddPartyAsync(
+            string code, string name, decimal opening = 0m, LedgerKind kind = LedgerKind.Customer)
         {
             await using ErpDbContext context = CreateContext();
 
@@ -253,8 +289,8 @@ public sealed class OutstandingBillsReaderTests
 
             context.AccountGroups.Add(group);
 
-            Ledger party = Ledger.Create(
-                group, code, name, LedgerKind.Customer, CurrencyCode.Qar).Value;
+            Ledger party = Ledger.Create(group, code, name, kind, CurrencyCode.Qar).Value;
+            party.SetOpeningBalance(opening, EntrySide.Debit).IsSuccess.ShouldBeTrue();
 
             context.Ledgers.Add(party);
 
@@ -296,6 +332,52 @@ public sealed class OutstandingBillsReaderTests
             context.Bills.Add(bill);
 
             await context.SaveChangesAsync();
+        }
+
+        /// <summary>Enters a journal between parties, a debit positive and a credit negative.</summary>
+        /// <param name="number">The voucher number.</param>
+        /// <param name="date">Its date.</param>
+        /// <param name="post">Whether it is posted, or left a draft.</param>
+        /// <param name="lines">The parties, the standard customer where none is named.</param>
+        /// <returns>A task representing the operation.</returns>
+        internal async Task PostAsync(
+            string number, DateOnly date, bool post, params (Ledger? Party, decimal Debit)[] lines)
+        {
+            await using ErpDbContext context = CreateContext();
+
+            Voucher voucher = Voucher.CreateDraft(
+                _tenantId, _firmId, BranchId.NewId(), Year, VoucherType.Journal, number,
+                date, CurrencyCode.Qar, CurrencyCode.Qar).Value;
+
+            foreach ((Ledger? party, decimal debit) in lines)
+            {
+                voucher.AddLine(
+                    (party ?? Customer).Id,
+                    debit > 0m ? EntrySide.Debit : EntrySide.Credit,
+                    Math.Abs(debit)).IsSuccess.ShouldBeTrue();
+            }
+
+            if (post)
+            {
+                voucher.Post(UserId.NewId(), DateTimeOffset.UtcNow).IsSuccess.ShouldBeTrue();
+            }
+
+            context.Vouchers.Add(voucher);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>Reads the parties' balances.</summary>
+        /// <param name="asAt">The reporting date.</param>
+        /// <param name="type">Receivable for customers, payable for suppliers.</param>
+        /// <param name="party">One party, or null for all of them.</param>
+        /// <returns>The rows the reader produced.</returns>
+        internal async Task<IReadOnlyList<PartyBalanceRow>> ReadBalancesAsync(
+            DateOnly asAt, BillType type = BillType.Receivable, Ledger? party = null)
+        {
+            await using ErpDbContext context = CreateContext();
+
+            return await new OutstandingBillsReader(context).ReadBalancesAsync(
+                _firmId, type, asAt, party?.Id, TestContext.Current.CancellationToken);
         }
 
         /// <summary>Runs the reader over these books.</summary>

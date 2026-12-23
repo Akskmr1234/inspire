@@ -35,6 +35,7 @@ public sealed class StockPositionReader : IStockPositionReader
                 group.Key.WarehouseId,
                 group.Key.BatchId,
                 Quantity = group.Sum(entry => entry.Quantity),
+                Value = group.Sum(entry => entry.Value.Amount),
             })
             .Where(position => position.Quantity != 0m)
             .ToListAsync(cancellationToken);
@@ -78,6 +79,14 @@ public sealed class StockPositionReader : IStockPositionReader
             costs[(row.ProductId, row.WarehouseId)] = row.BalanceAverageCost;
         }
 
+        // A batch stands at what was paid for it, which is what a sale out of it costs: the
+        // product's average would value a dear lot and a cheap one alike, and the two would
+        // not come to what the books hold.
+        decimal CostOf(ProductId product, WarehouseId warehouse, BatchId? batch, decimal quantity, decimal value) =>
+            batch is not null && quantity > 0m
+                ? decimal.Round(value / quantity, StockBalance.CostScale, MidpointRounding.AwayFromZero)
+                : costs.GetValueOrDefault((product, warehouse));
+
         Lookups names = await LookupsAsync(
             firmId,
             [.. positions.Select(position => position.ProductId).Distinct()],
@@ -96,7 +105,12 @@ public sealed class StockPositionReader : IStockPositionReader
                     position.WarehouseId,
                     position.BatchId,
                     position.Quantity,
-                    costs.GetValueOrDefault((position.ProductId, position.WarehouseId)),
+                    CostOf(
+                        position.ProductId,
+                        position.WarehouseId,
+                        position.BatchId,
+                        position.Quantity,
+                        position.Value),
                     receivedOn: null,
                     asOn));
             }
@@ -131,7 +145,12 @@ public sealed class StockPositionReader : IStockPositionReader
 
             foreach (var position in positions.Where(position => position.Quantity > 0m))
             {
-                decimal cost = costs.GetValueOrDefault((position.ProductId, position.WarehouseId));
+                decimal cost = CostOf(
+                    position.ProductId,
+                    position.WarehouseId,
+                    position.BatchId,
+                    position.Quantity,
+                    position.Value);
                 List<(DateOnly Date, decimal Quantity)> newestFirst = byPosition.GetValueOrDefault(
                     (position.ProductId, position.WarehouseId, position.BatchId)) ?? [];
 

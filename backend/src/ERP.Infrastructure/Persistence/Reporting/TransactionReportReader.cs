@@ -135,6 +135,10 @@ public sealed class TransactionReportReader : ITransactionReportReader
         Line first = lines[0];
         List<Guid> bills = [.. lines.Select(line => line.Bill).Distinct()];
 
+        // A return comes off the amounts and is not one more bill: a day of two sales and a
+        // return is two bills, as the till and the dashboard's tiles count it.
+        int made = lines.Where(line => line.Sign > 0).Select(line => line.Bill).Distinct().Count();
+
         // To the firm's own currency: a dinar has three places, and two would lose fils.
         decimal Rounded(decimal value) => Math.Round(value, places, MidpointRounding.AwayFromZero);
 
@@ -163,7 +167,7 @@ public sealed class TransactionReportReader : ITransactionReportReader
             grouping == TransactionReportGrouping.Bill ? first.Bill.ToString() : key,
             label,
             detail,
-            bills.Count,
+            made,
             lines.Sum(line => line.Sign * line.Quantity),
             amount,
             tax,

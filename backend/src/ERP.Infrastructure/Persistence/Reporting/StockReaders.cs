@@ -500,7 +500,9 @@ public sealed class StockReportReader : IStockReportReader
                 // places so it does not drift; the value it produces is money, and
                 // money is presented at the currency's own scale.
                 decimal value = decimal.Round(
-                    row.Quantity * row.AverageCost, 2, MidpointRounding.AwayFromZero);
+                    row.Quantity * row.AverageCost,
+                    row.Currency.DecimalPlaces,
+                    MidpointRounding.AwayFromZero);
 
                 // The reorder level is compared against the position in this warehouse
                 // rather than across the firm. A reorder level is a shelf's rule, and a

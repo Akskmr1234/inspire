@@ -13,6 +13,8 @@ import { DashboardCharts } from '@/components/DashboardCharts';
 import { ColumnChart } from '@/components/charts/ColumnChart';
 import { request, type ApiError } from '@/lib/api';
 import { QUANTITY_METRICS, WIDGET_KIND as KIND } from '@/lib/dashboards';
+import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 import { formatKey } from '@/lib/dashboardCharts';
 import { useSession } from '@/stores/session';
 
@@ -103,9 +105,12 @@ export function DashboardPage(): React.JSX.Element {
   // than showing the "no dashboard assigned" state written for exactly that case.
   const dashboard = dashboards.data?.dashboards?.[0];
 
+  // The day it is here: left to say, the server gives the day in London, which for the
+  // first hours after midnight is yesterday - and "today's sales" were yesterday's.
+  const day = today();
   const data = useQuery<DashboardData, ApiError>({
-    queryKey: ['dashboard-data', dashboard?.id],
-    queryFn: () => request(`/dashboards/${dashboard!.id}/data`),
+    queryKey: ['dashboard-data', dashboard?.id, day],
+    queryFn: () => request(`/dashboards/${dashboard!.id}/data?asAt=${day}`),
     enabled: Boolean(dashboard),
   });
 
@@ -394,7 +399,7 @@ function Panel({
         ) : (
           <>
             <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-ink max-sm:mt-1.5 max-sm:text-lg max-sm:leading-snug">
-              {moneyAlways(metric.value)}{' '}
+              <bdi>{moneyAlways(metric.value)}</bdi>{' '}
               <span className="text-sm font-normal text-ink-subtle max-sm:text-xs">
                 {currency}
               </span>
@@ -537,7 +542,7 @@ function Breakdown({
             {point.label}
           </span>
           <span className="relative shrink-0 font-mono tabular-nums font-semibold text-ink">
-            {moneyAlways(point.value)}{' '}
+            <bdi>{moneyAlways(point.value)}</bdi>{' '}
             <span className="text-xs font-normal text-ink-subtle">{currency}</span>
           </span>
         </li>
@@ -593,9 +598,9 @@ function List({
               )}
             </span>
             <span className="shrink-0 font-mono font-semibold tabular-nums text-ink">
-              {currency === null
-                ? point.value.toLocaleString(undefined, { maximumFractionDigits: 3 })
-                : moneyAlways(point.value)}
+              <bdi>
+                {currency === null ? quantityText(point.value) : moneyAlways(point.value)}
+              </bdi>
               {currency && (
                 <span className="ms-1 text-xs font-normal text-ink-subtle">
                   {currency}

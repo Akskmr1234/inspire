@@ -70,6 +70,11 @@ export interface DashboardCharts {
   readonly topProducts: readonly RankedSales[] | null;
   readonly topCategories: readonly RankedSales[] | null;
   readonly receivables: readonly ReceivableAge[] | null;
+  /**
+   * What stands on customers' accounts and in no open bill, negative where it is in their
+   * favour: with the ages it comes to what they owe.
+   */
+  readonly receivablesOnAccount?: number;
   /** Everyone's sales by employee: null for a salesman, who sees only his own bills. */
   readonly employees?: readonly EmployeeSales[] | null;
 }

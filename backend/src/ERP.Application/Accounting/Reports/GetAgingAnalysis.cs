@@ -70,14 +70,19 @@ public static class AgingBuckets
 /// The overdue amounts, in the same order as
 /// <see cref="AgingAnalysisResponse.BucketLabels"/>.
 /// </param>
-/// <param name="Total">Everything outstanding, due or not.</param>
+/// <param name="Total">Everything outstanding, due or not, with what stands on account.</param>
+/// <param name="OnAccount">
+/// What stands on their account without being in an open bill, negative where it is in
+/// their favour. It has no due date, so it is in none of the ages.
+/// </param>
 public sealed record AgingRow(
     Guid LedgerId,
     string LedgerCode,
     string LedgerName,
     decimal NotDue,
     IReadOnlyList<decimal> Buckets,
-    decimal Total);
+    decimal Total,
+    decimal OnAccount);
 
 /// <summary>An age-wise debtors or creditors report.</summary>
 /// <param name="Type">Which of the two this is.</param>
@@ -92,6 +97,7 @@ public sealed record AgingRow(
 /// Every currency appearing in the report, for the same reason as on the
 /// outstanding report: a total means something only when there is one of them.
 /// </param>
+/// <param name="TotalOnAccount">The on-account column's total.</param>
 public sealed record AgingAnalysisResponse(
     BillType Type,
     DateOnly AsAt,
@@ -101,7 +107,8 @@ public sealed record AgingAnalysisResponse(
     decimal TotalNotDue,
     IReadOnlyList<decimal> BucketTotals,
     decimal Total,
-    IReadOnlyList<string> Currencies);
+    IReadOnlyList<string> Currencies,
+    decimal TotalOnAccount);
 
 /// <summary>Validates a <see cref="GetAgingAnalysisQuery"/>.</summary>
 public sealed class GetAgingAnalysisQueryValidator : AbstractValidator<GetAgingAnalysisQuery>
@@ -178,27 +185,28 @@ public sealed class GetAgingAnalysisQueryHandler
 
         IReadOnlyList<string> labels = LabelsFor(boundaries);
 
+        LedgerId? party = request.LedgerId is { } id ? LedgerId.From(id) : null;
+
         IReadOnlyList<OutstandingBillRow> rows = await _reader.ReadAsync(
-            firm.Value.Id,
-            request.Type,
-            request.AsAt,
-            request.LedgerId is { } id ? LedgerId.From(id) : null,
-            cancellationToken);
+            firm.Value.Id, request.Type, request.AsAt, party, cancellationToken);
+
+        IReadOnlyList<PartyBalanceRow> balances = await _reader.ReadBalancesAsync(
+            firm.Value.Id, request.Type, request.AsAt, party, cancellationToken);
 
         List<AgingRow> aged = [];
 
         decimal totalNotDue = 0m;
+        decimal totalOnAccount = 0m;
         decimal[] bucketTotals = new decimal[boundaries.Count + 1];
         HashSet<string> currencies = new(StringComparer.Ordinal);
 
-        foreach (IGrouping<Guid, OutstandingBillRow> group in rows
-            .GroupBy(row => row.LedgerId)
-            .OrderBy(group => group.First().LedgerCode, StringComparer.Ordinal))
+        foreach (PartyPosition position in PartyPositions.From(
+            rows, balances, firm.Value.BaseCurrency.Code))
         {
             decimal notDue = 0m;
             decimal[] buckets = new decimal[boundaries.Count + 1];
 
-            foreach (OutstandingBillRow row in group)
+            foreach (OutstandingBillRow row in position.Bills)
             {
                 int daysOverdue = GetOutstandingBillsQueryHandler.DaysOverdue(
                     row.DueDate, request.AsAt);
@@ -214,13 +222,22 @@ public sealed class GetAgingAnalysisQueryHandler
                 buckets[BucketFor(daysOverdue, boundaries)] += row.OutstandingAmount;
             }
 
-            OutstandingBillRow first = group.First();
-            decimal total = notDue + buckets.Sum();
+            if (position.OnAccount != 0m)
+            {
+                currencies.Add(firm.Value.BaseCurrency.Code);
+            }
 
             aged.Add(new AgingRow(
-                first.LedgerId, first.LedgerCode, first.LedgerName, notDue, buckets, total));
+                position.LedgerId,
+                position.LedgerCode,
+                position.LedgerName,
+                notDue,
+                buckets,
+                notDue + buckets.Sum() + position.OnAccount,
+                position.OnAccount));
 
             totalNotDue += notDue;
+            totalOnAccount += position.OnAccount;
 
             for (int index = 0; index < buckets.Length; index++)
             {
@@ -236,8 +253,9 @@ public sealed class GetAgingAnalysisQueryHandler
             aged,
             totalNotDue,
             bucketTotals,
-            totalNotDue + bucketTotals.Sum(),
-            [.. currencies.Order(StringComparer.Ordinal)]));
+            totalNotDue + bucketTotals.Sum() + totalOnAccount,
+            [.. currencies.Order(StringComparer.Ordinal)],
+            totalOnAccount));
     }
 
     /// <summary>Finds the bucket an overdue bill falls in.</summary>

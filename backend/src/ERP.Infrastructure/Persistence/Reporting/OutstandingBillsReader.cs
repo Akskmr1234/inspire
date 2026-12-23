@@ -126,4 +126,75 @@ public sealed class OutstandingBillsReader : IOutstandingBillsReader
 
         return rows;
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PartyBalanceRow>> ReadBalancesAsync(
+        FirmId firmId,
+        BillType type,
+        DateOnly asAt,
+        LedgerId? ledgerId,
+        CancellationToken cancellationToken = default)
+    {
+        LedgerKind kind = type == BillType.Payable ? LedgerKind.Supplier : LedgerKind.Customer;
+
+        IQueryable<Ledger> parties = _context.Ledgers.AsNoTracking()
+            .Where(ledger => ledger.FirmId == firmId && ledger.Kind == kind);
+
+        if (ledgerId is { } only)
+        {
+            parties = parties.Where(ledger => ledger.Id == only);
+        }
+
+        // Posted vouchers up to the date, as the ledger statement and the trial balance
+        // count them.
+        Dictionary<LedgerId, decimal> posted = await _context.VoucherLines.AsNoTracking()
+            .Join(
+                _context.Vouchers.Where(voucher =>
+                    voucher.FirmId == firmId
+                    && voucher.Status == VoucherStatus.Posted
+                    && voucher.Date <= asAt),
+                line => line.VoucherId,
+                voucher => voucher.Id,
+                (line, voucher) => line)
+            .Join(parties, line => line.LedgerId, ledger => ledger.Id, (line, ledger) => line)
+            .GroupBy(line => line.LedgerId)
+            .Select(group => new
+            {
+                LedgerId = group.Key,
+                Signed = group.Sum(line => line.Side == EntrySide.Debit
+                    ? line.BaseAmount.Amount
+                    : -line.BaseAmount.Amount),
+            })
+            .ToDictionaryAsync(row => row.LedgerId, row => row.Signed, cancellationToken);
+
+        var ledgers = await parties
+            .Select(ledger => new
+            {
+                ledger.Id,
+                ledger.Code,
+                ledger.Name,
+                ledger.OpeningBalance,
+                ledger.OpeningBalanceSide,
+            })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. ledgers
+                .Where(ledger => ledger.OpeningBalance != 0m || posted.ContainsKey(ledger.Id))
+                .Select(ledger =>
+                {
+                    decimal opening = ledger.OpeningBalanceSide == EntrySide.Debit
+                        ? ledger.OpeningBalance
+                        : -ledger.OpeningBalance;
+                    decimal debit = opening + posted.GetValueOrDefault(ledger.Id);
+
+                    return new PartyBalanceRow(
+                        ledger.Id.Value,
+                        ledger.Code,
+                        ledger.Name,
+                        type == BillType.Payable ? -debit : debit);
+                }),
+        ];
+    }
 }

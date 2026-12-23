@@ -110,6 +110,19 @@ describe('DashboardCharts', () => {
     }
   });
 
+  it('takes what customers have on account off what they owe', async () => {
+    answer = { ...everything(), receivablesOnAccount: -250 };
+    renderPage(<DashboardCharts />);
+
+    const card = (
+      await screen.findByRole('heading', { name: 'What customers owe' })
+    ).closest('figure') as HTMLElement;
+    expect(card.textContent).toContain('750.00');
+    const row = within(card).getByText('On account').closest('li') as HTMLElement;
+    expect(row.textContent).toContain('-250.00');
+    expect(row.querySelector('[style*="width"]')).toBeNull();
+  });
+
   it('leaves out a chart the reader may not read rather than drawing it flat', async () => {
     answer = { ...everything(), months: null, receivables: null };
     renderPage(<DashboardCharts />);

@@ -150,6 +150,81 @@ public sealed class GetOutstandingBillsTests
     }
 
     [Fact]
+    public async Task What_stands_on_account_is_part_of_what_a_party_owes()
+    {
+        // Four hundred paid ahead and never set against the bill. The bill is still open in
+        // full, and the customer owes six hundred, which is what their statement says.
+        Fixture fixture = new();
+        fixture.Open("1000", "Zenith Stores", "INV-1", 1_000m, due: AsAt.AddDays(-10));
+        fixture.Balance("1000", "Zenith Stores", 600m);
+
+        OutstandingBillsResponse report = (await fixture.Handle(Query())).Value;
+
+        OutstandingParty party = report.Parties.ShouldHaveSingleItem();
+        party.Bills.ShouldHaveSingleItem().OutstandingAmount.ShouldBe(1_000m);
+        party.OnAccount.ShouldBe(-400m);
+        party.TotalOutstanding.ShouldBe(600m);
+        party.TotalOverdue.ShouldBe(1_000m);
+        report.TotalOnAccount.ShouldBe(-400m);
+        report.TotalOutstanding.ShouldBe(600m);
+    }
+
+    [Fact]
+    public async Task A_party_with_no_open_bill_is_listed_by_what_stands_on_their_account()
+    {
+        // A balance brought forward, or an account not kept bill by bill. Left out, the
+        // report would come to less than the customers' accounts do.
+        Fixture fixture = new();
+        fixture.Open("2000", "Al Mansoor", "INV-1", 100m, due: AsAt);
+        fixture.Balance("2000", "Al Mansoor", 100m);
+        fixture.Balance("1000", "Zenith Stores", 750m);
+        fixture.Balance("3000", "Paid Up", 0m);
+
+        OutstandingBillsResponse report = (await fixture.Handle(Query())).Value;
+
+        report.Parties.Select(party => (party.LedgerCode, party.Bills.Count, party.OnAccount, party.TotalOutstanding))
+            .ShouldBe([("1000", 0, 750m, 750m), ("2000", 1, 0m, 100m)]);
+        report.TotalOutstanding.ShouldBe(850m);
+        report.TotalOnAccount.ShouldBe(750m);
+        report.Currencies.ShouldBe(["QAR"]);
+    }
+
+    [Fact]
+    public async Task Overdue_only_leaves_out_what_stands_on_account()
+    {
+        // It has no due date to be past, and the list is of bills to chase one by one.
+        Fixture fixture = new();
+        fixture.Open("1000", "Zenith Stores", "LATE", 300m, due: AsAt.AddDays(-10));
+        fixture.Balance("1000", "Zenith Stores", 50m);
+        fixture.Balance("2000", "Al Mansoor", 750m);
+
+        OutstandingBillsResponse report =
+            (await fixture.Handle(Query() with { OverdueOnly = true })).Value;
+
+        OutstandingParty party = report.Parties.ShouldHaveSingleItem();
+        party.OnAccount.ShouldBe(0m);
+        party.TotalOutstanding.ShouldBe(300m);
+        report.TotalOutstanding.ShouldBe(300m);
+        report.TotalOnAccount.ShouldBe(0m);
+    }
+
+    [Fact]
+    public async Task A_party_billed_in_another_currency_has_nothing_shown_on_account()
+    {
+        // Two hundred dollars is 728 riyals in the books. The difference is a rate, not a
+        // payment, and is not to be shown as one.
+        Fixture fixture = new();
+        fixture.Open("2000", "Al Mansoor", "USD-1", 200m, due: AsAt, currency: "USD");
+        fixture.Balance("2000", "Al Mansoor", 728m);
+
+        OutstandingBillsResponse report = (await fixture.Handle(Query())).Value;
+
+        OutstandingParty party = report.Parties.ShouldHaveSingleItem();
+        party.OnAccount.ShouldBe(0m);
+        party.TotalOutstanding.ShouldBe(200m);
+    }
+
+    [Fact]
     public async Task The_report_asks_the_reader_for_the_type_it_was_run_for()
     {
         Fixture fixture = new();
@@ -157,6 +232,8 @@ public sealed class GetOutstandingBillsTests
         await fixture.Handle(Query() with { Type = BillType.Payable });
 
         await fixture.Reader.Received(1).ReadAsync(
+            fixture.Firm.Id, BillType.Payable, AsAt, null, Arg.Any<CancellationToken>());
+        await fixture.Reader.Received(1).ReadBalancesAsync(
             fixture.Firm.Id, BillType.Payable, AsAt, null, Arg.Any<CancellationToken>());
     }
 
@@ -178,6 +255,7 @@ public sealed class GetOutstandingBillsTests
     private sealed class Fixture
     {
         private readonly List<OutstandingBillRow> _rows = [];
+        private readonly List<PartyBalanceRow> _balances = [];
         private readonly GetOutstandingBillsQueryHandler _handler;
 
         internal Fixture(bool firmSelected = true)
@@ -192,6 +270,11 @@ public sealed class GetOutstandingBillsTests
                     Arg.Any<FirmId>(), Arg.Any<BillType>(), Arg.Any<DateOnly>(),
                     Arg.Any<LedgerId?>(), Arg.Any<CancellationToken>())
                 .Returns(_ => _rows);
+            Reader
+                .ReadBalancesAsync(
+                    Arg.Any<FirmId>(), Arg.Any<BillType>(), Arg.Any<DateOnly>(),
+                    Arg.Any<LedgerId?>(), Arg.Any<CancellationToken>())
+                .Returns(_ => _balances);
 
             IFirmRepository firms = Substitute.For<IFirmRepository>();
             firms.FindAsync(Firm.Id, Arg.Any<CancellationToken>()).Returns(Firm);
@@ -235,6 +318,14 @@ public sealed class GetOutstandingBillsTests
                 settled,
                 currency));
         }
+
+        /// <summary>Registers what a party's account comes to.</summary>
+        internal void Balance(string ledgerCode, string ledgerName, decimal balance) =>
+            _balances.Add(new PartyBalanceRow(
+                _rows.FirstOrDefault(row => row.LedgerCode == ledgerCode)?.LedgerId ?? Guid.CreateVersion7(),
+                ledgerCode,
+                ledgerName,
+                balance));
 
         internal Task<Result<OutstandingBillsResponse>> Handle(GetOutstandingBillsQuery query) =>
             _handler.Handle(query, TestContext.Current.CancellationToken);

@@ -515,6 +515,31 @@ public sealed class BatchAndSerialFlowEndpointTests
         (await CostsAsync(client, masters)).ShouldBe(["CHEAP 9 at 10", "DEAR 1 at 90"]);
     }
 
+    [Fact]
+    public async Task The_register_and_the_aging_value_a_batch_at_its_own_cost()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TrackedAsync(client, batches: true);
+
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 2m, Rate = 90m, BatchNumber = "DEAR" });
+        await BuyAsync(client, masters, new { masters.ProductId, Quantity = 9m, Rate = 10m, BatchNumber = "CHEAP" });
+        await SellAsync(client, masters, new { masters.ProductId, Quantity = 1m, Rate = 120m, BatchNumber = "DEAR" });
+
+        // One dear and nine cheap: 180 in the books. At the product's average the two rows
+        // would read 18 and 162, which adds up the same and says the wrong thing of each.
+        foreach (string report in (string[])["register", "aging"])
+        {
+            StockPositionReport stock = (await client.GetFromJsonAsync<StockPositionReport>(
+                $"{Stock}/{report}?productId={masters.ProductId}"))!;
+
+            stock.Rows
+                .OrderBy(row => row.BatchNumber, StringComparer.Ordinal)
+                .Select(row => (row.BatchNumber, row.Quantity, row.Rate, row.Value))
+                .ShouldBe([("CHEAP", 9m, 10m, 90m), ("DEAR", 1m, 90m, 90m)], report);
+            stock.TotalValue.ShouldBe(180m, report);
+        }
+    }
+
     private static Task<Guid> BillAsync(
         HttpClient client, TestMasters masters, object[] lines, bool isReturn = false, Guid? against = null) =>
         BilledAsync<SalesInvoiceResponse>(client, Sales, new
