@@ -2,6 +2,7 @@ import { useState } from 'react';
 export { PageTabs } from '@/components/PageTabs';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { ReportFrame } from '@/components/ReportFrame';
@@ -57,15 +58,17 @@ export function StockHistoryTable({
       key: 'number',
       header: t('stock.number'),
       value: (row) => row.number,
+      // The document behind the line: who entered it, the units it names, and Cancel.
       render: (row) => (
-        <span
+        <Link
+          to={`/inventory/stock?open=${row.documentId}`}
           className={clsx(
-            row.status === StockDocumentStatus.cancelled &&
-              'text-ink-subtle line-through',
+            'cell-link',
+            row.status === StockDocumentStatus.cancelled && 'line-through',
           )}
         >
           {row.number}
-        </span>
+        </Link>
       ),
     },
     {

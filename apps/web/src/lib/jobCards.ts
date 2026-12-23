@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 
 /** Where a job stands, read from the furthest stage ticked. */
 export const JobCardStatus = {
@@ -243,7 +244,9 @@ export function cancelJobCard(id: string, reason: string): Promise<void> {
 export function billJobCard(
   id: string,
   customerLedgerId: string | null,
-  payment: {
+  bill: {
+    /** The bill's date; the day it is here where none is given. */
+    readonly date?: string;
     readonly paidInFull?: boolean;
     readonly amountReceived?: number;
     readonly receivedIntoLedgerId?: string | null;
@@ -257,6 +260,6 @@ export function billJobCard(
 }> {
   return request(`${CARDS}/${id}/sales-invoice`, {
     method: 'POST',
-    body: { customerLedgerId, ...payment },
+    body: { customerLedgerId, date: today(), ...bill },
   });
 }

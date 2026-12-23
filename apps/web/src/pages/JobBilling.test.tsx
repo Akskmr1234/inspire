@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import '@/i18n';
+import { today } from '@/lib/dates';
 import { renderPage } from '@/test/renderPage';
 import { fixtureFor } from '@/test/fixtures';
 import { setMatchingMedia } from '@/test/setup';
@@ -144,6 +146,7 @@ vi.mock('@/lib/grid', () => ({
 }));
 
 const { JobCardsPage } = await import('@/pages/ServicePage');
+const { ServiceSaleEntryPage } = await import('@/pages/ServiceSalesPage');
 const { request } = await import('@/lib/api');
 
 /** What the bill was asked to say was paid. */
@@ -155,14 +158,18 @@ async function billed(mode: string): Promise<unknown> {
   await user.click(await screen.findByRole('option', { name: mode }));
   await user.click(screen.getByRole('button', { name: 'Raise sales invoice' }));
 
-  return waitFor(() => {
+  return askedFor();
+}
+
+/** What the bill was asked for with, once it has been. */
+const askedFor = (): Promise<unknown> =>
+  waitFor(() => {
     const call = vi
       .mocked(request)
       .mock.calls.find(([path]) => path === '/service/job-cards/j1/sales-invoice');
     if (!call) throw new Error('No bill was asked for yet');
     return (call[1] as { body: unknown }).body;
   });
-}
 
 beforeEach(() => {
   vi.mocked(request).mockClear();
@@ -178,6 +185,7 @@ describe('the bill of a job', () => {
   it("is paid in full into the firm's cash account where the job is paid in cash", async () => {
     expect(await billed('Cash')).toEqual({
       customerLedgerId: null,
+      date: today(),
       paidInFull: true,
       receivedIntoLedgerId: 'safe',
     });
@@ -205,6 +213,20 @@ describe('the bill of a job', () => {
   });
 
   it('is left owed where the job is on credit', async () => {
-    expect(await billed('Credit')).toEqual({ customerLedgerId: null });
+    expect(await billed('Credit')).toEqual({ customerLedgerId: null, date: today() });
+  });
+
+  it('carries the date of the service sale it was entered on', async () => {
+    const user = userEvent.setup();
+    renderPage(
+      <Routes>
+        <Route path="/service/sales/:jobCardId" element={<ServiceSaleEntryPage />} />
+      </Routes>,
+      '/service/sales/j1',
+    );
+
+    await user.click(await screen.findByRole('button', { name: /^Save & bill/ }));
+
+    expect(await askedFor()).toMatchObject({ date: '2026-12-22' });
   });
 });

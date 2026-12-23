@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 import type { PagedResult } from '@/lib/sales';
 
 /**
@@ -272,7 +273,7 @@ export function convertPurchaseOrder(
 ): Promise<{ readonly purchaseInvoiceId: string; readonly number: string }> {
   return request<{ readonly purchaseInvoiceId: string; readonly number: string }>(
     `/purchase/orders/${id}/convert`,
-    { method: 'POST', body: input },
+    { method: 'POST', body: { ...input, date: input.date ?? today() } },
   );
 }
 
@@ -351,7 +352,7 @@ export function convertSalesOrder(
 ): Promise<{ readonly salesInvoiceId: string; readonly number: string }> {
   return request<{ readonly salesInvoiceId: string; readonly number: string }>(
     `/sales/orders/${id}/convert`,
-    { method: 'POST', body: input },
+    { method: 'POST', body: { ...input, date: input.date ?? today() } },
   );
 }
 

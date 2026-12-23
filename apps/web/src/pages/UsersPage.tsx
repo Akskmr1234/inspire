@@ -31,6 +31,7 @@ import {
 import { listFirms, type FirmSummary } from '@/lib/firms';
 import { useMay } from '@/lib/rights';
 import { useSession } from '@/stores/session';
+import { localMoment } from '@/lib/dates';
 
 /**
  * Who may sign in, and with which roles.
@@ -118,7 +119,7 @@ export function UsersPage(): React.JSX.Element {
   };
 
   const lastLogin = (user: UserSummary): string =>
-    user.lastLoginAtUtc ? new Date(user.lastLoginAtUtc).toLocaleString() : '—';
+    user.lastLoginAtUtc ? localMoment(user.lastLoginAtUtc) : '—';
 
   const actions = (user: UserSummary): React.ReactNode =>
     may('edit') && (

@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 
 /**
  * The stock operations of section 8.3.
@@ -691,7 +692,10 @@ export function fetchStockHistory(
 export function invoiceDeliveryNote(
   id: string,
 ): Promise<{ readonly salesInvoiceId: string; readonly number: string }> {
-  return request(`${STOCK}/documents/${id}/sales-invoice`, { method: 'POST', body: {} });
+  return request(`${STOCK}/documents/${id}/sales-invoice`, {
+    method: 'POST',
+    body: { date: today() },
+  });
 }
 
 /** Raises a draft purchase paying for the goods of a receipt note. */
@@ -701,7 +705,7 @@ export function invoiceReceiptNote(
 ): Promise<{ readonly purchaseInvoiceId: string; readonly number: string }> {
   return request(`${STOCK}/documents/${id}/purchase-invoice`, {
     method: 'POST',
-    body: { supplierInvoiceNumber },
+    body: { supplierInvoiceNumber, date: today() },
   });
 }
 

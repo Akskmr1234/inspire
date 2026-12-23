@@ -930,7 +930,7 @@ function PendingBills({
     queryKey: ['open-bills', ledgerId, billType],
     queryFn: () =>
       request<readonly OpenBill[]>(
-        `/accounting/vouchers/open-bills?ledgerId=${ledgerId}&type=${billType}`,
+        `/accounting/vouchers/open-bills?ledgerId=${ledgerId}&type=${billType}&asAt=${currentDay()}`,
       ),
   });
 

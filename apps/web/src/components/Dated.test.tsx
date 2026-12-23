@@ -24,6 +24,13 @@ it('sets each date of an Arabic line apart from its words', async () => {
   expect(container.textContent).toBe('مسودة · 2026-12-05 · تنتهي في 2027-07-10');
 });
 
+it('keeps a time with its date', async () => {
+  await i18n.changeLanguage('ar');
+  const { container } = render(<Dated>{'طُبع 2026-12-05 06:27 بواسطة Sara'}</Dated>);
+
+  expect(container.querySelector('bdi')?.textContent).toBe('2026-12-05 06:27');
+});
+
 it('leaves an English line as it is, and an Arabic one with no date', async () => {
   const { container, rerender } = render(<Dated>{'Draft · 2026-12-05 · 62.50'}</Dated>);
   expect(container.innerHTML).toBe('Draft · 2026-12-05 · 62.50');

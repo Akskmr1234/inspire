@@ -110,6 +110,7 @@ import { today as currentDay } from '@/lib/dates';
 import { useOnHand } from '@/lib/onHand';
 import { stockRight, useMay, useSeesCost } from '@/lib/rights';
 import { quantityText } from '@/lib/quantity';
+import { useStepBack } from '@/lib/stepBack';
 
 /**
  * Stock operations.
@@ -171,7 +172,9 @@ export function StockOperationsPage({
   // Opened on one document by the voucher it wrote, and the parameter dropped so a refresh
   // lands on the list.
   const [params, setParams] = useSearchParams();
-  const [viewing, setViewing] = useState<string | null>(params.get('open'));
+  const [linked] = useState(params.get('open'));
+  const [viewing, setViewing] = useState<string | null>(linked);
+  const stepBack = useStepBack();
 
   useEffect(() => {
     if (params.has('open')) {
@@ -391,7 +394,11 @@ export function StockOperationsPage({
         documentId={viewing}
         busy={mutation.isPending}
         error={error}
-        onClose={() => setViewing(null)}
+        // Followed here from another screen, Back is that screen; opened from the list
+        // below, it is the list.
+        onClose={() =>
+          viewing === linked ? stepBack(() => setViewing(null)) : setViewing(null)
+        }
         onPost={(id) =>
           run(async () => {
             const posted = await postStockDocument(id);

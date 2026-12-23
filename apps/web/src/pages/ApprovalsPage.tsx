@@ -27,6 +27,7 @@ import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { quantityText } from '@/lib/quantity';
+import { localMoment } from '@/lib/dates';
 
 const STATUS_KEYS: Record<number, string> = {
   [EditRequestStatus.pending]: 'pending',
@@ -84,14 +85,14 @@ export function ApprovalsPage(): React.JSX.Element {
     {
       key: 'when',
       header: t('approvals.requestedAt'),
-      value: (row) => row.requestedAtUtc,
+      value: (row) => localMoment(row.requestedAtUtc),
       render: (row) => (
         <button
           type="button"
           onClick={() => setOpen(row.id)}
           className="cell-link font-mono text-xs"
         >
-          {new Date(row.requestedAtUtc).toLocaleString()}
+          {localMoment(row.requestedAtUtc)}
         </button>
       ),
     },
@@ -245,8 +246,7 @@ function RequestDialog({
             </dd>
             <dt className="text-ink-muted">{t('approvals.requestedBy')}</dt>
             <dd>
-              {request.requestedByName} ·{' '}
-              {new Date(request.requestedAtUtc).toLocaleString()}
+              {request.requestedByName} · <bdi>{localMoment(request.requestedAtUtc)}</bdi>
             </dd>
             <dt className="text-ink-muted">{t('approvals.reason')}</dt>
             <dd>{request.reason ?? '—'}</dd>
@@ -255,9 +255,12 @@ function RequestDialog({
                 <dt className="text-ink-muted">{t('approvals.decidedBy')}</dt>
                 <dd>
                   {request.decidedByName}
-                  {request.decidedAtUtc
-                    ? ` · ${new Date(request.decidedAtUtc).toLocaleString()}`
-                    : ''}
+                  {request.decidedAtUtc && (
+                    <>
+                      {' · '}
+                      <bdi>{localMoment(request.decidedAtUtc)}</bdi>
+                    </>
+                  )}
                   {request.decisionNote ? ` — ${request.decisionNote}` : ''}
                 </dd>
               </>

@@ -8,6 +8,8 @@ import type { ApiError } from '@/lib/api';
 import { useMoney } from '@/lib/money';
 import { useMayTakeAway } from '@/lib/rights';
 import { useSession } from '@/stores/session';
+import { Dated } from '@/components/Dated';
+import { localMoment } from '@/lib/dates';
 
 /**
  * A screen's filters: open on a wide screen, folded behind a button on a phone.
@@ -511,12 +513,6 @@ function useReportPeriod(
   return period;
 }
 
-/** A date as the reader writes it, from the ISO form a date box holds. */
-function readableDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
-}
-
 /**
  * The foot of every report: the period it covers, when it was printed and by whom. On
  * paper each page also carries its number and the page count (`@page` in the styles).
@@ -534,26 +530,27 @@ function ReportFooter({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const who = useSession((state) => state.displayName);
-  const [printedAt] = useState(() => new Date());
+  const [when] = useState(() => localMoment(new Date()));
 
   return (
     <footer className="report-footer">
       <span className="font-semibold text-ink">{title}</span>
       {period?.from && period.to && (
         <span>
-          {t('reports.footerPeriod', {
-            from: readableDate(period.from),
-            to: readableDate(period.to),
-          })}
+          <Dated>{t('reports.footerPeriod', { from: period.from, to: period.to })}</Dated>
         </span>
       )}
       {period?.asAt && (
-        <span>{t('reports.footerAsAt', { date: readableDate(period.asAt) })}</span>
+        <span>
+          <Dated>{t('reports.footerAsAt', { date: period.asAt })}</Dated>
+        </span>
       )}
       <span className="ms-auto">
-        {who
-          ? t('reports.footerPrintedBy', { when: printedAt.toLocaleString(), who })
-          : t('reports.footerPrinted', { when: printedAt.toLocaleString() })}
+        <Dated>
+          {who
+            ? t('reports.footerPrintedBy', { when, who })
+            : t('reports.footerPrinted', { when })}
+        </Dated>
       </span>
     </footer>
   );

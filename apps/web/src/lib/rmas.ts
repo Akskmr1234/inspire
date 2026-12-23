@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 
 /** Which way the goods go back. */
 export const RmaDirection = { fromCustomer: 1, toSupplier: 2 } as const;
@@ -155,7 +156,7 @@ export function inspectRma(
 ): Promise<void> {
   return request<void>(`${RMAS}/${id}/inspect`, {
     method: 'POST',
-    body: { condition, notes },
+    body: { condition, notes, on: today() },
   });
 }
 
@@ -192,13 +193,16 @@ export function replaceRma(
 ): Promise<RmaOutcome> {
   return request<RmaOutcome>(`${RMAS}/${id}/replace`, {
     method: 'POST',
-    body: { stockWarehouseId, note },
+    body: { stockWarehouseId, note, date: today() },
   });
 }
 
 /** Settles the return with a draft credit note or debit note. */
 export function refundRma(id: string, note: string | null): Promise<RmaOutcome> {
-  return request<RmaOutcome>(`${RMAS}/${id}/refund`, { method: 'POST', body: { note } });
+  return request<RmaOutcome>(`${RMAS}/${id}/refund`, {
+    method: 'POST',
+    body: { note, date: today() },
+  });
 }
 
 /**

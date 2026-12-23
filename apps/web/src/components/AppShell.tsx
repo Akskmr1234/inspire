@@ -39,6 +39,7 @@ import {
   headingIconFor,
   iconFor,
 } from '@/components/icons';
+import { useStepBack } from '@/lib/stepBack';
 
 /** Below this width the sidebar is a drawer rather than a column. */
 const DESKTOP = '(min-width: 1024px)';
@@ -186,18 +187,12 @@ function initialCollapsed(): boolean {
 function BackButton(): React.JSX.Element | null {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const stepBack = useStepBack();
   const { pathname } = useLocation();
 
   if (pathname === '/' || pathname === '' || pathname === '/dashboard') return null;
 
-  const back = (): void => {
-    const index = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (index > 0) {
-      navigate(-1);
-      return;
-    }
-    navigate('/dashboard');
-  };
+  const back = (): void => stepBack(() => navigate('/dashboard'));
 
   return (
     <button

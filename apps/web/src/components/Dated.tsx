@@ -1,7 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
-/** A date as the documents carry it; the brackets keep it when the text is split by it. */
-const DATE = /(\d{4}-\d{2}-\d{2})/;
+/**
+ * A date as the documents carry it, with its time if it has one; the brackets keep it when
+ * the text is split by it.
+ */
+const DATE = /(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)/;
 
 /**
  * Text with each date in it set apart from the words around it.

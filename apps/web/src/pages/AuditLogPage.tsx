@@ -17,6 +17,7 @@ import {
   type AuditLogPage,
 } from '@/lib/auditLog';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
+import { localMoment } from '@/lib/dates';
 
 const PAGE_SIZE = 50;
 
@@ -82,14 +83,14 @@ export function AuditLogPage(): React.JSX.Element {
     {
       key: 'when',
       header: t('auditLog.when'),
-      value: (row) => row.occurredAtUtc,
+      value: (row) => localMoment(row.occurredAtUtc),
       render: (row) => (
         <button
           type="button"
           onClick={() => setOpen(row)}
           className="cell-link font-mono text-xs"
         >
-          {new Date(row.occurredAtUtc).toLocaleString()}
+          {localMoment(row.occurredAtUtc)}
         </button>
       ),
     },
@@ -247,7 +248,7 @@ function EntryDetail({
     <div className="space-y-4">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="text-ink-muted">{t('auditLog.when')}</dt>
-        <dd>{new Date(entry.occurredAtUtc).toLocaleString()}</dd>
+        <dd>{localMoment(entry.occurredAtUtc)}</dd>
         <dt className="text-ink-muted">{t('auditLog.user')}</dt>
         <dd>{entry.userName}</dd>
         <dt className="text-ink-muted">{t('auditLog.action')}</dt>

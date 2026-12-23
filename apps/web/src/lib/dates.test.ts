@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { daysAgo, localDay, today } from '@/lib/dates';
+import { daysAgo, localDay, localMoment, today } from '@/lib/dates';
 
 /*
   Past midnight in Doha it is still yesterday in London. Read there, "today" put a bill
@@ -31,4 +31,11 @@ describe('today, by the calendar on the wall', () => {
 
 it('writes a day as documents carry it', () => {
   expect(localDay(new Date(2026, 1, 3))).toBe('2026-02-03');
+});
+
+it('writes a moment by the clock here, and never leaves which number is the month to guess', () => {
+  const at = new Date(2026, 11, 1, 6, 5, 59);
+
+  expect(localMoment(at)).toBe('2026-12-01 06:05');
+  expect(localMoment(at.toISOString())).toBe('2026-12-01 06:05');
 });

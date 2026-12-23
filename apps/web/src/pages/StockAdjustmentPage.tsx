@@ -35,6 +35,7 @@ import { useSession } from '@/stores/session';
 import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
 import { quantityText } from '@/lib/quantity';
+import { useSearchParams } from 'react-router-dom';
 
 /** How many rows the count grid draws at once. A shop's whole master would be thousands. */
 const PAGE = 200;
@@ -58,6 +59,22 @@ interface UploadResult {
 }
 
 /**
+ * The tab a screen is on, kept in its address so that coming back from a document opened
+ * off the history lands on the history again. The first tab is the screen's plain address.
+ */
+function useTabInAddress<TTab extends string>(
+  tabs: readonly [TTab, ...TTab[]],
+): readonly [TTab, (tab: TTab) => void] {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab');
+
+  return [
+    tabs.find((tab) => tab === asked) ?? tabs[0],
+    (tab) => setParams(tab === tabs[0] ? {} : { tab }, { replace: true }),
+  ];
+}
+
+/**
  * Stock adjustment: correcting the books to what is on the shelf.
  *
  * The count is entered here, by hand or from a spreadsheet the storekeeper filled in,
@@ -72,7 +89,7 @@ interface UploadResult {
  */
 export function StockAdjustmentPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'count' | 'history'>('count');
+  const [tab, setTab] = useTabInAddress(['count', 'history'] as const);
 
   return (
     <section className="page">
@@ -780,6 +797,11 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                     <th className="px-3 py-2 text-end font-semibold">
                       {t('history.adjusted')}
                     </th>
+                    {seesCost && (
+                      <th className="px-3 py-2 text-end font-semibold">
+                        {t('stock.value')}
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -821,6 +843,11 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
                           {diff > 0 ? '+' : ''}
                           {quantityText(diff)} {row.product.stockUnitCode}
                         </td>
+                        {seesCost && (
+                          <td data-label={t('stock.value')} className="cell-numeric">
+                            {moneyAlways(diff * row.averageCost)}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -862,7 +889,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
  */
 export function DamagedStockPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'entries' | 'history'>('entries');
+  const [tab, setTab] = useTabInAddress(['entries', 'history'] as const);
 
   return (
     <div className="space-y-3">

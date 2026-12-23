@@ -50,7 +50,7 @@ import { useSession } from '@/stores/session';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
-import { today as todayIso } from '@/lib/dates';
+import { localMoment, today as todayIso } from '@/lib/dates';
 import { quantityText } from '@/lib/quantity';
 
 const STATUS_KEYS: Record<number, string> = {
@@ -1235,7 +1235,7 @@ function RmaView({
           {rma.history.map((entry) => (
             <li key={`${entry.at}-${entry.status}`} className="flex flex-wrap gap-x-3">
               <span className="font-mono text-xs text-ink-muted">
-                {new Date(entry.at).toLocaleString()}
+                {localMoment(entry.at)}
               </span>
               <span className="font-medium">{statusLabel(t, entry.status)}</span>
               <span className="text-ink-muted">{entry.userName}</span>

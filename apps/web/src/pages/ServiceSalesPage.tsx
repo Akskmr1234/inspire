@@ -767,17 +767,14 @@ function ServiceSaleForm({
       }
 
       const paid = paymentMode !== SalesPaymentMode.credit && intoId !== '';
-      const invoice = await billJobCard(
-        id,
-        account || null,
-        paid
-          ? {
-              paidInFull: true,
-              receivedIntoLedgerId: intoId,
-              ...(onlineOn && onlineType !== '' ? { onlinePaymentType: onlineType } : {}),
-            }
-          : {},
-      );
+      const invoice = await billJobCard(id, account || null, {
+        // The sale and its bill are one thing here, entered on one screen with one date.
+        date,
+        ...(paid ? { paidInFull: true, receivedIntoLedgerId: intoId } : {}),
+        ...(paid && onlineOn && onlineType !== ''
+          ? { onlinePaymentType: onlineType }
+          : {}),
+      });
 
       try {
         await postSalesInvoice(invoice.salesInvoiceId);

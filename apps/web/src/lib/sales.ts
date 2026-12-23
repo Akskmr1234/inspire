@@ -1,5 +1,6 @@
 import type { EditRequestSummary } from '@/lib/approvals';
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 import { LedgerKind, type LedgerSummary } from '@/lib/ledgers';
 import { roundMoney } from '@/lib/money';
 
@@ -427,7 +428,9 @@ export async function getSalesRateHints(
 
 /** Reads a customer's balance and unpaid invoices. */
 export async function getCustomerAccount(customerId: string): Promise<CustomerAccount> {
-  return request<CustomerAccount>(`/sales/customers/${customerId}/account`);
+  return request<CustomerAccount>(
+    `/sales/customers/${customerId}/account?asAt=${today()}`,
+  );
 }
 
 /**

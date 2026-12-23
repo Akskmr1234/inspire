@@ -43,7 +43,7 @@ import {
   StockEntry,
   StockEntryWindow,
 } from '@/pages/StockOperationsPage';
-import { today as currentDay } from '@/lib/dates';
+import { localMoment, today as currentDay } from '@/lib/dates';
 import { useOnHand } from '@/lib/onHand';
 import { quantityText } from '@/lib/quantity';
 
@@ -758,9 +758,7 @@ function Steps({ detail }: { readonly detail: StockTransferDetail }): React.JSX.
             {index + 1}. {step.label}
           </div>
           {step.done && step.when && (
-            <div className="text-xs opacity-80">
-              {new Date(step.when).toLocaleString()}
-            </div>
+            <div className="text-xs opacity-80">{localMoment(step.when)}</div>
           )}
           {step.note && <div className="font-mono text-xs">{step.note}</div>}
         </li>
