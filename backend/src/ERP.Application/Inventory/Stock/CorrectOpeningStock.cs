@@ -163,7 +163,10 @@ public sealed class CorrectOpeningStockCommandHandler : ICommandHandler<CorrectO
                     document.WarehouseId.Value,
                     kept,
                     ReferenceNumber: document.ReferenceNumber,
-                    Narration: document.Narration),
+                    Narration: document.Narration,
+                    // One product on the entry withdrawn since is no reason the others
+                    // can't be put right.
+                    AllowWithdrawn: true),
                 cancellationToken);
 
             if (entered.IsFailure)

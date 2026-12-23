@@ -129,6 +129,36 @@ public sealed class OpeningStockCorrectionEndpointTests
     }
 
     [Fact]
+    public async Task A_product_withdrawn_since_does_not_keep_the_others_from_being_put_right()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters first = await TestMasters.ArrangeAsync(client);
+        TestMasters withdrawn = await TestMasters.ArrangeAsync(client);
+
+        StockDocumentDetail entry = await OpenAsync(
+            client,
+            first,
+            new { first.ProductId, Quantity = 10m, Rate = 4m },
+            new { withdrawn.ProductId, Quantity = 6m, Rate = 7m });
+
+        (await client.PostAsJsonAsync(
+            $"/api/v1/inventory/products/{withdrawn.ProductId}/active", new { Value = false }))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        HttpResponseMessage corrected = await CorrectAsync(client, entry, 0, new
+        {
+            Reason = "Counted again",
+            Line = new { first.ProductId, Quantity = 8m, Rate = 4m },
+        });
+        corrected.StatusCode.ShouldBe(HttpStatusCode.NoContent, await corrected.Content.ReadAsStringAsync());
+
+        StockDocumentDetail stands = await StandingAsync(client, first);
+        stands.Lines[0].Quantity.ShouldBe(8m);
+        stands.Lines[1].ProductId.ShouldBe(withdrawn.ProductId);
+        stands.Lines[1].Quantity.ShouldBe(6m);
+    }
+
+    [Fact]
     public async Task A_line_goes_on_its_own_when_it_is_given_another_date_and_away_when_it_is_taken_out()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();

@@ -638,7 +638,7 @@ internal static class StockLoader
                     $"Product {id} is not in the selected firm."));
             }
 
-            if (!product.IsActive)
+            if (!product.IsActive && !request.AllowWithdrawn)
             {
                 return Result.Failure<StockContext>(Error.BusinessRule(
                     "StockDocument.ProductWithdrawn",

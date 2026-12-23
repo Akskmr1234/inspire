@@ -51,6 +51,7 @@ import {
   useChargesAddable,
   useGodownsOn,
   useSettings,
+  useStartingGodown,
   useTaxOn,
 } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
@@ -330,9 +331,14 @@ function ServiceSaleForm({
   const [paymentMode, setPaymentMode] = useState<number>(
     card?.paymentMode ?? SalesPaymentMode.cash,
   );
-  const [account, setAccount] = useState(
-    card?.customerLedgerId ?? settings.defaultCustomerId ?? '',
-  );
+  const [account, setAccount] = useState(card?.customerLedgerId ?? '');
+  // A new one is for the firm's usual customer, while it still has them.
+  const usualCustomerId = customers.data?.find(
+    (row) => row.customerId === settings.defaultCustomerId,
+  )?.customerId;
+  useEffect(() => {
+    if (!card && usualCustomerId) setAccount((current) => current || usualCustomerId);
+  }, [card, usualCustomerId]);
   const taxOn = useTaxOn();
   // A firm that charges no tax bills every job without it.
   const [mode, setMode] = useState<number>(
@@ -420,13 +426,12 @@ function ServiceSaleForm({
   );
 
   // A new sale takes the default godown once the list arrives.
+  const startingId = useStartingGodown(godowns);
   useEffect(() => {
     if (!warehouseId && godowns.length > 0) {
-      setWarehouseId(
-        godowns.find((warehouse) => warehouse.isDefault)?.id ?? godowns[0]!.id,
-      );
+      setWarehouseId(startingId || godowns[0]!.id);
     }
-  }, [godowns, warehouseId]);
+  }, [godowns, startingId, warehouseId]);
 
   const employees = useMemo(
     () =>

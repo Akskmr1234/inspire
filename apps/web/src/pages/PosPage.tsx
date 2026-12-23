@@ -20,7 +20,7 @@ import { shareAmount, shareOut } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { discardHeldSale, holdSale, takeHeldSale, useHeldSales } from '@/lib/heldSales';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
-import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { lineAmounts, moneyAlways } from '@/lib/money';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { fetchProductThumbnails } from '@/lib/photos';
@@ -38,6 +38,7 @@ import {
 import { printableSale } from '@/lib/printing';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import {
+  counterAccount,
   createSalesInvoice,
   getSalesInvoice,
   listEverySalesInvoice,
@@ -55,7 +56,7 @@ import {
   type SerialNumberView,
 } from '@/lib/stock';
 import { useSession } from '@/stores/session';
-import { useSettings, useTaxOn } from '@/stores/settings';
+import { useSettings, useStartingGodown, useTaxOn } from '@/stores/settings';
 import { today as currentDay } from '@/lib/dates';
 
 /** A line on the bill at the counter. */
@@ -164,21 +165,18 @@ export function PosPage(): React.JSX.Element {
     [products.data],
   );
 
-  const walkIn = useMemo(
-    () =>
-      (customers.data ?? []).find(
-        (customer) =>
-          (settings.walkInCustomerId &&
-            customer.customerId === settings.walkInCustomerId) ||
-          customer.isPrimary === true,
-      ),
-    [customers.data, settings.walkInCustomerId],
-  );
+  // The one Settings › Sales names, wherever it comes in the list, else the Primary one.
+  const walkIn = useMemo(() => {
+    const all = customers.data ?? [];
+
+    return (
+      all.find((customer) => customer.customerId === settings.walkInCustomerId) ??
+      all.find((customer) => customer.isPrimary === true)
+    );
+  }, [customers.data, settings.walkInCustomerId]);
+  const startingId = useStartingGodown(warehouses.data ?? []);
   const warehouseId =
-    settings.preferredWarehouseId ||
-    (warehouses.data?.find((warehouse) => warehouse.isDefault) ?? warehouses.data?.[0])
-      ?.id ||
-    '';
+    startingId || warehouses.data?.find((warehouse) => !warehouse.isTransit)?.id || '';
 
   const shift = status.data?.shift ?? null;
   const today = status.data?.today ?? currentDay();
@@ -447,20 +445,16 @@ export function PosPage(): React.JSX.Element {
     setDialog(null);
   };
 
-  /** The account the money lands in, for the way it was paid. */
-  const receivedInto = (mode: Payment): string | null => {
-    const all = ledgers.data ?? [];
-    const first = (kind: number): string | undefined =>
-      all.find((ledger) => ledger.kind === kind)?.ledgerId;
-    if (mode === 'cash')
-      return settings.defaultCashLedgerId || first(LedgerKind.cash) || null;
-    if (mode === 'card')
-      return settings.defaultBankLedgerId || first(LedgerKind.bank) || null;
-    const methodName = mode === 'upi' ? settings.posUpiMethod : onlineMethod;
-    const type = settings.onlinePaymentTypes.find((entry) => entry.name === methodName);
-    return (
-      type?.ledgerId || settings.defaultBankLedgerId || first(LedgerKind.bank) || null
-    );
+  /** The account the money lands in, for the way it was paid: one the firm still has. */
+  const receivedInto = async (mode: number, method: string): Promise<string | null> => {
+    const online = settings.onlinePaymentTypes.find((entry) => entry.name === method);
+    const accounts = ledgers.data ?? (await ledgers.refetch()).data ?? [];
+
+    return counterAccount(mode, accounts, {
+      online: online?.ledgerId,
+      bank: settings.defaultBankLedgerId,
+      cash: settings.defaultCashLedgerId,
+    });
   };
 
   const pay = useMutation<SalesInvoiceDetail, ApiError>({
@@ -492,7 +486,7 @@ export function PosPage(): React.JSX.Element {
         // A refund is handed back in full out of the account a sale's money goes into.
         amountReceived: 0,
         paidInFull: true,
-        receivedIntoLedgerId: receivedInto(payment),
+        receivedIntoLedgerId: await receivedInto(mode, method),
         post: true,
       });
       return getSalesInvoice(header.salesInvoiceId);

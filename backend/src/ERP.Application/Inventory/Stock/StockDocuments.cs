@@ -74,6 +74,11 @@ public sealed record StockDocumentLineInput(
 /// <param name="PartyLedgerId">
 /// The customer a delivery note goes to, or the supplier a receipt note comes from.
 /// </param>
+/// <param name="AllowWithdrawn">
+/// Whether a product withdrawn from use may be on it. For goods that are on the shelf
+/// already - stock brought across from another system, an entry put back as it was - and
+/// are there, and worth money, whether or not the firm still sells them.
+/// </param>
 /// <remarks>
 /// Entering and posting are one command because that is how the screen behaves: the
 /// storekeeper presses Save and expects the stock to have moved. The flag exists for
@@ -88,7 +93,8 @@ public sealed record CreateStockDocumentCommand(
     string? ReferenceNumber = null,
     string? Narration = null,
     bool PostImmediately = true,
-    Guid? PartyLedgerId = null) : ICommand<CreateStockDocumentResponse>, ITransactional;
+    Guid? PartyLedgerId = null,
+    bool AllowWithdrawn = false) : ICommand<CreateStockDocumentResponse>, ITransactional;
 
 /// <summary>The document that was entered.</summary>
 /// <param name="StockDocumentId">The new document.</param>

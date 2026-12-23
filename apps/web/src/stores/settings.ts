@@ -8,6 +8,7 @@ import {
   type CountryCurrency,
 } from '@/lib/currencies';
 import { listMyFirms } from '@/lib/firms';
+import { startingGodown, type WarehouseSummary } from '@/lib/inventory';
 import { readFirmTax, type FirmTax } from '@/lib/firmTax';
 
 /**
@@ -1093,6 +1094,17 @@ export function useTaxOn(): boolean {
 /** Whether godowns are in use; off, the default godown is used and never asked for. */
 export function useGodownsOn(): boolean {
   return useSettings((state) => state.enableGodowns !== false);
+}
+
+/**
+ * The godown a new document starts in: Settings › Inventory's, while the firm still has
+ * it, else the master's default. Blank where there are several and nobody has said which.
+ */
+export function useStartingGodown(warehouses: readonly WarehouseSummary[]): string {
+  const preferredId = useSettings((state) => state.preferredWarehouseId);
+  const godownsOn = useGodownsOn();
+
+  return startingGodown(warehouses, preferredId, godownsOn)?.id ?? '';
 }
 
 /** The column keys that say where stock is held. */

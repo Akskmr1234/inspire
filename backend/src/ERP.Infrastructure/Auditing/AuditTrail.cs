@@ -265,6 +265,55 @@ public sealed partial class AuditTrail
         }
     }
 
+    /// <summary>
+    /// Writes down something done to the records without saving them one by one, which the
+    /// trail would otherwise never see.
+    /// </summary>
+    /// <param name="module">What it was done to, as the trail lists it.</param>
+    /// <param name="entityType">What did it.</param>
+    /// <param name="recordId">The record it was done to.</param>
+    /// <param name="label">What that record is called.</param>
+    /// <param name="action">Create, Update or Delete.</param>
+    /// <param name="before">What there was before.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task representing the operation.</returns>
+    /// <remarks>Called once it has happened, so nothing is written of what was refused.</remarks>
+    public async Task RecordAsync(
+        string module,
+        string entityType,
+        Guid recordId,
+        string label,
+        string action,
+        IReadOnlyList<KeyValuePair<string, object?>> before,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+
+        if (!_tenantContext.IsResolved || !_currentUser.IsAuthenticated)
+        {
+            return;
+        }
+
+        _pending.Add(new AuditEntry
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantContext.TenantId.Value,
+            FirmId = _tenantContext.FirmId?.Value,
+            OccurredAtUtc = _clock.UtcNow,
+            UserId = _currentUser.UserId.Value,
+            UserName = _currentUser.UserName ?? string.Empty,
+            Module = module,
+            EntityType = entityType,
+            RecordId = recordId.ToString(),
+            RecordLabel = label,
+            Action = action,
+            OldValues = Serialise(new Dictionary<string, object?>(before, StringComparer.Ordinal)),
+            BatchId = Guid.CreateVersion7(),
+        });
+
+        await FlushAsync(cancellationToken);
+    }
+
     private static Change ChangeFor(Dictionary<(Type Type, object Key), Change> changes, Type type, object key)
     {
         if (!changes.TryGetValue((type, key), out Change? change))

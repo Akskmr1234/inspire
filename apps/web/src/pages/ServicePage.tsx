@@ -40,7 +40,7 @@ import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { counterAccount, SalesPaymentMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
-import { useGodownsOn, useSettings } from '@/stores/settings';
+import { useGodownsOn, useSettings, useStartingGodown } from '@/stores/settings';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
@@ -440,8 +440,8 @@ function JobCardForm({
     () => (warehouses.data ?? []).filter((warehouse) => !warehouse.isTransit),
     [warehouses.data],
   );
-  const defaultGodown =
-    godowns.find((warehouse) => warehouse.isDefault)?.id ?? godowns[0]?.id ?? '';
+  const startingId = useStartingGodown(godowns);
+  const defaultGodown = startingId || (godowns[0]?.id ?? '');
 
   const [draft, setDraft] = useState<Draft>(() => draftFrom(card, defaultGodown));
   const [lines, setLines] = useState<readonly LineDraft[]>(() =>
@@ -458,7 +458,13 @@ function JobCardForm({
   );
   const [stages, setStages] = useState<JobCardStages | null>(card?.stages ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [billTo, setBillTo] = useState(card?.customerLedgerId ?? defaultCustomerId ?? '');
+  // Billed to the firm's usual customer until somebody chooses another, while it still
+  // has them.
+  const [chosenBillTo, setBillTo] = useState(card?.customerLedgerId ?? '');
+  const billTo =
+    chosenBillTo ||
+    (customers.data?.find((row) => row.customerId === defaultCustomerId)?.customerId ??
+      '');
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 

@@ -59,7 +59,12 @@ import {
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
 import { isSellable, shortageOf, type BatchShare } from '@/lib/batches';
-import { useDirectSave, useGodownsOn, useSettings } from '@/stores/settings';
+import {
+  useDirectSave,
+  useGodownsOn,
+  useSettings,
+  useStartingGodown,
+} from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import {
@@ -688,11 +693,9 @@ export function StockEntry({
 
   const { places: bookPlaces } = useBookCurrency();
   const [date, setDate] = useState(currentDay());
+  const startingId = useStartingGodown(warehouses);
   const [warehouseId, setWarehouseId] = useState(
-    fixedWarehouseId ??
-      warehouses.find((warehouse) => warehouse.isDefault)?.id ??
-      warehouses[0]?.id ??
-      '',
+    fixedWarehouseId ?? (startingId || (warehouses[0]?.id ?? '')),
   );
   const [destinationId, setDestinationId] = useState('');
   const [reference, setReference] = useState('');

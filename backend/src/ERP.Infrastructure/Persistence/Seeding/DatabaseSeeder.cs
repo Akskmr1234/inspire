@@ -1063,19 +1063,8 @@ public sealed partial class DatabaseSeeder
         }
 
         // The last is what a new product starts with.
-        (string Code, string Name, string NameArabic, decimal Percentage)[] rates =
-            firm.TaxRegime == TaxRegime.IndiaGst
-                ?
-                [
-                    ("EXEMPT", "Exempt", "معفى", 0m),
-                    ("GST-5", "GST 5%", "ضريبة السلع والخدمات 5%", 5m),
-                    ("GST-18", "GST 18%", "ضريبة السلع والخدمات 18%", 18m),
-                ]
-                :
-                [
-                    ("EXEMPT", "Exempt", "معفى", 0m),
-                    ("VAT-5", "VAT 5%", "ضريبة القيمة المضافة 5%", 5m),
-                ];
+        IReadOnlyList<ChartOfAccountsTemplate.TaxRateTemplate> rates =
+            ChartOfAccountsTemplate.TaxRatesFor(firm.TaxRegime);
 
         foreach ((string code, string name, string nameArabic, decimal percentage) in rates)
         {

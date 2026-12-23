@@ -47,7 +47,7 @@ import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { StockDocumentType, type StockLineInput } from '@/lib/stock';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
-import { useGodownsOn } from '@/stores/settings';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import {
   Alert,
   StockOperationsPage,
@@ -618,9 +618,8 @@ function ProductionEntry({
   const godownsOn = useGodownsOn();
 
   const [date, setDate] = useState(today());
-  const [warehouseId, setWarehouseId] = useState(
-    warehouses.find((warehouse) => warehouse.isDefault)?.id ?? warehouses[0]?.id ?? '',
-  );
+  const startingId = useStartingGodown(warehouses);
+  const [warehouseId, setWarehouseId] = useState(startingId || (warehouses[0]?.id ?? ''));
   const [narration, setNarration] = useState('');
   const [made, setMade] = useState<readonly RunLine[]>([blankRunLine()]);
   const [used, setUsed] = useState<readonly RunLine[]>([blankRunLine()]);

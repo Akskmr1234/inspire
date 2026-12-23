@@ -137,6 +137,34 @@ internal static class ChartOfAccountsTemplate
         _ => [],
     };
 
+    /// <summary>The tax rates a firm starts with; the last is what a new product is given.</summary>
+    /// <param name="regime">The tax system the firm is under.</param>
+    /// <returns>The rates.</returns>
+    /// <remarks>
+    /// Exempt at nothing and VAT at five percent, the same rate a document has always
+    /// defaulted to. Under Indian GST the two rates most goods carry instead.
+    /// </remarks>
+    internal static IReadOnlyList<TaxRateTemplate> TaxRatesFor(TaxRegime regime) =>
+        regime == TaxRegime.IndiaGst
+            ?
+            [
+                new("EXEMPT", "Exempt", "معفى", 0m),
+                new("GST-5", "GST 5%", "ضريبة السلع والخدمات 5%", 5m),
+                new("GST-18", "GST 18%", "ضريبة السلع والخدمات 18%", 18m),
+            ]
+            :
+            [
+                new("EXEMPT", "Exempt", "معفى", 0m),
+                new("VAT-5", "VAT 5%", "ضريبة القيمة المضافة 5%", 5m),
+            ];
+
+    /// <summary>A tax rate to start a firm with.</summary>
+    /// <param name="Code">The rate's code.</param>
+    /// <param name="Name">Its name.</param>
+    /// <param name="NameArabic">Its name in Arabic.</param>
+    /// <param name="Percentage">What it charges.</param>
+    internal sealed record TaxRateTemplate(string Code, string Name, string NameArabic, decimal Percentage);
+
     /// <summary>A root account group.</summary>
     /// <param name="Code">The group code.</param>
     /// <param name="Name">The group name.</param>

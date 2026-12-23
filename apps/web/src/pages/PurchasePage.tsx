@@ -605,8 +605,13 @@ function EntryDialog({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const partyOption = usePartyOption();
-  const { taxRates, defaultTaxRate, preferredWarehouseId, allowSaveDraft } =
-    useSettings();
+  const {
+    taxRates,
+    defaultTaxRate,
+    preferredWarehouseId,
+    defaultSupplierId,
+    allowSaveDraft,
+  } = useSettings();
   const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const firmTaxes = useTaxOn();
   const godownsOn = useGodownsOn();
@@ -774,6 +779,20 @@ function EntryDialog({
       ),
     [products.data, onHand, thumbnails],
   );
+
+  // The supplier a new purchase starts with, as Settings › Purchase has it - a sale starts
+  // with its usual customer the same way. What goes back is to whoever sent it, so a
+  // return waits to be told.
+  const usualSupplierId = suppliers.data?.find(
+    (supplier) => supplier.supplierId === defaultSupplierId,
+  )?.supplierId;
+  useEffect(() => {
+    if (editing || isReturn || !usualSupplierId) return;
+
+    setDraft((current) =>
+      current.supplierId === '' ? { ...current, supplierId: usualSupplierId } : current,
+    );
+  }, [editing, isReturn, usualSupplierId]);
 
   /*
     The warehouse a purchase starts at.

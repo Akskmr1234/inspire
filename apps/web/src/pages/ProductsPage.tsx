@@ -416,15 +416,15 @@ function AddProduct({
     }
   }, [categories.rows, categoryId, defaultCategoryId]);
 
-  // The Primary brand, unless Settings name another or somebody has chosen already -
-  // "no brand" included.
+  // The Primary brand, unless Settings name another the firm still has or somebody has
+  // chosen already - "no brand" included.
   const [brandTouched, setBrandTouched] = useState(false);
   useEffect(() => {
-    if (!brandTouched && brandId === '') {
-      const primary = brands.rows.find((row) => row.isActive && row.isPrimary);
-      if (primary) setBrandId(primary.id);
-    }
-  }, [brands.rows, brandId, brandTouched]);
+    if (brandTouched || brands.isPending) return;
+    if (brands.rows.some((row) => row.id === brandId)) return;
+
+    setBrandId(brands.rows.find((row) => row.isPrimary)?.id ?? '');
+  }, [brands.isPending, brands.rows, brandId, brandTouched]);
 
   useEffect(() => {
     if (stockUnitId === '' || !units.rows.some((row) => row.id === stockUnitId)) {

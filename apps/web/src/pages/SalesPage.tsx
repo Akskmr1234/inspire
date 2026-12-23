@@ -931,7 +931,7 @@ function EntryDialog({
   const nextInvoiceNo =
     editing?.header.number ?? nextNumber ?? t('numbering.issuedOnSave');
   const [customerId, setCustomerId] = useState(
-    editing?.customerLedgerId ?? start?.customerId ?? (settings.defaultCustomerId || ''),
+    editing?.customerLedgerId ?? start?.customerId ?? '',
   );
   const [warehouseId, setWarehouseId] = useState(
     editing?.warehouseId ?? start?.warehouseId ?? '',
@@ -1263,11 +1263,13 @@ function EntryDialog({
       : 0;
   const prevBalance = (account.data?.balance ?? 0) - ownEffect;
 
+  // Nobody chosen yet: the firm's usual customer, while it still has them.
+  const usualCustomerId = customers.data?.find(
+    (customer) => customer.customerId === settings.defaultCustomerId,
+  )?.customerId;
   useEffect(() => {
-    if (!customerId && settings.defaultCustomerId) {
-      setCustomerId(settings.defaultCustomerId);
-    }
-  }, [customerId, settings.defaultCustomerId]);
+    if (!customerId && usualCustomerId) setCustomerId(usualCustomerId);
+  }, [customerId, usualCustomerId]);
 
   const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
     queryKey: ['warehouses', false],

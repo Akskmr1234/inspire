@@ -35,6 +35,26 @@ const STEPS: readonly StepName[] = ['masters', 'products', 'balances', 'stock'];
 /** Notes kept per step; past this the screen says how many more there were. */
 const WARNING_LIMIT = 200;
 
+/**
+ * What a step has noted so far, with a batch's notes added. A note that only counts -
+ * "29 stock quantities were zero or below" - is counted up over the batches rather than
+ * said once for each of them.
+ */
+function withNotes(notes: readonly string[], more: readonly string[]): readonly string[] {
+  const all = [...notes];
+
+  for (const note of more) {
+    const said = note.replace(/^\d+ /, '');
+    const at =
+      said === note ? -1 : all.findIndex((one) => one.replace(/^\d+ /, '') === said);
+
+    if (at < 0) all.push(note);
+    else all[at] = `${parseInt(all[at]!, 10) + parseInt(note, 10)} ${said}`;
+  }
+
+  return all.slice(0, WARNING_LIMIT);
+}
+
 interface StepState {
   readonly status: StepStatus;
   /** Batches sent so far, and how many there are. */
@@ -417,7 +437,7 @@ function ImportRun({
         matched: current.matched + result.matched,
         alreadyImported: current.alreadyImported + result.alreadyImported,
         skipped: current.skipped + result.skipped,
-        warnings: [...current.warnings, ...result.warnings].slice(0, WARNING_LIMIT),
+        warnings: withNotes(current.warnings, result.warnings),
       });
     };
 
@@ -684,9 +704,16 @@ function ImportRun({
                 <dd className="text-end font-mono tabular-nums">
                   {moneyAlways(balances.totalCredit)}
                 </dd>
-                <dt className="text-ink-muted">{t('importData.profitCarried')}</dt>
+                {/* A credit is a profit: said in words, as "-85,964.35" reads as a loss. */}
+                <dt className="text-ink-muted">
+                  {t(
+                    balances.profitCarried > 0
+                      ? 'importData.lossCarried'
+                      : 'importData.profitCarried',
+                  )}
+                </dt>
                 <dd className="text-end font-mono tabular-nums">
-                  {moneyAlways(balances.profitCarried)}
+                  {moneyAlways(Math.abs(balances.profitCarried))}
                 </dd>
                 <dt className="text-ink-muted">{t('importData.differenceCarried')}</dt>
                 <dd className="text-end font-mono tabular-nums">
@@ -813,7 +840,10 @@ function StepRow({
           </summary>
           <ul className="mt-2 max-h-64 list-disc space-y-1 overflow-y-auto ps-5 text-ink">
             {state.warnings.map((warning, index) => (
-              <li key={index}>{warning}</li>
+              // The server's own words, in English whatever language the screen is in.
+              <li key={index}>
+                <bdi>{warning}</bdi>
+              </li>
             ))}
           </ul>
         </details>

@@ -37,6 +37,7 @@ import {
 } from '@/lib/stockTransfers';
 import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
+import { useStartingGodown } from '@/stores/settings';
 import {
   Alert,
   Labelled,
@@ -797,11 +798,8 @@ function RequestForm({
 
   const [date, setDate] = useState(initial?.summary.date ?? currentDay());
   const [fromId, setFromId] = useState(initial?.summary.fromWarehouseId ?? '');
-  const [toId, setToId] = useState(
-    initial?.summary.toWarehouseId ??
-      warehouses.find((warehouse) => warehouse.isDefault)?.id ??
-      '',
-  );
+  const startingId = useStartingGodown(warehouses);
+  const [toId, setToId] = useState(initial?.summary.toWarehouseId ?? startingId);
   const [narration, setNarration] = useState(initial?.summary.narration ?? '');
   const [lines, setLines] = useState<readonly RequestLine[]>(() =>
     initial

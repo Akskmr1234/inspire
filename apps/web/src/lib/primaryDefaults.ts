@@ -1,4 +1,5 @@
 import { listCustomers } from '@/lib/customers';
+import { listLedgers } from '@/lib/ledgers';
 import {
   listMaster,
   type BrandSummary,
@@ -73,4 +74,53 @@ export async function applyPrimaryDefaults(): Promise<void> {
   };
 
   settings.update(patch);
+}
+
+/** The settings that name one account, customer, supplier or employee. */
+const NAMED_LEDGERS = [
+  'defaultCustomerId',
+  'defaultSupplierId',
+  'walkInCustomerId',
+  'defaultSalesman',
+  'defaultBillingman',
+  'defaultDebitAccountId',
+  'defaultCreditAccountId',
+  'defaultCashLedgerId',
+  'defaultBankLedgerId',
+] as const satisfies readonly (keyof AppSettings)[];
+
+/**
+ * Lets go of every default naming a record that went when the firm's masters were cleared,
+ * and gives the firm its Primary ones again.
+ *
+ * What setup created stays - the cash and bank accounts, the charges - so a default naming
+ * one of those is kept. An online payment type is kept too, without the bank account it
+ * settled into where that has gone.
+ */
+export async function forgetClearedDefaults(): Promise<void> {
+  const kept = await rows(() => listLedgers(false));
+  const settings = useSettings.getState();
+  const known = new Set((kept ?? []).map((ledger) => ledger.ledgerId));
+  const ledgers: Partial<Record<(typeof NAMED_LEDGERS)[number], string>> = {};
+
+  for (const name of NAMED_LEDGERS) {
+    if (!known.has(settings[name])) ledgers[name] = '';
+  }
+
+  settings.update({
+    ...ledgers,
+    preferredWarehouseId: '',
+    defaultCategoryId: '',
+    defaultStockUnitId: '',
+    defaultBrandId: '',
+    onlinePaymentTypes: settings.onlinePaymentTypes.map((type) =>
+      known.has(type.ledgerId) ? type : { ...type, ledgerId: '' },
+    ),
+    defaultAdditionalLedgers: settings.defaultAdditionalLedgers.filter((row) =>
+      known.has(row.ledgerId),
+    ),
+    primaryDefaultsApplied: false,
+  });
+
+  await applyPrimaryDefaults();
 }

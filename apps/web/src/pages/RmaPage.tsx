@@ -19,8 +19,8 @@ import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
-import { useGodownsOn } from '@/stores/settings';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { invoiceChoice, postedPurchases, postedSales } from '@/lib/loadFrom';
@@ -414,7 +414,8 @@ function RmaForm({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const godown = warehouseId || startingGodown(godowns, '', godownsOn)?.id || '';
+  const startingId = useStartingGodown(godowns);
+  const godown = warehouseId || startingId;
   const fromCustomer = direction === RmaDirection.fromCustomer;
 
   const partyOption = usePartyOption();
@@ -899,9 +900,9 @@ function RmaView({
   );
   const [inspection, setInspection] = useState(rma.inspectionNotes ?? '');
   const [note, setNote] = useState('');
-  const [shelf, setShelf] = useState(
-    godowns.find((warehouse) => warehouse.isDefault)?.id ?? '',
-  );
+  const startingId = useStartingGodown(godowns);
+  const [chosenShelf, setShelf] = useState('');
+  const shelf = chosenShelf || startingId;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -1165,9 +1166,7 @@ function RmaView({
             <div className={godownsOn ? 'min-w-56' : 'hidden'}>
               <SelectField<string>
                 label={t('rma.stockGodown')}
-                value={
-                  shelf || (godowns.find((warehouse) => warehouse.isDefault)?.id ?? '')
-                }
+                value={shelf}
                 onChange={setShelf}
                 size="sm"
                 options={godowns.map((warehouse) => ({
@@ -1181,9 +1180,7 @@ function RmaView({
               disabled={act.isPending}
               onClick={() =>
                 act.mutate(async () => {
-                  const chosen =
-                    shelf || (godowns.find((warehouse) => warehouse.isDefault)?.id ?? '');
-                  const done = await replaceRma(rma.summary.id, chosen, blank(note));
+                  const done = await replaceRma(rma.summary.id, shelf, blank(note));
                   return {
                     message: done.number
                       ? t('rma.notices.replacedWith', { number: done.number })

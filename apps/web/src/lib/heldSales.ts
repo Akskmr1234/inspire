@@ -137,6 +137,11 @@ export function discardHeldSale(id: string): void {
   write(parse(readRaw(storageKey())).filter((entry) => entry.id !== id));
 }
 
+/** Throws every bill held here away: what is on them went when the firm's data was cleared. */
+export function discardHeldSales(): void {
+  write([]);
+}
+
 /** The snapshot last handed out, so an unchanged list is the same list to React. */
 let cached: {
   readonly key: string;
