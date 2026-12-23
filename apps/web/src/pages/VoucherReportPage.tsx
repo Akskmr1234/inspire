@@ -324,7 +324,7 @@ export function VoucherReportPage(): React.JSX.Element {
                       <th className="text-start">{t('reports.reference')}</th>
                       <th className="text-start">{t('reports.particulars')}</th>
                       <th className="text-end">{t('reports.amount')}</th>
-                      <th className="text-end">{t('vouchers.actions')}</th>
+                      <th className="no-print text-end">{t('vouchers.actions')}</th>
                     </tr>
                   </thead>
 
@@ -362,7 +362,7 @@ export function VoucherReportPage(): React.JSX.Element {
                             {named.label(voucher.currency)}
                           </span>
                         </td>
-                        <td className="py-1.5">
+                        <td className="no-print py-1.5">
                           <div className="flex justify-end gap-1">
                             {isOpenToChange(voucher) &&
                               can('accounting:voucher:edit') && (

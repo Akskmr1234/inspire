@@ -2588,7 +2588,7 @@ function DocumentDialog({
       <div className="form-actions items-end">
         {outcome}
         {document && may('print') && (
-          <ModalButton onClick={() => setPrinting(true)}>
+          <ModalButton shortcut="print" onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />
             {t('printing.print')}
           </ModalButton>

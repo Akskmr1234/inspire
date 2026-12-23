@@ -1130,6 +1130,7 @@ export function PosPage(): React.JSX.Element {
       {printing && (
         <Modal title={t('pos.printBill')} onClose={() => setPrinting(null)}>
           <PrintCenter
+            kind="posBill"
             document={printableSale(
               printing,
               {

@@ -8,10 +8,12 @@ import {
   templateFor,
   usePrintSetup,
   withFirm,
+  type PrintKind,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
 import { useFirmDetails } from '@/lib/myFirm';
+import { shortcutFor, shortcutProps } from '@/lib/shortcuts';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { useSettings } from '@/stores/settings';
 import { PAPER, PrintedDocument } from '@/components/print/PrintedDocument';
@@ -34,9 +36,12 @@ interface Run {
  */
 export function PrintCenter({
   document,
+  kind = document.type,
   onDone,
 }: {
   readonly document: PrintableDocument;
+  /** Whose print settings it takes, where not those of its own kind of document. */
+  readonly kind?: PrintKind;
   /** Called after an automatic print, when the settings say not to preview. */
   readonly onDone?: () => void;
 }): React.JSX.Element {
@@ -45,7 +50,7 @@ export function PrintCenter({
   const { details: firm, loading: readingFirm } = useFirmDetails();
   const loading = readingSetup || readingFirm;
   const gulfMode = useSettings((state) => state.gulfMode);
-  const profile = profileFor(setup, document.type, document.mode);
+  const profile = profileFor(setup, kind, document.mode);
 
   // A customer with print settings of their own gets them on the first run.
   const own = document.customerId ? setup.customerPrint[document.customerId] : undefined;
@@ -170,7 +175,13 @@ export function PrintCenter({
               })}
             </span>
           )}
-          <button type="button" onClick={printNow} className="btn-primary btn-sm">
+          <button
+            type="button"
+            onClick={printNow}
+            {...shortcutProps('print')}
+            title={shortcutFor('print')}
+            className="btn-primary btn-sm"
+          >
             <IconPrinter className="size-4" />
             {t('printing.print')}
           </button>

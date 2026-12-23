@@ -10,7 +10,7 @@ import { Spinner } from '@/components/ReportFrame';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { PrintedDocument } from '@/components/print/PrintedDocument';
 import type { ApiError } from '@/lib/api';
-import { useFirmDetails } from '@/lib/myFirm';
+import { useFirmDetails, useMyFirm } from '@/lib/myFirm';
 import {
   BUILT_IN_TEMPLATES,
   hasOwnCompany,
@@ -35,6 +35,7 @@ const PAPERS: readonly PaperSize[] = ['A4', 'A5', '80mm', '58mm'];
 /** A document to design against, so the preview shows every part a template can show. */
 function sampleDocument(
   type: PrintDocumentType,
+  currency: string,
   t: (key: string) => string,
 ): PrintableDocument {
   const voucher = type === 'receipt' || type === 'payment' || type === 'journal';
@@ -50,7 +51,7 @@ function sampleDocument(
         ? { number: 'SL/2026/0031', date: today() }
         : null,
     narration: t('printing.sample.narration'),
-    currency: 'QAR',
+    currency,
     partyLabel: voucher ? (type === 'payment' ? 'paidTo' : 'receivedFrom') : 'billTo',
     party: {
       name: 'Al-Noor Trading LLC',
@@ -179,8 +180,13 @@ export function PrintTemplatesPage(): React.JSX.Element {
     },
   });
 
-  const sample = useMemo(() => sampleDocument(sampleType, t), [sampleType, t]);
   const { details: firm } = useFirmDetails();
+  const { firm: books } = useMyFirm();
+  const currency = books?.baseCurrency ?? '';
+  const sample = useMemo(
+    () => sampleDocument(sampleType, currency, t),
+    [sampleType, currency, t],
+  );
 
   if (loading || !draft) {
     return (

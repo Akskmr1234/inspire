@@ -69,6 +69,7 @@ import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { PurchaseTaxMode } from '@/lib/purchase';
 import type { PagedResult } from '@/lib/sales';
+import { taxHeads } from '@/lib/taxReturns';
 import {
   closePurchaseOrder,
   closeSalesOrder,
@@ -1872,6 +1873,7 @@ function OrderDialog({
               )}
               discount={order.lines.reduce((running, line) => running + line.discount, 0)}
               tax={order.tax}
+              heads={taxHeads(order.lines)}
               charges={order.chargeTotal}
               currency={order.currency}
             />
@@ -1891,7 +1893,7 @@ function OrderDialog({
       <div className="form-actions items-end">
         {outcome}
         {order?.sales && may('print') && (
-          <ModalButton onClick={() => setPrinting(true)}>
+          <ModalButton shortcut="print" onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />
             {t('printing.print')}
           </ModalButton>

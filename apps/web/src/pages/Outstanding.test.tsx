@@ -107,6 +107,22 @@ describe('what customers owe', () => {
     expect(rows[1]?.textContent).toContain('-400.00');
   });
 
+  it('opens and closes everybody at once, so the whole list can be printed', async () => {
+    const other = { ...bill, billId: 'b2', billNumber: 'SL/2026/0009' };
+    answers['/debtors?'] = {
+      ...debtors,
+      parties: [zenith, { ...mansoor, bills: [other] }],
+    };
+    renderPage(<OutstandingPage side="debtors" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand All' }));
+    expect(screen.getByText('SL/2026/0007')).toBeTruthy();
+    expect(screen.getByText('SL/2026/0009')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse All' }));
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   it('says nothing about it where every balance is in bills', async () => {
     const settled = { ...zenith, totalOutstanding: 1000, onAccount: 0 };
     answers['/debtors?'] = {

@@ -28,6 +28,18 @@ export const PRINT_DOCUMENTS = [
 
 export type PrintDocumentType = (typeof PRINT_DOCUMENTS)[number];
 
+/**
+ * What has print settings of its own: every document, and the bill the till hands over.
+ *
+ * That is a sales invoice too, on another printer: with one setting between them, a
+ * shop whose till prints on a roll had its office invoices on the roll as well.
+ */
+export type PrintKind = PrintDocumentType | 'posBill';
+
+export const PRINT_KINDS: readonly PrintKind[] = PRINT_DOCUMENTS.flatMap((type) =>
+  type === 'salesInvoice' ? ([type, 'posBill'] as const) : [type],
+);
+
 /** Tax or non-tax: a firm prints them differently, often on different printers. */
 export type PrintMode = 'tax' | 'nonTax';
 
@@ -115,7 +127,7 @@ export interface PrintProfile {
   readonly second: PrintJob & { readonly enabled: boolean };
 }
 
-export type ProfileKey = `${PrintDocumentType}.${PrintMode}`;
+export type ProfileKey = `${PrintKind}.${PrintMode}`;
 
 /**
  * How one customer's documents print, where it differs from the firm's settings.
@@ -256,13 +268,19 @@ export const EMPTY_SETUP: PrintSetup = {
   bilingual: false,
 };
 
-/** The profile a document prints with, falling back to the defaults. */
+/**
+ * The profile a document prints with, falling back to the defaults: for a bill at the
+ * till, to however the firm's sales invoices print.
+ */
 export function profileFor(
   setup: PrintSetup,
-  type: PrintDocumentType,
+  kind: PrintKind,
   mode: PrintMode,
 ): PrintProfile {
-  return setup.profiles[`${type}.${mode}`] ?? DEFAULT_PROFILE;
+  return (
+    setup.profiles[`${kind}.${mode}`] ??
+    (kind === 'posBill' ? profileFor(setup, 'salesInvoice', mode) : DEFAULT_PROFILE)
+  );
 }
 
 /** A template by id, falling back to the first one so a print never fails for want of one. */
@@ -566,14 +584,15 @@ export function printableOrder(
         unit: product?.stockUnitCode ?? null,
         rate: line.rate,
         discount: line.discount,
-        taxPercent:
-          line.taxable > 0 ? Math.round((line.tax / line.taxable) * 10000) / 100 : 0,
+        // The rate it was agreed at. Worked back from the figures it was the rate of
+        // their rounding: 0.33 on 6.50 printed as 5.08% where 5% was charged.
+        taxPercent: line.components.reduce((sum, head) => sum + head.percentage, 0),
         tax: line.tax,
         total: line.taxable + line.tax,
       };
     }),
     entries: [],
-    totals: totalsOf(order.header, labels),
+    totals: totalsOf(order.header, labels, taxHeads(order.lines)),
     grandTotal: order.header.total,
     // An order has no posted state to mark: a draft is still being agreed, and a
     // closed one prints as it was.

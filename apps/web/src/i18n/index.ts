@@ -1316,7 +1316,7 @@ const en = {
     newHere: 'New on this screen',
     save: 'Save',
     draft: 'Save draft',
-    print: 'Save & print',
+    print: 'Print, or save & print',
     bill: 'Save & bill',
     addLine: 'Add line',
     hold: 'Hold the bill',
@@ -3597,6 +3597,7 @@ const en = {
     roundOff: 'Round off',
     documents: {
       salesInvoice: 'Sales invoice',
+      posBill: 'Till bill (POS)',
       salesReturn: 'Sales return',
       salesQuotation: 'Sales quotation',
       salesOrder: 'Sales order',
@@ -3744,7 +3745,7 @@ const en = {
     printer: 'Printer',
     autoPrint: 'Print the bill as soon as it is paid',
     printerHint:
-      'The printer, paper, template and copies are set under Settings › Printing.',
+      'The printer, paper, template and copies are set under Settings › Printing › Print settings, on “Till bill (POS)”.',
     cashier: 'Cashier permissions',
     allowReturns: 'Cashiers may take sales returns',
     allowDiscount: 'Cashiers may give a discount on a line',
@@ -5154,7 +5155,7 @@ const ar = {
     newHere: 'جديد في هذه الشاشة',
     save: 'حفظ',
     draft: 'حفظ كمسودة',
-    print: 'حفظ وطباعة',
+    print: 'طباعة، أو حفظ وطباعة',
     bill: 'حفظ وفوترة',
     addLine: 'إضافة سطر',
     hold: 'تعليق الفاتورة',
@@ -7449,6 +7450,7 @@ const ar = {
     roundOff: 'التقريب',
     documents: {
       salesInvoice: 'فاتورة مبيعات',
+      posBill: 'فاتورة نقطة البيع',
       salesReturn: 'مرتجع مبيعات',
       salesQuotation: 'عرض سعر',
       salesOrder: 'أمر بيع',
@@ -7616,7 +7618,8 @@ const ar = {
     showCatalog: 'عرض كتالوج المنتجات',
     printer: 'الطابعة',
     autoPrint: 'طباعة الفاتورة فور دفعها',
-    printerHint: 'تُضبط الطابعة والورق والقالب والنسخ في الإعدادات › الطباعة.',
+    printerHint:
+      'تُضبط الطابعة والورق والقالب والنسخ في الإعدادات › الطباعة › إعدادات الطباعة، عند «فاتورة نقطة البيع».',
     cashier: 'صلاحيات أمين الصندوق',
     allowReturns: 'يمكن لأمين الصندوق قبول المرتجعات',
     allowDiscount: 'يمكن لأمين الصندوق منح خصم على سطر',

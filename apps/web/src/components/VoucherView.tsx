@@ -69,7 +69,7 @@ export function VoucherLink({
         type="button"
         onClick={() => setOpen(true)}
         className={clsx(
-          'font-mono font-semibold whitespace-nowrap text-brand-700 hover:underline dark:text-brand-300',
+          'print-text font-mono font-semibold whitespace-nowrap text-brand-700 hover:underline dark:text-brand-300',
           className,
         )}
       >
@@ -260,7 +260,11 @@ export function VoucherView({
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
         {mayPrint && (
-          <ModalButton disabled={!data} onClick={() => setPrinting(true)}>
+          <ModalButton
+            shortcut="print"
+            disabled={!data}
+            onClick={() => setPrinting(true)}
+          >
             {t('printing.print')}
           </ModalButton>
         )}

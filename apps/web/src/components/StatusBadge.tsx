@@ -59,7 +59,7 @@ export function StatusBadge({
     <span className={clsx(`badge badge-${tone}`, struck && 'line-through')}>
       <span
         aria-hidden="true"
-        className={clsx('size-1.5 shrink-0 rounded-full', DOTS[tone])}
+        className={clsx('no-print size-1.5 shrink-0 rounded-full', DOTS[tone])}
       />
       {label}
     </span>

@@ -372,7 +372,7 @@ export function AppShell(): React.JSX.Element {
       */}
       <a
         href="#main"
-        className="fixed start-3 top-3 z-[60] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-float transition-transform duration-200 focus:translate-y-0"
+        className="no-print fixed start-3 top-3 z-[60] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-float transition-transform duration-200 focus:translate-y-0"
       >
         {t('nav.skipToContent')}
       </a>
@@ -601,6 +601,7 @@ export function AppShell(): React.JSX.Element {
               the wide ones scroll inside their own container anyway.
             */}
           <div className="mx-auto w-full max-w-[100rem]">
+            <PrintedFirm />
             {/*
               Inside the shell, not around it: a screen that throws should leave the
               navigation and the header standing so the user can go somewhere else.
@@ -921,6 +922,18 @@ function NavDrawer({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+/** Whose books a printed screen is from, over its title: the menu says it on screen. */
+function PrintedFirm(): React.JSX.Element | null {
+  const arabic = useSession((state) => state.language) === 'ar';
+  const { firm } = useCurrentWorkplace();
+
+  return firm ? (
+    <p dir="auto" className="print-only print-firm">
+      {(arabic && firm.nameArabic) || firm.name}
+    </p>
+  ) : null;
 }
 
 /** The tallest the logo stands at the top of the menu when it has the width to itself. */

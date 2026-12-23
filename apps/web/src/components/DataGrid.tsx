@@ -13,7 +13,10 @@ import {
   IconRefresh,
 } from '@/components/icons';
 import { SearchSelect } from '@/components/SearchSelect';
+import { PrintedScope } from '@/components/PrintedScope';
+import { asCaption, readFilters, type PrintedFilter } from '@/lib/printedFilters';
 import { useMayTakeAway } from '@/lib/rights';
+import { usePrinting } from '@/lib/usePrinting';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
 import { fetchGridLayout, resetGridLayout, saveGridLayout } from '@/lib/grid';
@@ -380,9 +383,15 @@ export function DataGrid<TRow>({
   // the last page of what is left, not silently on a page that no longer exists.
   const currentClientPage = Math.min(Math.max(clientPage, 1), clientPages);
 
-  const visibleRows = clientPaged
-    ? shown.slice((currentClientPage - 1) * rowsPerPage, currentClientPage * rowsPerPage)
-    : shown;
+  // On paper there is no next page to turn to, so all of the list is printed.
+  const printing = usePrinting();
+  const visibleRows =
+    clientPaged && !printing
+      ? shown.slice(
+          (currentClientPage - 1) * rowsPerPage,
+          currentClientPage * rowsPerPage,
+        )
+      : shown;
 
   const tableBox = useRef<HTMLDivElement>(null);
   const yielding = useMemo(
@@ -394,6 +403,24 @@ export function DataGrid<TRow>({
     [chosen, order],
   );
   const aside = useColumnsAside(tableBox, narrow ? NO_COLUMNS : yielding, visibleRows);
+
+  // What narrows the list is in its boxes, which do not print: read as it goes to the
+  // printer, so the sheet says which of the rows it has.
+  const strip = useRef<HTMLDivElement>(null);
+  const [narrowedBy, setNarrowedBy] = useState<readonly PrintedFilter[]>([]);
+
+  useLayoutEffect(() => {
+    if (printing) setNarrowedBy(readFilters(strip.current));
+  }, [printing]);
+
+  const printedFilters: readonly PrintedFilter[] = [
+    { label: asCaption(t('grid.search')), value: search.trim() },
+    ...narrowedBy,
+    ...chosen.map((column) => ({
+      label: column.header,
+      value: columnSearch[column.key]?.trim() ?? '',
+    })),
+  ].filter((filter) => filter.value !== '');
 
   const visible = useMemo(
     () =>
@@ -593,9 +620,10 @@ export function DataGrid<TRow>({
         master with a filter beside its search: the screen's one action was a
         swipe away and nothing said so.
       */}
-      <div className="flex flex-wrap items-center gap-2">
+      <PrintedScope filters={printedFilters} />
+      <div className="no-print flex flex-wrap items-center gap-2">
         {!paging && !hideSearch && (
-          <div className="no-print relative order-1 min-w-[9rem] flex-1 sm:order-none sm:flex-none">
+          <div className="relative order-1 min-w-[9rem] flex-1 sm:order-none sm:flex-none">
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -636,7 +664,10 @@ export function DataGrid<TRow>({
         )}
 
         {(filters || (narrow && !paging)) && (
-          <div className="grid-filters order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
+          <div
+            ref={strip}
+            className="grid-filters order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto"
+          >
             {filters}
 
             {/*
@@ -968,6 +999,8 @@ export function DataGrid<TRow>({
                     }
                     className={clsx(
                       'group/th select-none',
+                      // Buttons, which nobody can press on paper.
+                      column.header.trim() === '' && 'no-print',
                       index >= frozen && 'relative',
                       // Three alignments, decided by what the column holds rather
                       // than by the order it was declared in: figures end-aligned
@@ -1181,8 +1214,11 @@ export function DataGrid<TRow>({
                           // An actions column, kept against the end of the row so
                           // the buttons line up down the table however wide the
                           // cells before them are.
-                          column.header.trim() === '' && 'text-end whitespace-nowrap',
-                          column.wide && widths[column.key] === undefined && 'min-w-64',
+                          column.header.trim() === '' &&
+                            'no-print text-end whitespace-nowrap',
+                          column.wide &&
+                            widths[column.key] === undefined &&
+                            'min-w-64 print:min-w-[32mm]!',
                           // The frozen cell repaints its own background on hover:
                           // it sits above the row, so the row's hover colour does
                           // not show through it and the stripe would otherwise
@@ -1216,9 +1252,9 @@ export function DataGrid<TRow>({
       <GridFooter
         totalCount={paging ? paging.totalCount : shown.length}
         unfilteredCount={paging ? paging.totalCount : rows.length}
-        page={paging ? paging.page : currentClientPage}
+        page={paging ? paging.page : printing ? 1 : currentClientPage}
         pageSize={paging ? paging.pageSize : rowsPerPage}
-        totalPages={paging ? Math.max(paging.totalPages, 1) : clientPages}
+        totalPages={paging ? Math.max(paging.totalPages, 1) : printing ? 1 : clientPages}
         onPageChange={paging ? paging.onPageChange : setClientPage}
       />
     </div>
@@ -1371,10 +1407,15 @@ function keepsWhole(value: string | number | null): boolean {
   return typeof value !== 'string' || value.length <= 16;
 }
 
-/** The room a name or a sentence keeps in a crowded table: two lines of it, near enough. */
+/**
+ * The room a name or a sentence keeps in a crowded table: two lines of it, near enough.
+ * Less of it on paper, whose print is smaller and whose edge nothing scrolls past.
+ */
 function leastWidth(value: string | number | null): string | false {
   if (keepsWhole(value) || breaksAnywhere(value)) return false;
-  return String(value).length > 32 ? 'min-w-52' : 'min-w-32';
+  return String(value).length > 32
+    ? 'min-w-52 print:min-w-[26mm]!'
+    : 'min-w-32 print:min-w-[18mm]!';
 }
 
 /** Whether a column of words is blank, or a dash, on every row there is. */

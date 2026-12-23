@@ -48,6 +48,7 @@ const ordered = (line: Partial<OrderLineDetail>): OrderLineDetail => ({
   discount: 0,
   taxable: 50,
   tax: 0,
+  components: [],
   ...line,
 });
 
@@ -115,7 +116,10 @@ describe('the rate a line was taxed at', () => {
     const line = {
       taxable: 0.03,
       tax: 0.01,
-      components: [{ percentage: 9 }, { percentage: 9 }],
+      components: [
+        { component: 2, percentage: 9, amount: 0.9 },
+        { component: 3, percentage: 9, amount: 0.9 },
+      ],
     };
 
     expect(taxRateOf(line)).toBe(18);

@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@/components/Form';
@@ -231,7 +232,12 @@ export function ScanField({
   const id = useId();
 
   return (
-    <Field label={label} htmlFor={id} aside={notice} className={className}>
+    <Field
+      label={label}
+      htmlFor={id}
+      aside={notice}
+      className={clsx('no-print', className)}
+    >
       <div className="relative min-w-0">
         <IconBarcode className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-amber-600 dark:text-amber-400" />
         <input

@@ -313,12 +313,12 @@ export function AccountGroupSummaryPage(): React.JSX.Element {
                                 type="button"
                                 onClick={() => toggle(group.groupCode)}
                                 aria-expanded={isOpen}
-                                className="-mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-start transition hover:bg-surface-3"
+                                className="print-text -mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-start transition hover:bg-surface-3"
                               >
                                 <span
                                   aria-hidden="true"
                                   className={clsx(
-                                    'inline-block text-ink-subtle transition-transform duration-200',
+                                    'no-print inline-block text-ink-subtle transition-transform duration-200',
                                     isOpen ? 'rotate-90' : 'rotate-0 rtl:-rotate-180',
                                   )}
                                 >

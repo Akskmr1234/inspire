@@ -2098,8 +2098,11 @@
   sentence case rather than shouted in capitals, and figures in the text face with
   even-width digits rather than the typewriter one. A key on a keyboard is still set
   as a key. Outside any layer, so it wins over the utilities a screen wrote inline.
+
+  Not a bill shown before it is printed: that is the paper as it will come out, and in
+  the screen's own faces it was another one.
 */
-.modal-body .uppercase {
+.modal-body .uppercase:not(.printed-document, .printed-document *) {
   text-transform: none;
   letter-spacing: normal;
 }
@@ -2109,7 +2112,11 @@
   color: var(--color-ink);
 }
 
-.modal-body :is(.font-mono:not(kbd), .cell-numeric, .figure) {
+.modal-body
+  :is(.font-mono:not(kbd), .cell-numeric, .figure):not(
+    .printed-document,
+    .printed-document *
+  ) {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
@@ -2123,12 +2130,22 @@
     display: block !important;
   }
 
+  /* The white around the paper is on every page of a long bill, not only over its first
+     line and under its last: a printer cannot reach the edge of a sheet. */
   .print-root .printed-document {
     break-after: page;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   .print-root .printed-document:last-child {
     break-after: auto;
+  }
+
+  /* Draft or cancelled, across every sheet the document runs to: something fixed is
+     printed again on each of its pages. */
+  .print-root .printed-watermark {
+    position: fixed;
   }
 
   /* Ink is white and text is black whatever the reader had on screen. Overriding
@@ -2181,6 +2198,22 @@
     }
   }
 
+  @page arabic {
+    @bottom-right {
+      content: none;
+    }
+
+    @bottom-left {
+      content: 'صفحة ' counter(page) ' من ' counter(pages);
+      font-size: 8pt;
+      color: #4b5563;
+    }
+  }
+
+  :lang(ar) body:not(:has(> .print-root)) {
+    page: arabic;
+  }
+
   html,
   body {
     background: #fff !important;
@@ -2201,9 +2234,46 @@
     display: block !important;
   }
 
+  .print-firm {
+    margin-bottom: 2pt;
+    font-size: 11pt;
+    font-weight: 700;
+  }
+
+  /* The boxes are for choosing; what they are set to is in words under the title. */
+  .filter-bar {
+    display: none !important;
+  }
+
+  /* The strip a tab stands in; the title says which of them this is. */
+  [role='tablist'] {
+    display: none !important;
+  }
+
+  .print-scope {
+    font-size: 9pt;
+    color: var(--app-ink-muted);
+  }
+
+  /* The margins are the sheet's own; the room the screen leaves around and between its
+     boxes is wanted for the figures. */
+  main {
+    padding: 0 !important;
+  }
+
+  .page > :not(:last-child) {
+    margin-block-end: 8pt !important;
+  }
+
+  .page > :has(+ .print-scope) {
+    margin-block-end: 2pt !important;
+  }
+
   /* A scroll container has to become an ordinary block or it prints one screenful
      and silently drops the other forty columns. */
   .table-wrap,
+  .card,
+  .panel,
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-auto {
@@ -2217,8 +2287,10 @@
     display: table-header-group;
   }
 
+  /* Once, under the last row: at the foot of every sheet the total of the whole report
+     read as that of the rows above it. */
   tfoot {
-    display: table-footer-group;
+    display: table-row-group;
   }
 
   th,
@@ -2226,10 +2298,105 @@
     position: static !important;
   }
 
-  tr,
-  .card,
-  .panel {
+  /* Not a box or a row with a table in it: a long one was kept whole by leaving the rest
+     of the sheet before it empty. */
+  :is(tr, .card, .panel, li):not(:has(table)) {
     break-inside: avoid;
+  }
+
+  /*
+    Set close and small, as a printed table is, with no column holding out for room:
+    what runs past the edge of a sheet is not there to be scrolled to.
+  */
+  .table {
+    min-width: 0 !important;
+    font-size: 8.5pt;
+  }
+
+  .table :is(th, td) {
+    min-width: 0 !important;
+    padding: 2.5pt 4pt !important;
+  }
+
+  /* Nor keeping the width it has on screen: six columns of figures at that left the words
+     between them one to a line. */
+  .table thead th {
+    width: auto !important;
+    font-size: 7.5pt;
+    white-space: normal !important;
+  }
+
+  .table-wrap {
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  /* More columns than that go across the sheet the long way. */
+  @page wide {
+    size: landscape;
+  }
+
+  @page arabic-wide {
+    size: landscape;
+
+    @bottom-right {
+      content: none;
+    }
+
+    @bottom-left {
+      content: 'صفحة ' counter(page) ' من ' counter(pages);
+      font-size: 8pt;
+      color: #4b5563;
+    }
+  }
+
+  body:has(main thead tr:first-child > :nth-child(8 of :not(.no-print))):not(
+      :has(> .print-root, > .modal-layer)
+    ),
+  body:has(> .modal-layer thead tr:first-child > :nth-child(8 of :not(.no-print))):not(
+      :has(> .print-root)
+    ) {
+    page: wide;
+
+    &:lang(ar) {
+      page: arabic-wide;
+    }
+  }
+
+  /*
+    A window open over the page is what the reader is looking at, so it is what prints:
+    all of it, once. Fixed in front of a list, it came out on every sheet the list ran
+    to and was cut off at the foot of each. Of two, the one on top.
+  */
+  body:has(> :is(.modal-layer, .invoice-window)) > #root,
+  body > .modal-layer:has(~ .modal-layer),
+  body > .invoice-window:has(~ .modal-layer) {
+    display: none !important;
+  }
+
+  .modal-layer,
+  .modal-layer > [role='dialog'],
+  .modal-body,
+  .modal-body > div,
+  .invoice-window,
+  .invoice-window > div {
+    position: static !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+
+  .modal-layer,
+  .modal-layer > [role='dialog'] {
+    display: block !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .modal-layer .form-actions {
+    display: none !important;
   }
 
   /* A statement's own heading should start a sheet, not sit in the gutter of the
@@ -2250,14 +2417,17 @@
   }
 
   .card,
-  .panel,
-  .table-wrap {
+  .panel {
     border-color: #d1d5db !important;
   }
 
-  /* Controls do not print. The date fields are the exception and are kept: a
-     trial balance with no period on it is a page of figures nobody can file. */
-  button,
+  /*
+    Controls do not print. What a cell says does, whatever pressing it opens: every list
+    of invoices came out with no invoice numbers on it, and a customer's line on the
+    receivables was an empty rule. Nor is a sortable column heading a control here - it
+    is the label the figures under it need.
+  */
+  button:not(.cell-link, .print-text, th button),
   .btn,
   .btn-primary,
   .btn-secondary,
@@ -2267,15 +2437,8 @@
     display: none !important;
   }
 
-  /*
-    A sortable column heading is a button — that is what makes it reachable from
-    the keyboard — so the rule above printed every list in the application with an
-    empty grey band where its headings should be: a customer master on paper as
-    three unlabelled columns of text. The heading is not a control the reader can
-    press; it is the label the figures under it need.
-  */
-  th button {
-    display: inline-flex !important;
+  :is(main, .modal-layer) :is(a, .cell-link, .print-text) {
+    color: inherit !important;
   }
 
   /* The caret beside it is a control's state, and means nothing on a sheet. */
@@ -2283,13 +2446,21 @@
     display: none !important;
   }
 
+  /* A box keeps its place under its caption, and its edge goes light: with no room inside
+     it, what a job card says was printed over the names of what it says. */
   input,
-  select {
-    border: 0 !important;
-    padding: 0 !important;
+  select,
+  textarea {
+    border-color: #d1d5db !important;
     background: transparent !important;
     color: #000 !important;
     font-weight: 600;
+  }
+
+  /* In a table it is a figure like those above and below it. */
+  td :is(input, select, textarea) {
+    border: 0 !important;
+    padding: 0 !important;
   }
 
   /* A URL after every link is noise in a report — these are app routes, useless
@@ -2299,7 +2470,12 @@
   }
 }
 
-/* A row that scrolls sideways under a finger without a scrollbar across it. */
+/* Printed in its own colours, where a browser would leave the background out. */
+@utility print-color-exact {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 /* The sides themselves on a right-to-left page, where a cell takes its direction from
    its text and `start` would follow it to the other edge of the column. */
 @utility text-start {
@@ -2314,6 +2490,7 @@
   }
 }
 
+/* A row that scrolls sideways under a finger without a scrollbar across it. */
 @utility no-scrollbar {
   scrollbar-width: none;
 

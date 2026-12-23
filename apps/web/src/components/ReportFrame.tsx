@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -9,7 +9,10 @@ import { useMoney } from '@/lib/money';
 import { useMayTakeAway } from '@/lib/rights';
 import { useSession } from '@/stores/session';
 import { Dated } from '@/components/Dated';
+import { PrintedScope } from '@/components/PrintedScope';
 import { localMoment } from '@/lib/dates';
+import { readFilters, type PrintedFilter } from '@/lib/printedFilters';
+import { usePrinting } from '@/lib/usePrinting';
 
 /**
  * A screen's filters: open on a wide screen, folded behind a button on a phone.
@@ -122,7 +125,7 @@ export function ReportFrame<TData>({
   const { t } = useTranslation();
   const filters = useRef<HTMLDivElement>(null);
   const mayTakeAway = useMayTakeAway();
-  const period = useReportPeriod(filters, query.dataUpdatedAt);
+  const { period, applied } = useReportScope(filters, query.dataUpdatedAt);
 
   // Subscribed to, not read. The report body below is a function this calls, and the
   // `money` it uses inside reads the setting at call time — so this subscription is
@@ -188,6 +191,7 @@ export function ReportFrame<TData>({
       {banner}
 
       {controls && <FilterBar ref={filters}>{controls}</FilterBar>}
+      <PrintedScope filters={applied} said={subtitle} />
 
       {/*
         A refetch of a report that is already on screen shows a hairline rather than
@@ -482,20 +486,27 @@ export function BalanceBadge({
 */
 export { money, moneyAlways } from '@/lib/money';
 
+/** The days a report covers: a range, or the one it is as at. */
+interface ReportPeriod {
+  readonly from?: string;
+  readonly to?: string;
+  readonly asAt?: string;
+}
+
 /**
- * The period a report's figures are for, read from its own date filters at the moment
- * the figures arrived - so it names what was asked for, not what has since been typed
- * into the boxes and not yet applied. Two dates are a range, one is "as at".
+ * What a report's figures are for, read from its own filters at the moment the figures
+ * arrived - so it names what was asked for, not what has since been typed into the boxes
+ * and not yet applied. Of its dates, two are a range and one is "as at".
  */
-function useReportPeriod(
+function useReportScope(
   filters: React.RefObject<HTMLDivElement | null>,
   dataUpdatedAt: number,
-): { readonly from?: string; readonly to?: string; readonly asAt?: string } | null {
-  const [period, setPeriod] = useState<{
-    readonly from?: string;
-    readonly to?: string;
-    readonly asAt?: string;
-  } | null>(null);
+): {
+  readonly period: ReportPeriod | null;
+  readonly applied: readonly PrintedFilter[];
+} {
+  const [period, setPeriod] = useState<ReportPeriod | null>(null);
+  const [applied, setApplied] = useState<readonly PrintedFilter[]>([]);
 
   useEffect(() => {
     const dates = Array.from(
@@ -508,9 +519,10 @@ function useReportPeriod(
     setPeriod(
       first && second ? { from: first, to: second } : first ? { asAt: first } : null,
     );
+    setApplied(readFilters(filters.current));
   }, [filters, dataUpdatedAt]);
 
-  return period;
+  return { period, applied };
 }
 
 /**
@@ -522,15 +534,13 @@ function ReportFooter({
   period,
 }: {
   readonly title: string;
-  readonly period: {
-    readonly from?: string;
-    readonly to?: string;
-    readonly asAt?: string;
-  } | null;
+  readonly period: ReportPeriod | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const who = useSession((state) => state.displayName);
-  const [when] = useState(() => localMoment(new Date()));
+  // The time it is printed, not the time the screen was opened.
+  const printing = usePrinting();
+  const when = useMemo(() => localMoment(new Date()), [printing]);
 
   return (
     <footer className="report-footer">

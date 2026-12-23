@@ -270,7 +270,13 @@ function TransactionReportScreen({
           }))}
         />
       </div>
-      {showFilters && <Filters sales={sales} filters={filters} set={set} />}
+      {/* Still there while it narrows the report, though put away: what it is set to is
+          read from its boxes for the printed copy. */}
+      {(showFilters || filtered) && (
+        <div hidden={!showFilters}>
+          <Filters sales={sales} filters={filters} set={set} />
+        </div>
+      )}
     </div>
   );
 

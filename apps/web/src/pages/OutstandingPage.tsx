@@ -234,6 +234,28 @@ function BillWise({
         <p className="alert-warn text-sm">{t('outstanding.mixedCurrencies')}</p>
       )}
 
+      {/* What is open here is what prints, so the whole list opens at once. */}
+      {data.parties.length > 1 && (
+        <div className="no-print flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setOpen(new Set(data.parties.map((party) => party.ledgerId)))}
+            disabled={open.size === data.parties.length}
+            className="btn-secondary btn-xs"
+          >
+            {t('common.expandAll')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(new Set())}
+            disabled={open.size === 0}
+            className="btn-secondary btn-xs"
+          >
+            {t('common.collapseAll')}
+          </button>
+        </div>
+      )}
+
       <ul className="space-y-2">
         {data.parties.map((party) => {
           const expanded = open.has(party.ledgerId);
@@ -243,7 +265,7 @@ function BillWise({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => toggle(party.ledgerId)}
-                className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-start hover:bg-surface-2/60"
+                className="print-text flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-start hover:bg-surface-2/60"
               >
                 <span className="min-w-0 flex-1">
                   <span className="bidi-text block truncate font-medium text-ink">

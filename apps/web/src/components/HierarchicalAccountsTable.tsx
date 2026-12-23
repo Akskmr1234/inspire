@@ -544,7 +544,7 @@ export function HierarchicalAccountsTable({
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2">
                           <span
                             className={clsx(
-                              'inline-flex size-5 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
+                              'no-print inline-flex size-5 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
                               isHeadExpanded ? 'rotate-90' : 'rotate-0',
                             )}
                           >
@@ -601,7 +601,7 @@ export function HierarchicalAccountsTable({
                                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2">
                                   <span
                                     className={clsx(
-                                      'inline-flex size-4 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
+                                      'no-print inline-flex size-4 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
                                       isGroupExpanded ? 'rotate-90' : 'rotate-0',
                                     )}
                                   >
@@ -679,7 +679,7 @@ export function HierarchicalAccountsTable({
                                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2">
                                           <span
                                             className={clsx(
-                                              'inline-flex size-3.5 shrink-0 items-center justify-center rounded transition-transform text-ink-subtle hover:text-ink',
+                                              'no-print inline-flex size-3.5 shrink-0 items-center justify-center rounded transition-transform text-ink-subtle hover:text-ink',
                                               isLedgerExpanded ? 'rotate-90' : 'rotate-0',
                                               !opens && 'invisible',
                                             )}

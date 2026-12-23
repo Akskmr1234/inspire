@@ -4313,7 +4313,7 @@ function DocumentDialog({
                 {outcome}
                 {may('print') && (
                   <div className="flex items-center gap-2">
-                    <ModalButton onClick={() => setActiveTab('print')}>
+                    <ModalButton shortcut="print" onClick={() => setActiveTab('print')}>
                       <span className="inline-flex items-center gap-1.5">
                         <IconPrinter className="size-4" />
                         {t('sales.print')}

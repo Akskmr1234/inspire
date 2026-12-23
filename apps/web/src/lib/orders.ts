@@ -1,6 +1,7 @@
 import { request } from '@/lib/api';
 import { today } from '@/lib/dates';
 import type { PagedResult } from '@/lib/sales';
+import type { TaxHead } from '@/lib/taxReturns';
 
 /**
  * Purchase orders and sales orders.
@@ -110,7 +111,7 @@ export interface OrderLineDetail {
   readonly taxable: number;
   readonly tax: number;
   /** Its tax head by head, which is what says the rate it was agreed at. */
-  readonly components?: readonly { readonly percentage: number }[];
+  readonly components: readonly TaxHead[];
   /** How much of what is outstanding has moved on a note that nobody has billed yet. */
   readonly notedQuantity?: number;
 }

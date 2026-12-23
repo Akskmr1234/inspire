@@ -62,7 +62,7 @@ export function useConfirmedSave(): (save: () => void) => void {
 }
 
 /** The buttons that save: what makes a window an editor, and what asks first. */
-const SAVE_SHORTCUTS = new Set<string>(['save', 'draft', 'print']);
+const SAVE_SHORTCUTS = new Set<string>(['save', 'draft']);
 
 /** A window is an editor when it holds a form or a button that saves. */
 function isEditor(content: HTMLElement | null): boolean {
@@ -193,11 +193,11 @@ export function Modal({
     <Dialog.Root open modal={!docked} onOpenChange={(open) => !open && requestClose()}>
       <Dialog.Portal>
         {!docked && (
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
+          <Dialog.Overlay className="no-print fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
         )}
         <div
           className={clsx(
-            'fixed overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
+            'modal-layer fixed overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
             docked
               ? 'inset-y-0 end-0 start-0 z-40 p-0 lg:start-[var(--app-sidebar-width,0px)]'
               : 'inset-0 z-50 p-2 sm:p-4 md:p-6',

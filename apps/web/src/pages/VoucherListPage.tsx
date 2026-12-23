@@ -108,7 +108,7 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
         changeable(row) ? (
           <button
             type="button"
-            className="font-medium text-brand-700 hover:underline dark:text-brand-300"
+            className="print-text font-medium text-brand-700 hover:underline dark:text-brand-300"
             onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
           >
             {row.voucherNumber}

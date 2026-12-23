@@ -1238,7 +1238,7 @@ export function StockSummaryPage(): React.JSX.Element {
                 `/inventory/product-history?${new URLSearchParams({ productId: row.productId, from, to }).toString()}`,
               )
             }
-            className="text-start font-medium text-brand-700 hover:underline dark:text-brand-300"
+            className="print-text text-start font-medium text-brand-700 hover:underline dark:text-brand-300"
           >
             {row.productDescription}
           </button>

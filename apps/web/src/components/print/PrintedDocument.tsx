@@ -12,15 +12,35 @@ import {
 } from '@/lib/printing';
 import { quantityText } from '@/lib/quantity';
 
-/** How wide each paper prints, and the margin the page rule gives it. */
+/**
+ * How wide each paper prints, and the size the page rule gives it.
+ *
+ * A till roll is cut to the length of what is on it, which no page rule can say, so its
+ * page is whatever roll the printer has in it.
+ */
 export const PAPER: Readonly<
   Record<PaperSize, { readonly width: string; readonly page: string }>
 > = {
   A4: { width: '210mm', page: 'A4 portrait' },
   A5: { width: '148mm', page: 'A5 portrait' },
-  '80mm': { width: '80mm', page: '80mm auto' },
-  '58mm': { width: '58mm', page: '58mm auto' },
+  '80mm': { width: '80mm', page: 'auto' },
+  '58mm': { width: '58mm', page: 'auto' },
 };
+
+/**
+ * The white around what is printed. On a roll it is what the print head cannot reach -
+ * it prints 72 mm of an 80 mm roll and 48 mm of a 58 mm one - where the first letter of
+ * a line and the last digit of an amount were lost.
+ */
+const MARGIN: Readonly<Record<PaperSize, string>> = {
+  A4: 'p-[10mm]',
+  A5: 'p-[10mm]',
+  '80mm': 'px-[4mm] py-2',
+  '58mm': 'px-[5mm] py-2',
+};
+
+/** A column of figures, kept clear of the one before it: 2 at 1.50 read as 21.50. */
+const FIGURE = 'py-1 ps-2 text-end';
 
 const ROLL: readonly PaperSize[] = ['80mm', '58mm'];
 
@@ -140,14 +160,19 @@ export function PrintedDocument({
       className={clsx(
         'printed-document relative mx-auto bg-white text-black',
         FONT[template.style.fontScale],
-        roll ? 'p-2 font-mono leading-snug' : 'p-[10mm] leading-relaxed',
+        MARGIN[template.paper],
+        roll ? 'font-mono leading-snug' : 'leading-relaxed',
       )}
       style={{ width: PAPER[template.paper].width }}
     >
       {document.watermark && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          className={clsx(
+            'pointer-events-none absolute inset-0 flex items-center justify-center',
+            // On every page of a long document, not only the middle one.
+            !roll && 'printed-watermark',
+          )}
         >
           <span className="-rotate-30 text-center text-6xl font-black tracking-widest text-black/10 uppercase">
             {label(`printing.watermark.${document.watermark}`)}
@@ -227,7 +252,9 @@ export function PrintedDocument({
               'font-black tracking-wide uppercase',
               roll
                 ? 'text-[1.2em]'
-                : 'inline-block rounded px-3 py-1 text-[1.25em] text-white',
+                : // Printed as it is shown: a browser leaves colours out unless told not to,
+                  // and the title was faint grey on white.
+                  'inline-block rounded px-3 py-1 text-[1.25em] text-white print-color-exact',
             )}
             style={!roll ? { backgroundColor: accent } : undefined}
           >
@@ -330,21 +357,21 @@ export function PrintedDocument({
             >
               {!roll && <th className="w-6 py-1 text-start">#</th>}
               <th className="py-1 text-start">{label('printing.item')}</th>
-              <th className="py-1 text-end">{label('printing.quantity')}</th>
+              <th className={FIGURE}>{label('printing.quantity')}</th>
               {cols.unit && !roll && (
                 <th className="py-1 text-start ps-1">{label('printing.unit')}</th>
               )}
-              {cols.rate && <th className="py-1 text-end">{label('printing.rate')}</th>}
+              {cols.rate && <th className={FIGURE}>{label('printing.rate')}</th>}
               {cols.discount && !roll && (
-                <th className="py-1 text-end">{label('printing.discount')}</th>
+                <th className={FIGURE}>{label('printing.discount')}</th>
               )}
               {cols.taxPercent && !roll && document.mode === 'tax' && (
-                <th className="py-1 text-end">{label('printing.taxPercent')}</th>
+                <th className={FIGURE}>{label('printing.taxPercent')}</th>
               )}
               {cols.tax && document.mode === 'tax' && (
-                <th className="py-1 text-end">{label('printing.tax')}</th>
+                <th className={FIGURE}>{label('printing.tax')}</th>
               )}
-              <th className="py-1 text-end">{label('printing.amount')}</th>
+              <th className={FIGURE}>{label('printing.amount')}</th>
             </tr>
           </thead>
           <tbody>
@@ -393,7 +420,7 @@ export function PrintedDocument({
                     </div>
                   )}
                 </td>
-                <td className="py-1 text-end font-mono">
+                <td className={clsx(FIGURE, 'font-mono')}>
                   {quantityText(line.quantity)}
                   {line.free ? (
                     <div className="text-[0.85em]">
@@ -405,20 +432,20 @@ export function PrintedDocument({
                 </td>
                 {cols.unit && !roll && <td className="py-1 ps-1">{line.unit ?? ''}</td>}
                 {cols.rate && (
-                  <td className="py-1 text-end font-mono">{moneyAlways(line.rate)}</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{moneyAlways(line.rate)}</td>
                 )}
                 {cols.discount && !roll && (
-                  <td className="py-1 text-end font-mono">
+                  <td className={clsx(FIGURE, 'font-mono')}>
                     {line.discount > 0 ? moneyAlways(line.discount) : ''}
                   </td>
                 )}
                 {cols.taxPercent && !roll && document.mode === 'tax' && (
-                  <td className="py-1 text-end font-mono">{line.taxPercent}%</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{line.taxPercent}%</td>
                 )}
                 {cols.tax && document.mode === 'tax' && (
-                  <td className="py-1 text-end font-mono">{moneyAlways(line.tax)}</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{moneyAlways(line.tax)}</td>
                 )}
-                <td className="py-1 text-end font-mono font-semibold">
+                <td className={clsx(FIGURE, 'font-mono font-semibold')}>
                   {moneyAlways(line.total)}
                 </td>
               </tr>
@@ -439,8 +466,8 @@ export function PrintedDocument({
               style={{ borderColor: accent }}
             >
               <th className="py-1 text-start">{label('printing.account')}</th>
-              <th className="py-1 text-end">{label('printing.debit')}</th>
-              <th className="py-1 text-end">{label('printing.credit')}</th>
+              <th className={FIGURE}>{label('printing.debit')}</th>
+              <th className={FIGURE}>{label('printing.credit')}</th>
             </tr>
           </thead>
           <tbody>
@@ -463,10 +490,10 @@ export function PrintedDocument({
                     <div className="text-[0.85em]">{entry.narration}</div>
                   )}
                 </td>
-                <td className="py-1 text-end font-mono">
+                <td className={clsx(FIGURE, 'font-mono')}>
                   {entry.debit > 0 ? moneyAlways(entry.debit) : ''}
                 </td>
-                <td className="py-1 text-end font-mono">
+                <td className={clsx(FIGURE, 'font-mono')}>
                   {entry.credit > 0 ? moneyAlways(entry.credit) : ''}
                 </td>
               </tr>
@@ -478,7 +505,7 @@ export function PrintedDocument({
       {/* Totals */}
       <section
         className={clsx(
-          'mt-2 flex gap-4',
+          'mt-2 flex break-inside-avoid gap-4',
           roll
             ? 'flex-col border-t border-dashed border-black pt-1'
             : 'items-start justify-between',
@@ -573,7 +600,7 @@ export function PrintedDocument({
 
       {/* Terms, note and signatures */}
       {template.footer.terms.trim() !== '' && (
-        <section className="mt-3 text-[0.9em] whitespace-pre-line">
+        <section className="mt-3 break-inside-avoid text-[0.9em] whitespace-pre-line">
           <div className="font-bold uppercase opacity-70">{label('printing.terms')}</div>
           <div className="bidi-text">{template.footer.terms}</div>
         </section>
@@ -581,7 +608,7 @@ export function PrintedDocument({
 
       {template.show.signatures &&
         (template.footer.signatureLeft || template.footer.signatureRight) && (
-          <section className="mt-10 flex justify-between gap-6">
+          <section className="mt-10 flex break-inside-avoid justify-between gap-6">
             {[template.footer.signatureLeft, template.footer.signatureRight].map(
               (label, index) => (
                 <div key={`${label}-${String(index)}`} className="w-44 text-center">

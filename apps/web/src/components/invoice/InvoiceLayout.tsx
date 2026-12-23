@@ -108,7 +108,7 @@ export function InvoiceWindow({
     <Dialog.Root open modal={!docked} onOpenChange={(open) => !open && requestClose()}>
       <Dialog.Portal>
         {!docked && (
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md dark:bg-black/80" />
+          <Dialog.Overlay className="no-print fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md dark:bg-black/80" />
         )}
         <Dialog.Content
           aria-describedby={undefined}

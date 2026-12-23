@@ -8,13 +8,13 @@ import { Locked, LockedNotice } from '@/components/Locked';
 import { useSession } from '@/stores/session';
 import type { ApiError } from '@/lib/api';
 import {
-  PRINT_DOCUMENTS,
+  PRINT_KINDS,
   PRINT_MODES,
   profileFor,
   savePrintSetup,
   usePrintSetup,
-  type PrintDocumentType,
   type PrintJob,
+  type PrintKind,
   type PrintMode,
   type PrintProfile,
   type PrintSetup,
@@ -25,8 +25,9 @@ import {
 const RIGHT = 'printing:template:edit';
 
 /** Vouchers have no tax mode, so only one row each. */
-const MODES_FOR: Readonly<Record<PrintDocumentType, readonly PrintMode[]>> = {
+const MODES_FOR: Readonly<Record<PrintKind, readonly PrintMode[]>> = {
   salesInvoice: PRINT_MODES,
+  posBill: PRINT_MODES,
   salesReturn: PRINT_MODES,
   salesQuotation: PRINT_MODES,
   salesOrder: PRINT_MODES,
@@ -81,11 +82,7 @@ export function PrintSettingsPage(): React.JSX.Element {
     );
   }
 
-  const setProfile = (
-    type: PrintDocumentType,
-    mode: PrintMode,
-    profile: PrintProfile,
-  ): void => {
+  const setProfile = (type: PrintKind, mode: PrintMode, profile: PrintProfile): void => {
     setSaved(false);
     setDraft((current) =>
       current
@@ -128,7 +125,7 @@ export function PrintSettingsPage(): React.JSX.Element {
       */}
       <Locked right={RIGHT} className="space-y-3">
         <ul className="grid gap-3 lg:grid-cols-2">
-          {PRINT_DOCUMENTS.flatMap((type) =>
+          {PRINT_KINDS.flatMap((type) =>
             MODES_FOR[type].map((mode) => {
               const profile = profileFor(draft, type, mode);
 

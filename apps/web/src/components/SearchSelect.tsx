@@ -287,6 +287,8 @@ export function SearchSelect({
             }
             {...(label === undefined ? {} : { 'aria-label': label })}
             disabled={disabled}
+            // What is chosen, beside the words for it: "all branches" is a choice of none.
+            data-value={value}
             value={open ? query : (selected?.label ?? '')}
             placeholder={selected ? selected.label : (placeholder ?? t('common.choose'))}
             onFocus={openList}
@@ -331,7 +333,7 @@ export function SearchSelect({
             strokeLinejoin="round"
             aria-hidden="true"
             className={clsx(
-              'pointer-events-none absolute inset-y-0 end-2.5 my-auto size-4 transition-transform duration-200',
+              'no-print pointer-events-none absolute inset-y-0 end-2.5 my-auto size-4 transition-transform duration-200',
               open ? 'rotate-180 text-brand-600 dark:text-brand-400' : 'text-ink-subtle',
             )}
           >

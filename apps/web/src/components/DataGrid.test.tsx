@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import { blobText, setMatchingMedia, objectUrls } from '@/test/setup';
@@ -436,6 +436,63 @@ describe('the footer', () => {
     // Two boxes narrowing the same list by different rules is one more than
     // anybody can use, and neither said which was which.
     expect(screen.queryByPlaceholderText(/search all columns/i)).toBeNull();
+  });
+});
+
+describe('on its way to a printer', () => {
+  const many: readonly Row[] = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index),
+    code: `C-${String(index).padStart(3, '0')}`,
+    name: `Party ${String(index)}`,
+    amount: index,
+  }));
+  const goes = (moment: 'beforeprint' | 'afterprint'): void => {
+    act(() => {
+      window.dispatchEvent(new Event(moment));
+    });
+  };
+
+  it('has every row of the list, not the page of it on screen', () => {
+    render(
+      <DataGrid
+        gridKey="test"
+        rows={many}
+        columns={columns}
+        rowKey={(row) => row.id}
+        pageSize={25}
+      />,
+    );
+    expect(screen.queryByText('C-059')).toBeNull();
+
+    goes('beforeprint');
+    expect(screen.getByText('C-059')).toBeTruthy();
+    expect(screen.getByText('60 records')).toBeTruthy();
+
+    goes('afterprint');
+    expect(screen.queryByText('C-059')).toBeNull();
+    expect(screen.getByText(/1–25 of 60/)).toBeTruthy();
+  });
+
+  it('says what the list was narrowed by, which its boxes do not', () => {
+    render(
+      <DataGrid
+        gridKey="test"
+        rows={many}
+        columns={columns}
+        rowKey={(row) => row.id}
+        filters={
+          <label>
+            <input type="checkbox" checked readOnly /> Include withdrawn
+          </label>
+        }
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Search…'), { target: { value: 'Party 5' } });
+
+    goes('beforeprint');
+    expect(document.querySelector('.print-scope')?.textContent).toBe(
+      'Search: Party 5 · Include withdrawn',
+    );
   });
 });
 

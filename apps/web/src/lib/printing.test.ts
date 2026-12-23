@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseSetup,
+  printableOrder,
   printableSale,
+  profileFor,
   templateFor,
   withFirm,
   type PrintCompany,
   type TotalKey,
 } from '@/lib/printing';
 import type { CustomerSummary } from '@/lib/customers';
+import type { SalesOrderDetail } from '@/lib/orders';
 import type { SalesInvoiceDetail } from '@/lib/sales';
 
 const labels: Record<TotalKey, string> = {
@@ -167,6 +170,101 @@ describe('the tax a printed sale totals', () => {
       ['Taxable', 200],
       ['Tax', 36],
     ]);
+  });
+});
+
+describe('the tax a printed order states', () => {
+  const order = (components: readonly unknown[], tax: number): SalesOrderDetail =>
+    ({
+      header: {
+        number: 'SQ/1',
+        taxable: 6.5,
+        tax,
+        chargeTotal: 0,
+        roundingDifference: 0,
+        total: 6.5 + tax,
+      },
+      date: '2026-12-23',
+      customerLedgerId: 'c-1',
+      warehouseId: 'w-1',
+      mode: 1,
+      currency: 'QAR',
+      referenceNumber: null,
+      narration: null,
+      lines: [
+        {
+          lineNumber: 1,
+          productId: 'p-1',
+          quantity: 5,
+          rate: 1.4,
+          discount: 0.5,
+          taxable: 6.5,
+          tax,
+          components,
+        },
+      ],
+    }) as unknown as SalesOrderDetail;
+
+  it('is at the rate it was agreed at, not the rate its rounding comes to', () => {
+    const printed = printableOrder(
+      order([{ component: 1, percentage: 5, amount: 0.33 }], 0.33),
+      true,
+      lookups,
+      labels,
+    );
+
+    expect(printed.goods[0]?.taxPercent).toBe(5);
+    expect(printed.totals.map((row) => [row.label, row.amount])).toEqual([
+      ['Taxable', 6.5],
+      ['Tax', 0.33],
+    ]);
+  });
+
+  it('is each head by itself under GST, as on the bill it becomes', () => {
+    const printed = printableOrder(
+      order(
+        [
+          { component: 2, percentage: 9, amount: 0.59 },
+          { component: 3, percentage: 9, amount: 0.58 },
+        ],
+        1.17,
+      ),
+      false,
+      lookups,
+      labels,
+    );
+
+    expect(printed.goods[0]?.taxPercent).toBe(18);
+    expect(printed.totals.map((row) => [row.label, row.amount])).toEqual([
+      ['Taxable', 6.5],
+      ['CGST 9%', 0.59],
+      ['SGST 9%', 0.58],
+    ]);
+  });
+});
+
+describe('how a bill at the till prints', () => {
+  const invoices = { ...profileFor(parseSetup(null), 'salesInvoice', 'tax') };
+  const setup = {
+    ...parseSetup(null),
+    profiles: {
+      'salesInvoice.tax': { ...invoices, first: { ...invoices.first, copies: 3 } },
+    },
+  };
+
+  it('is however the sales invoices do, until it is set for itself', () => {
+    expect(profileFor(setup, 'posBill', 'tax').first.copies).toBe(3);
+
+    const own = {
+      ...setup,
+      profiles: { ...setup.profiles, 'posBill.tax': { ...invoices, preview: false } },
+    };
+
+    expect(profileFor(own, 'posBill', 'tax')).toMatchObject({
+      preview: false,
+      first: { copies: invoices.first.copies },
+    });
+    expect(profileFor(own, 'salesInvoice', 'tax').first.copies).toBe(3);
   });
 });
 
