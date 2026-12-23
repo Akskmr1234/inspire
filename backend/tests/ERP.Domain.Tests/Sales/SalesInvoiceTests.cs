@@ -93,6 +93,32 @@ public sealed class SalesInvoiceTests
     }
 
     [Fact]
+    public void Units_given_free_go_with_the_line_and_are_not_charged_for()
+    {
+        SalesInvoice invoice = Draft().Value;
+        UnitOfMeasure each = BaseUnit();
+
+        SalesInvoiceLine line = invoice
+            .AddLine(Stocked(each), each, 10m, 12m, 100m, Assessed(1_000m, 50m), freeQuantity: 2m)
+            .Value;
+
+        line.Quantity.ShouldBe(10m);
+        line.FreeQuantity.ShouldBe(2m);
+        line.StockQuantity.ShouldBe(12m);
+
+        // One of these free with every ten of those: a line with nothing to charge for.
+        invoice.AddLine(Stocked(each), each, 0m, 1m, 100m, Assessed(0m, 0m), freeQuantity: 1m)
+            .IsSuccess.ShouldBeTrue();
+
+        invoice.Total.Amount.ShouldBe(1_050m);
+
+        invoice.AddLine(Stocked(each), each, 1m, 1m, 100m, Assessed(100m, 0m), freeQuantity: -1m)
+            .Error.Code.ShouldBe("SalesInvoice.FreeQuantityNegative");
+        invoice.AddLine(Stocked(each), each, 0m, 0m, 100m, Assessed(0m, 0m))
+            .Error.Code.ShouldBe("SalesInvoice.QuantityNotPositive");
+    }
+
+    [Fact]
     public void A_negative_quantity_is_a_return_rather_than_a_sale()
     {
         SalesInvoice invoice = Draft().Value;
@@ -499,6 +525,21 @@ public sealed class SalesInvoiceTests
         invoice.AddLine(
             product, each, 2m, 2m, 100m, Assessed(200m, 10m),
             Lot(product, "BACKDATED", expiresOn: Date.AddDays(1)))
+            .IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_bill_for_a_delivery_note_charges_for_goods_that_have_expired_since()
+    {
+        // They went out with the note, which judged them on the day. Refusing the bill
+        // would leave goods a customer has already taken with nobody owing for them.
+        SalesInvoice bill = Draft().Value;
+        (Product product, UnitOfMeasure each) = Batched();
+        bill.BillDeliveryNote(StockDocumentId.NewId()).IsSuccess.ShouldBeTrue();
+
+        bill.AddLine(
+            product, each, 2m, 2m, 100m, Assessed(200m, 10m),
+            Lot(product, "OLD", expiresOn: Date.AddDays(-1)))
             .IsSuccess.ShouldBeTrue();
     }
 

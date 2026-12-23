@@ -53,10 +53,8 @@ public sealed class CancelVoucherCommandHandler
     : ICommandHandler<CancelVoucherCommand>, ICommandHandler<ReopenVoucherCommand>
 {
     private readonly IVoucherRepository _vouchers;
-    private readonly IBillRepository _bills;
-    private readonly IChequeRepository _cheques;
+    private readonly VoucherUndo _undo;
     private readonly ITenantContext _tenantContext;
-    private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     /// <summary>Initialises a new instance of the <see cref="CancelVoucherCommandHandler"/> class.</summary>
@@ -75,10 +73,8 @@ public sealed class CancelVoucherCommandHandler
         IUnitOfWork unitOfWork)
     {
         _vouchers = vouchers;
-        _bills = bills;
-        _cheques = cheques;
+        _undo = new VoucherUndo(bills, cheques, clock);
         _tenantContext = tenantContext;
-        _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
@@ -160,62 +156,21 @@ public sealed class CancelVoucherCommandHandler
         }
 
         // Every refusal before anything is touched.
-        IReadOnlyList<Bill> raised = await _bills.FindRaisedByAsync(voucher.Id, cancellationToken);
+        Result undoable = await _undo.CheckAsync(voucher, cancellationToken);
 
-        foreach (Bill bill in raised.Where(bill => bill.Status != BillStatus.Cancelled))
+        if (undoable.IsFailure)
         {
-            if (!bill.SettledAmount.IsZero)
-            {
-                return Result.Failure(Error.BusinessRule(
-                    "Bill.PartlySettled",
-                    $"Bill '{bill.BillNumber}', raised by '{voucher.Number}', has "
-                    + $"{bill.SettledAmount} settled against it. Cancel the vouchers that "
-                    + "settled it first."));
-            }
+            return undoable;
         }
 
-        IReadOnlyList<Cheque> cheques =
-            await _cheques.FindRecordedByAsync(voucher.Id, cancellationToken);
+        Result takenBack = await _undo.TakeBackAsync(
+            voucher,
+            reopen ? $"Voucher {voucher.Number} edited: {reason}" : reason,
+            cancellationToken);
 
-        Cheque? presented = cheques.FirstOrDefault(
-            cheque => cheque.Status is ChequeStatus.Deposited or ChequeStatus.Cleared);
-
-        if (presented is not null)
+        if (takenBack.IsFailure)
         {
-            return Result.Failure(Error.BusinessRule(
-                "Cheque.AlreadyPresented",
-                $"Cheque '{presented.ChequeNumber}' on '{voucher.Number}' has already gone "
-                + "to the bank. Bounce or reverse it from the cheque register instead."));
-        }
-
-        IReadOnlyList<Bill> settled = await _bills.FindAllocatedByAsync(voucher.Id, cancellationToken);
-
-        foreach (Bill bill in settled)
-        {
-            bill.ReleaseAllocationsFrom(voucher.Id);
-        }
-
-        foreach (Bill bill in raised.Where(bill => bill.Status != BillStatus.Cancelled))
-        {
-            Result withdrawn = bill.Cancel();
-
-            if (withdrawn.IsFailure)
-            {
-                return withdrawn;
-            }
-        }
-
-        string note = reopen ? $"Voucher {voucher.Number} edited: {reason}" : reason;
-        DateOnly today = DateOnly.FromDateTime(_clock.UtcNow.UtcDateTime);
-
-        foreach (Cheque cheque in cheques.Where(cheque => cheque.Status == ChequeStatus.Pending))
-        {
-            Result withdrawn = cheque.Cancel(note, today);
-
-            if (withdrawn.IsFailure)
-            {
-                return withdrawn;
-            }
+            return takenBack;
         }
 
         Result changed = reopen ? voucher.Reopen() : voucher.Cancel(reason);

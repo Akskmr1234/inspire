@@ -23,7 +23,8 @@ vi.mock('@/lib/api', async () => {
 
 const { DashboardCharts } = await import('@/components/DashboardCharts');
 const { request } = await import('@/lib/api');
-const { localDay, rangeOf } = await import('@/lib/dashboardCharts');
+const { rangeOf } = await import('@/lib/dashboardCharts');
+const { localDay } = await import('@/lib/dates');
 
 /** The paths the charts were asked for, in order. */
 const asked = (): string[] =>
@@ -107,6 +108,19 @@ describe('DashboardCharts', () => {
     ]) {
       expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
     }
+  });
+
+  it('takes what customers have on account off what they owe', async () => {
+    answer = { ...everything(), receivablesOnAccount: -250 };
+    renderPage(<DashboardCharts />);
+
+    const card = (
+      await screen.findByRole('heading', { name: 'What customers owe' })
+    ).closest('figure') as HTMLElement;
+    expect(card.textContent).toContain('750.00');
+    const row = within(card).getByText('On account').closest('li') as HTMLElement;
+    expect(row.textContent).toContain('-250.00');
+    expect(row.querySelector('[style*="width"]')).toBeNull();
   });
 
   it('leaves out a chart the reader may not read rather than drawing it flat', async () => {

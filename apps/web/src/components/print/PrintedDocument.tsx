@@ -10,16 +10,37 @@ import {
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { quantityText } from '@/lib/quantity';
 
-/** How wide each paper prints, and the margin the page rule gives it. */
+/**
+ * How wide each paper prints, and the size the page rule gives it.
+ *
+ * A till roll is cut to the length of what is on it, which no page rule can say, so its
+ * page is whatever roll the printer has in it.
+ */
 export const PAPER: Readonly<
   Record<PaperSize, { readonly width: string; readonly page: string }>
 > = {
   A4: { width: '210mm', page: 'A4 portrait' },
   A5: { width: '148mm', page: 'A5 portrait' },
-  '80mm': { width: '80mm', page: '80mm auto' },
-  '58mm': { width: '58mm', page: '58mm auto' },
+  '80mm': { width: '80mm', page: 'auto' },
+  '58mm': { width: '58mm', page: 'auto' },
 };
+
+/**
+ * The white around what is printed. On a roll it is what the print head cannot reach -
+ * it prints 72 mm of an 80 mm roll and 48 mm of a 58 mm one - where the first letter of
+ * a line and the last digit of an amount were lost.
+ */
+const MARGIN: Readonly<Record<PaperSize, string>> = {
+  A4: 'p-[10mm]',
+  A5: 'p-[10mm]',
+  '80mm': 'px-[4mm] py-2',
+  '58mm': 'px-[5mm] py-2',
+};
+
+/** A column of figures, kept clear of the one before it: 2 at 1.50 read as 21.50. */
+const FIGURE = 'py-1 ps-2 text-end';
 
 const ROLL: readonly PaperSize[] = ['80mm', '58mm'];
 
@@ -30,11 +51,21 @@ const FONT: Readonly<Record<PrintTemplate['style']['fontScale'], string>> = {
 };
 
 /**
- * Arabic on one line and the English beneath it.
+ * Arabic among English.
  *
- * The Arabic runs right to left inside its own span, so a column aligned to the end
- * keeps both lines under the same edge rather than flipping the Arabic to the other side.
+ * It runs right to left inside its own span, so a block aligned to one edge keeps it
+ * under that edge with the lines around it: said of the block itself, right to left
+ * also turned its alignment round, and the Arabic stood at the other side.
  */
+function Arabic({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
+  return (
+    <span dir="rtl" lang="ar" className="font-sans">
+      {children}
+    </span>
+  );
+}
+
+/** Arabic on one line and the English beneath it. */
 function Both({
   ar,
   en,
@@ -48,12 +79,12 @@ function Both({
     <>
       {ar ? (
         <div className={className}>
-          <span dir="rtl" lang="ar" className="font-sans">
-            {ar}
-          </span>
+          <Arabic>{ar}</Arabic>
         </div>
       ) : null}
-      <div className={className}>{en}</div>
+      <div className={className}>
+        <bdi>{en}</bdi>
+      </div>
     </>
   );
 }
@@ -92,20 +123,26 @@ export function PrintedDocument({
   const label = (key: string): React.ReactNode =>
     bilingual ? <Both ar={ar(key)} en={en(key)} /> : t(key);
 
-  /** A label with its value: the Arabic label over the English one and the value. */
+  /**
+   * A label with its value: the Arabic label over the English one and the value.
+   *
+   * The value is set apart from the words around it: after an Arabic label a date was
+   * printed back to front, the day where the year belongs. So is every line below that
+   * somebody typed, an English one on an Arabic bill having its full stop in front.
+   */
   const labelled = (key: string, value: React.ReactNode): React.ReactNode =>
     bilingual ? (
       <Both
         ar={ar(key)}
         en={
           <>
-            {en(key)}: {value}
+            {en(key)}: <bdi>{value}</bdi>
           </>
         }
       />
     ) : (
       <div>
-        {t(key)}: {value}
+        {t(key)}: <bdi>{value}</bdi>
       </div>
     );
   const roll = ROLL.includes(template.paper);
@@ -123,14 +160,19 @@ export function PrintedDocument({
       className={clsx(
         'printed-document relative mx-auto bg-white text-black',
         FONT[template.style.fontScale],
-        roll ? 'p-2 font-mono leading-snug' : 'p-[10mm] leading-relaxed',
+        MARGIN[template.paper],
+        roll ? 'font-mono leading-snug' : 'leading-relaxed',
       )}
       style={{ width: PAPER[template.paper].width }}
     >
       {document.watermark && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          className={clsx(
+            'pointer-events-none absolute inset-0 flex items-center justify-center',
+            // On every page of a long document, not only the middle one.
+            !roll && 'printed-watermark',
+          )}
         >
           <span className="-rotate-30 text-center text-6xl font-black tracking-widest text-black/10 uppercase">
             {label(`printing.watermark.${document.watermark}`)}
@@ -165,23 +207,27 @@ export function PrintedDocument({
           )}
           <div>
             {bilingual && company.nameArabic && (
-              <div dir="rtl" className="text-[1.3em] font-black">
-                {company.nameArabic}
+              <div className="text-[1.3em] font-black">
+                <Arabic>{company.nameArabic}</Arabic>
               </div>
             )}
             {company.name && (
-              <div className="text-[1.5em] font-black">{company.name}</div>
+              <div className="text-[1.5em] font-black">
+                <bdi>{company.name}</bdi>
+              </div>
             )}
             {!bilingual && company.nameArabic && (
-              <div dir="rtl" className="font-semibold">
-                {company.nameArabic}
+              <div className="font-semibold">
+                <Arabic>{company.nameArabic}</Arabic>
               </div>
             )}
             {company.details
               .split('\n')
               .filter((line) => line.trim() !== '')
               .map((line) => (
-                <div key={line}>{line}</div>
+                <div key={line}>
+                  <bdi>{line}</bdi>
+                </div>
               ))}
             {company.taxNumber &&
               labelled(
@@ -197,8 +243,8 @@ export function PrintedDocument({
           )}
         >
           {bilingual && (
-            <div dir="rtl" lang="ar" className="text-[1.2em] font-black">
-              {ar(`printing.titles.${document.type}.${document.mode}`)}
+            <div className="text-[1.2em] font-black">
+              <Arabic>{ar(`printing.titles.${document.type}.${document.mode}`)}</Arabic>
             </div>
           )}
           <div
@@ -206,24 +252,42 @@ export function PrintedDocument({
               'font-black tracking-wide uppercase',
               roll
                 ? 'text-[1.2em]'
-                : 'inline-block rounded px-3 py-1 text-[1.25em] text-white',
+                : // Printed as it is shown: a browser leaves colours out unless told not to,
+                  // and the title was faint grey on white.
+                  'inline-block rounded px-3 py-1 text-[1.25em] text-white print-color-exact',
             )}
             style={!roll ? { backgroundColor: accent } : undefined}
           >
-            {title}
+            <bdi>{title}</bdi>
           </div>
           {!bilingual && template.show.arabicTitle && arabic && (
-            <div dir="rtl" className="font-semibold">
-              {arabic}
+            <div className="font-semibold">
+              <Arabic>{arabic}</Arabic>
             </div>
           )}
           <div className={clsx(roll ? '' : 'mt-2', 'font-mono')}>
             {labelled('printing.number', <b>{document.number}</b>)}
           </div>
           <div className="font-mono">{labelled('printing.date', document.date)}</div>
-          {template.show.reference && document.reference && (
+          {/* A sale with no reference of its own takes its number, which is above already;
+              a return's is often the number of its sale, which is below. */}
+          {template.show.reference &&
+            document.reference &&
+            document.reference !== document.number &&
+            document.reference !== document.against?.number && (
+              <div className="font-mono">
+                {labelled('printing.reference', document.reference)}
+              </div>
+            )}
+          {/* Not a matter of layout: a credit note has to say which bill it takes from. */}
+          {document.against && (
             <div className="font-mono">
-              {labelled('printing.reference', document.reference)}
+              {labelled(
+                'printing.against',
+                [document.against.number, document.against.date]
+                  .filter(Boolean)
+                  .join(' · '),
+              )}
             </div>
           )}
         </div>
@@ -250,10 +314,16 @@ export function PrintedDocument({
                   en={document.party.name}
                 />
               ) : (
-                <div className="font-bold">{document.party.name}</div>
+                <div className="font-bold">
+                  <bdi>{document.party.name}</bdi>
+                </div>
               )}
               {template.show.partyAddress &&
-                document.party.lines.map((line) => <div key={line}>{line}</div>)}
+                document.party.lines.map((line) => (
+                  <div key={line}>
+                    <bdi>{line}</bdi>
+                  </div>
+                ))}
               {template.show.partyTaxNumber &&
                 document.party.taxNumber &&
                 labelled('printing.taxNumber', document.party.taxNumber)}
@@ -264,7 +334,9 @@ export function PrintedDocument({
               <div className="text-[0.85em] font-bold tracking-wider uppercase opacity-70">
                 {label('printing.warehouse')}
               </div>
-              <div>{warehouse}</div>
+              <div>
+                <bdi>{warehouse}</bdi>
+              </div>
             </div>
           )}
         </section>
@@ -285,21 +357,21 @@ export function PrintedDocument({
             >
               {!roll && <th className="w-6 py-1 text-start">#</th>}
               <th className="py-1 text-start">{label('printing.item')}</th>
-              <th className="py-1 text-end">{label('printing.quantity')}</th>
+              <th className={FIGURE}>{label('printing.quantity')}</th>
               {cols.unit && !roll && (
                 <th className="py-1 text-start ps-1">{label('printing.unit')}</th>
               )}
-              {cols.rate && <th className="py-1 text-end">{label('printing.rate')}</th>}
+              {cols.rate && <th className={FIGURE}>{label('printing.rate')}</th>}
               {cols.discount && !roll && (
-                <th className="py-1 text-end">{label('printing.discount')}</th>
+                <th className={FIGURE}>{label('printing.discount')}</th>
               )}
               {cols.taxPercent && !roll && document.mode === 'tax' && (
-                <th className="py-1 text-end">{label('printing.taxPercent')}</th>
+                <th className={FIGURE}>{label('printing.taxPercent')}</th>
               )}
               {cols.tax && document.mode === 'tax' && (
-                <th className="py-1 text-end">{label('printing.tax')}</th>
+                <th className={FIGURE}>{label('printing.tax')}</th>
               )}
-              <th className="py-1 text-end">{label('printing.amount')}</th>
+              <th className={FIGURE}>{label('printing.amount')}</th>
             </tr>
           </thead>
           <tbody>
@@ -325,29 +397,55 @@ export function PrintedDocument({
                   {template.show.productCode && line.code && (
                     <div className="font-mono text-[0.85em] opacity-70">{line.code}</div>
                   )}
+                  {template.show.batch && line.batch && (
+                    <div className="text-[0.85em]">
+                      {labelled(
+                        'printing.batch',
+                        <>
+                          <span className="font-mono">{line.batch}</span>
+                          {line.expiresOn && (
+                            <>
+                              {' · '}
+                              {(bilingual ? en : t)('printing.expires')}{' '}
+                              <span className="font-mono">{line.expiresOn}</span>
+                            </>
+                          )}
+                        </>,
+                      )}
+                    </div>
+                  )}
                   {template.show.serials && line.serials.length > 0 && (
                     <div className="font-mono text-[0.85em]">
                       {labelled('printing.serials', line.serials.join(', '))}
                     </div>
                   )}
                 </td>
-                <td className="py-1 text-end font-mono">{line.quantity}</td>
+                <td className={clsx(FIGURE, 'font-mono')}>
+                  {quantityText(line.quantity)}
+                  {line.free ? (
+                    <div className="text-[0.85em]">
+                      {(bilingual ? en : t)('sales.plusFree', {
+                        quantity: quantityText(line.free),
+                      })}
+                    </div>
+                  ) : null}
+                </td>
                 {cols.unit && !roll && <td className="py-1 ps-1">{line.unit ?? ''}</td>}
                 {cols.rate && (
-                  <td className="py-1 text-end font-mono">{moneyAlways(line.rate)}</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{moneyAlways(line.rate)}</td>
                 )}
                 {cols.discount && !roll && (
-                  <td className="py-1 text-end font-mono">
+                  <td className={clsx(FIGURE, 'font-mono')}>
                     {line.discount > 0 ? moneyAlways(line.discount) : ''}
                   </td>
                 )}
                 {cols.taxPercent && !roll && document.mode === 'tax' && (
-                  <td className="py-1 text-end font-mono">{line.taxPercent}%</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{line.taxPercent}%</td>
                 )}
                 {cols.tax && document.mode === 'tax' && (
-                  <td className="py-1 text-end font-mono">{moneyAlways(line.tax)}</td>
+                  <td className={clsx(FIGURE, 'font-mono')}>{moneyAlways(line.tax)}</td>
                 )}
-                <td className="py-1 text-end font-mono font-semibold">
+                <td className={clsx(FIGURE, 'font-mono font-semibold')}>
                   {moneyAlways(line.total)}
                 </td>
               </tr>
@@ -368,8 +466,8 @@ export function PrintedDocument({
               style={{ borderColor: accent }}
             >
               <th className="py-1 text-start">{label('printing.account')}</th>
-              <th className="py-1 text-end">{label('printing.debit')}</th>
-              <th className="py-1 text-end">{label('printing.credit')}</th>
+              <th className={FIGURE}>{label('printing.debit')}</th>
+              <th className={FIGURE}>{label('printing.credit')}</th>
             </tr>
           </thead>
           <tbody>
@@ -392,10 +490,10 @@ export function PrintedDocument({
                     <div className="text-[0.85em]">{entry.narration}</div>
                   )}
                 </td>
-                <td className="py-1 text-end font-mono">
+                <td className={clsx(FIGURE, 'font-mono')}>
                   {entry.debit > 0 ? moneyAlways(entry.debit) : ''}
                 </td>
-                <td className="py-1 text-end font-mono">
+                <td className={clsx(FIGURE, 'font-mono')}>
                   {entry.credit > 0 ? moneyAlways(entry.credit) : ''}
                 </td>
               </tr>
@@ -407,7 +505,7 @@ export function PrintedDocument({
       {/* Totals */}
       <section
         className={clsx(
-          'mt-2 flex gap-4',
+          'mt-2 flex break-inside-avoid gap-4',
           roll
             ? 'flex-col border-t border-dashed border-black pt-1'
             : 'items-start justify-between',
@@ -439,7 +537,13 @@ export function PrintedDocument({
                 <span className="text-[0.85em] font-bold uppercase opacity-70">
                   {t('printing.inWords')}:
                 </span>{' '}
-                <i>{currency.words(document.grandTotal, document.currency)}</i>
+                <i>
+                  <bdi>
+                    {i18n.dir() === 'rtl'
+                      ? currency.wordsArabic(document.grandTotal, document.currency)
+                      : currency.words(document.grandTotal, document.currency)}
+                  </bdi>
+                </i>
               </div>
             ))}
           {template.show.narration &&
@@ -465,7 +569,7 @@ export function PrintedDocument({
                 <span className="text-[0.85em] font-bold uppercase opacity-70">
                   {t('printing.narration')}:
                 </span>{' '}
-                <span className="whitespace-pre-line">{document.narration}</span>
+                <bdi className="whitespace-pre-line">{document.narration}</bdi>
               </div>
             ))}
         </div>
@@ -496,19 +600,23 @@ export function PrintedDocument({
 
       {/* Terms, note and signatures */}
       {template.footer.terms.trim() !== '' && (
-        <section className="mt-3 text-[0.9em] whitespace-pre-line">
+        <section className="mt-3 break-inside-avoid text-[0.9em] whitespace-pre-line">
           <div className="font-bold uppercase opacity-70">{label('printing.terms')}</div>
-          {template.footer.terms}
+          <div className="bidi-text">{template.footer.terms}</div>
         </section>
       )}
 
       {template.show.signatures &&
         (template.footer.signatureLeft || template.footer.signatureRight) && (
-          <section className="mt-10 flex justify-between gap-6">
+          <section className="mt-10 flex break-inside-avoid justify-between gap-6">
             {[template.footer.signatureLeft, template.footer.signatureRight].map(
               (label, index) => (
                 <div key={`${label}-${String(index)}`} className="w-44 text-center">
-                  {label && <div className="border-t border-black pt-1">{label}</div>}
+                  {label && (
+                    <div className="border-t border-black pt-1">
+                      <bdi>{label}</bdi>
+                    </div>
+                  )}
                 </div>
               ),
             )}
@@ -522,7 +630,7 @@ export function PrintedDocument({
             roll && 'border-t border-dashed border-black pt-1',
           )}
         >
-          {template.footer.note}
+          <bdi>{template.footer.note}</bdi>
         </footer>
       )}
     </div>

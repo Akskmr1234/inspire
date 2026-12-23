@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import '@/i18n';
@@ -113,6 +113,87 @@ describe('SearchSelect', () => {
     await user.keyboard('{ArrowDown}{Enter}');
 
     expect(onChange).toHaveBeenCalledWith('p2');
+  });
+
+  it('keeps the choice already made when Enter is pressed on it', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Picker onChange={onChange} initial="p3" />);
+
+    const box = screen.getByRole('combobox', { name: 'Product' });
+    await user.click(box);
+    expect(box.getAttribute('aria-activedescendant')).toBe(
+      screen.getByRole('option', { name: /B-100/ }).id,
+    );
+    await user.keyboard('{Enter}');
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect((box as HTMLInputElement).value).toBe('B-100 — A4 copier paper');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('puts the code typed before names that only mention it', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <SearchSelect
+        value=""
+        onChange={onChange}
+        label="Product"
+        options={[
+          { value: 'gift', label: 'GIFTBOX — Gift box: lotion and soap' },
+          { value: 'big', label: 'LOTION-L — Body lotion 1 l' },
+          { value: 'lotion', label: 'LOTION — Body lotion 200ml' },
+        ]}
+      />,
+    );
+
+    await user.type(screen.getByRole('combobox', { name: 'Product' }), 'lotion');
+
+    expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual([
+      'LOTION — Body lotion 200ml',
+      'LOTION-L — Body lotion 1 l',
+      'GIFTBOX — Gift box: lotion and soap',
+    ]);
+
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith('lotion');
+  });
+
+  it('chooses the match, not nothing, when an optional field is searched', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <SearchSelect
+        value=""
+        onChange={onChange}
+        options={options}
+        label="Product"
+        clearable
+        placeholder="No product"
+      />,
+    );
+
+    await user.type(screen.getByRole('combobox', { name: 'Product' }), 'copier{Enter}');
+
+    expect(onChange).toHaveBeenCalledWith('p3');
+  });
+
+  it('does not submit the form it is in, whether or not anything matches', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Picker />
+        <button type="submit">Save</button>
+      </form>,
+    );
+
+    await user.type(screen.getByRole('combobox', { name: 'Product' }), 'zzz{Enter}');
+    await user.clear(screen.getByRole('combobox', { name: 'Product' }));
+    await user.keyboard('{Enter}');
+
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('closes its own list on Escape, and leaves the dialog around it open', async () => {
@@ -250,6 +331,19 @@ describe('where the list is drawn', () => {
 });
 
 describe('opening it again', () => {
+  it('stays open when the page sees the focus that opened it', async () => {
+    const user = userEvent.setup();
+    render(<Picker />);
+
+    await user.tab();
+    const box = screen.getByRole('combobox', { name: 'Product' });
+    // In a browser the popover is listening before the event has finished its way up.
+    fireEvent.focusIn(box);
+    fireEvent.pointerDown(box);
+
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+  });
+
   it('reopens on a click, having been shut with Escape', async () => {
     const user = userEvent.setup();
     render(<Picker />);

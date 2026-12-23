@@ -627,6 +627,27 @@ public abstract class PurchaseInvoice
         return Result.Success(line);
     }
 
+    /// <summary>Records the batch each line's goods went into, once the receipt has said.</summary>
+    /// <param name="numbers">The batch numbers, by line number.</param>
+    /// <remarks>
+    /// Fills the lines that named none, and only those: a number somebody typed is what the
+    /// carton says. Written back so the bill prints the batch, a return of the goods can name
+    /// it, and correcting the purchase receives into the same batch rather than opening
+    /// another.
+    /// </remarks>
+    public void NameBatches(IReadOnlyDictionary<int, string> numbers)
+    {
+        ArgumentNullException.ThrowIfNull(numbers);
+
+        foreach (PurchaseInvoiceLine line in _lines)
+        {
+            if (line.BatchNumber is null && numbers.TryGetValue(line.LineNumber, out string? number))
+            {
+                line.NameBatch(number);
+            }
+        }
+    }
+
     /// <summary>Adds a charge beside the goods: freight, insurance, a discount.</summary>
     /// <param name="mapping">The charge, from the firm's matrix.</param>
     /// <param name="amount">What it comes to. Always positive; the mapping decides the sign.</param>
@@ -917,7 +938,9 @@ public abstract class PurchaseInvoice
     }
 
     /// <summary>Names what the posting produced: the receipt, the bill and the journal.</summary>
-    /// <param name="stockDocumentId">The stock document the goods moved on.</param>
+    /// <param name="stockDocumentId">
+    /// The stock document the goods moved on, or null where nothing bought is kept in stock.
+    /// </param>
     /// <param name="billId">
     /// The bill now owed to the supplier, where one was raised. A return raises none - it
     /// debits an existing debt rather than creating one.
@@ -931,7 +954,7 @@ public abstract class PurchaseInvoice
     /// to overwrite the first.
     /// </remarks>
     public Result RecordPosting(
-        StockDocumentId stockDocumentId,
+        StockDocumentId? stockDocumentId,
         BillId? billId,
         VoucherId journalVoucherId)
     {
@@ -1088,7 +1111,13 @@ public abstract class PurchaseInvoice
     }
 
     /// <summary>Checks the batch and units a line names against what the product needs.</summary>
-    private static Result EnsureTrackingMatches(
+    /// <remarks>
+    /// A purchase may leave the batch blank: the goods are new, and the receipt gives them
+    /// the product's next number when it posts (see <see cref="NameBatches"/>). A return may
+    /// not - it sends back goods that already have a lot, and only somebody holding them can
+    /// say which.
+    /// </remarks>
+    private Result EnsureTrackingMatches(
         Product product,
         string? batchNumber,
         DateOnly? expiresOn,
@@ -1097,12 +1126,12 @@ public abstract class PurchaseInvoice
     {
         bool batched = !string.IsNullOrWhiteSpace(batchNumber);
 
-        if (product.TracksBatches && !batched)
+        if (IsReturn && product.TracksBatches && !batched)
         {
             return Result.Failure(Error.Validation(
                 "PurchaseInvoice.BatchRequired",
                 $"'{product.Code}' is tracked in batches, so the line must say which batch "
-                + "arrived."));
+                + "is going back."));
         }
 
         if (batched && !product.TracksBatches)
@@ -1112,11 +1141,12 @@ public abstract class PurchaseInvoice
                 $"'{product.Code}' is not tracked in batches."));
         }
 
-        if (expiresOn is not null && !batched)
+        if (expiresOn is not null && !product.TracksBatches)
         {
             return Result.Failure(Error.Validation(
                 "PurchaseInvoice.ExpiryWithoutBatch",
-                "An expiry date belongs to a batch, and this line names none."));
+                $"An expiry date belongs to a batch, and '{product.Code}' is not tracked in "
+                + "batches."));
         }
 
         List<string> serials = [.. (serialNumbers ?? []).Where(

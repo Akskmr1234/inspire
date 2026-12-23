@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
@@ -86,6 +87,7 @@ public sealed class CancelPurchaseInvoiceCommandHandler
     private readonly ISerialNumberRepository _serials;
     private readonly IBillRepository _bills;
     private readonly IVoucherRepository _vouchers;
+    private readonly VoucherUndo _voucherUndo;
     private readonly IFirmRepository _firms;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
@@ -108,6 +110,7 @@ public sealed class CancelPurchaseInvoiceCommandHandler
     /// <param name="financialYears">The financial-year repository.</param>
     /// <param name="bills">The bill repository.</param>
     /// <param name="vouchers">The voucher repository.</param>
+    /// <param name="cheques">The cheque repository.</param>
     /// <param name="firms">The firm repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock.</param>
@@ -127,6 +130,7 @@ public sealed class CancelPurchaseInvoiceCommandHandler
         IFinancialYearRepository financialYears,
         IBillRepository bills,
         IVoucherRepository vouchers,
+        IChequeRepository cheques,
         IFirmRepository firms,
         ITenantContext tenantContext,
         IClock clock,
@@ -141,11 +145,12 @@ public sealed class CancelPurchaseInvoiceCommandHandler
         _serials = serials;
         _bills = bills;
         _vouchers = vouchers;
+        _voucherUndo = new VoucherUndo(bills, cheques, clock);
         _firms = firms;
         _tenantContext = tenantContext;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, stockLedger);
+        _poster = new StockPoster(balances, batchBalances, serials, stockLedger);
         _stockJournal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 
@@ -211,6 +216,19 @@ public sealed class CancelPurchaseInvoiceCommandHandler
         // back a half-done cancellation anyway, but an aggregate left cancelled in memory
         // after a refusal is a trap for whatever reads it next - and the check that
         // matters most here, whether the firm has already paid, is a read.
+        //
+        // Goods a return sent back have left the shelf already, and undoing the purchase
+        // would take them off it again. The bill does not show it where they were paid for in
+        // cash.
+        if (!invoice.IsReturn
+            && await _invoices.ReturnsOfAsync(invoice.Id, cancellationToken) is [{ } goodsBack, ..])
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseInvoice.HasReturns",
+                $"Goods from '{invoice.Number}' went back on '{goodsBack.Number}'. Cancel that "
+                + (reopen ? "return first, then edit the purchase." : "return first.")));
+        }
+
         Result<Bill?> bill = await FindBillAsync(invoice, cancellationToken);
 
         if (bill.IsFailure)
@@ -244,6 +262,23 @@ public sealed class CancelPurchaseInvoiceCommandHandler
                     : "Raise a purchase return instead, which leaves the payment where it was made.")));
         }
 
+        // Somebody may have corrected the payment by hand since: to take in another bill, or
+        // to say it was paid by cheque.
+        if (ownPayment is { Status: not VoucherStatus.Cancelled })
+        {
+            Result ownMoney = VoucherUndo.CheckOnlyFor(
+                ownPayment, ownSettlement, invoice.Number, reopen ? "edit" : "cancel");
+
+            Result undoable = ownMoney.IsFailure
+                ? ownMoney
+                : await _voucherUndo.CheckAsync(ownPayment, cancellationToken);
+
+            if (undoable.IsFailure)
+            {
+                return undoable;
+            }
+        }
+
         if (reopen && invoice.Status != PurchaseInvoiceStatus.Posted)
         {
             return Result.Failure(Error.BusinessRule(
@@ -258,14 +293,12 @@ public sealed class CancelPurchaseInvoiceCommandHandler
             return cancelled;
         }
 
-        if (ownPayment is not null)
+        if (ownPayment is { Status: not VoucherStatus.Cancelled })
         {
-            bill.Value?.ReleaseAllocationsFrom(ownPayment.Id);
+            string why = $"Purchase {invoice.Number} {(reopen ? "edited" : "cancelled")}: {reason}";
 
-            string undone = reopen ? "edited" : "cancelled";
-            Result unpaid = ownPayment.Status == VoucherStatus.Cancelled
-                ? Result.Success()
-                : ownPayment.Cancel($"Purchase {invoice.Number} {undone}: {reason}");
+            Result takenBack = await _voucherUndo.TakeBackAsync(ownPayment, why, cancellationToken);
+            Result unpaid = takenBack.IsFailure ? takenBack : ownPayment.Cancel(why);
 
             if (unpaid.IsFailure)
             {
@@ -352,29 +385,9 @@ public sealed class CancelPurchaseInvoiceCommandHandler
             return Result.Success();
         }
 
-        Dictionary<PurchaseOrderLineId, decimal> released = [];
-
-        foreach (PurchaseInvoiceLine line in invoice.Lines)
-        {
-            decimal remaining = line.Quantity;
-
-            foreach (PurchaseOrderLine candidate in order.Lines
-                .Where(candidate => candidate.ProductId == line.ProductId
-                    && candidate.InvoicedQuantity > 0m))
-            {
-                if (remaining <= 0m)
-                {
-                    break;
-                }
-
-                decimal taken = Math.Min(remaining, candidate.InvoicedQuantity);
-
-                released[candidate.Id] = released.GetValueOrDefault(candidate.Id) + taken;
-                remaining -= taken;
-            }
-        }
-
-        order.ReleaseInvoiced(released);
+        order.ReleaseInvoiced(PurchaseOrderBilling.GivenBack(
+            order,
+            await _invoices.BilledFromOrderAsync(orderId, invoice.Id, cancellationToken)));
 
         return Result.Success();
     }

@@ -154,8 +154,8 @@ public sealed record ProductRates(
         {
             return Result.Failure<ProductRates>(Error.Validation(
                 "Product.RetailAboveMrp",
-                $"A retail rate of {retailRate} exceeds the maximum retail price of " +
-                $"{maximumRetailPrice}. The MRP is a printed ceiling, not a suggestion."));
+                $"A retail rate of {retailRate:0.00####} exceeds the maximum retail price of " +
+                $"{maximumRetailPrice:0.00####}. The MRP is a printed ceiling, not a suggestion."));
         }
 
         return Result.Success(new ProductRates(

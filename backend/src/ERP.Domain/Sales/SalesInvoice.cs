@@ -230,10 +230,14 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// Zero for a sale on account. Less than the total is a part payment, with the rest
     /// left outstanding on the bill; never more, because change handed back is not money
     /// the firm received.
+    /// <para>
+    /// On a return the money goes the other way: this is what was handed back to the
+    /// customer with it, and the rest of the credit stays on their account.
+    /// </para>
     /// </remarks>
     public decimal AmountReceived { get; private set; }
 
-    /// <summary>Gets the cash or bank account the payment went into.</summary>
+    /// <summary>Gets the cash or bank account the payment went into, or a refund came out of.</summary>
     public LedgerId? ReceivedIntoLedgerId { get; private set; }
 
     /// <summary>Gets the payment's own reference: an online payment's transaction ID.</summary>
@@ -247,7 +251,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// </remarks>
     public string? OnlinePaymentType { get; private set; }
 
-    /// <summary>Gets the receipt posting raised for the payment, if there was one.</summary>
+    /// <summary>
+    /// Gets the receipt posting raised for the payment, or the payment it raised for a
+    /// return's refund, if there was one.
+    /// </summary>
     public VoucherId? ReceiptVoucherId { get; private set; }
 
     /// <summary>Gets the employee who made the sale, where one is recorded.</summary>
@@ -597,13 +604,19 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// <summary>Adds a line to a draft invoice.</summary>
     /// <param name="product">The product sold.</param>
     /// <param name="unit">The unit the quantity is entered in.</param>
-    /// <param name="quantity">How much, in that unit.</param>
-    /// <param name="stockQuantity">The same quantity in the product's stock unit.</param>
+    /// <param name="quantity">How much is charged for, in that unit.</param>
+    /// <param name="stockQuantity">
+    /// Everything that moves, charged for and free, in the product's stock unit.
+    /// </param>
     /// <param name="rate">What one entered unit is sold at.</param>
     /// <param name="assessment">What the tax engine made of the line.</param>
     /// <param name="batch">The batch sold, where the product is batched.</param>
     /// <param name="serials">The units sold, where the product is serialised.</param>
     /// <param name="discount">What was taken off the line before tax.</param>
+    /// <param name="freeQuantity">
+    /// What goes with it for nothing, in the entered unit. A line may be free altogether:
+    /// one of these with every two of those.
+    /// </param>
     /// <returns>The line, or the reason it was refused.</returns>
     /// <remarks>
     /// The conversion and the tax both arrive computed, for the same reason: they belong
@@ -620,7 +633,8 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         TaxAssessment assessment,
         Batch? batch = null,
         IReadOnlyCollection<SerialNumber>? serials = null,
-        decimal discount = 0m)
+        decimal discount = 0m,
+        decimal freeQuantity = 0m)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(unit);
@@ -639,7 +653,13 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
                 "SalesInvoice.ProductNotInFirm", $"'{product.Code}' belongs to another firm."));
         }
 
-        if (quantity <= 0m || stockQuantity <= 0m)
+        if (freeQuantity < 0m)
+        {
+            return Result.Failure<SalesInvoiceLine>(Error.Validation(
+                "SalesInvoice.FreeQuantityNegative", "A free quantity cannot be negative."));
+        }
+
+        if (quantity < 0m || quantity + freeQuantity <= 0m || stockQuantity <= 0m)
         {
             return Result.Failure<SalesInvoiceLine>(Error.Validation(
                 "SalesInvoice.QuantityNotPositive",
@@ -704,10 +724,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         SalesInvoiceLine line = IsReturn
             ? new SalesReturnLine(
                 SalesInvoiceLineId.NewId(), TenantId, Id, product.Id, batch?.Id, unit.Id,
-                quantity, stockQuantity, rate, discount, assessment, _lines.Count + 1)
+                quantity, freeQuantity, stockQuantity, rate, discount, assessment, _lines.Count + 1)
             : new SaleLine(
                 SalesInvoiceLineId.NewId(), TenantId, Id, product.Id, batch?.Id, unit.Id,
-                quantity, stockQuantity, rate, discount, assessment, _lines.Count + 1);
+                quantity, freeQuantity, stockQuantity, rate, discount, assessment, _lines.Count + 1);
 
         foreach (SerialNumber serial in serials ?? [])
         {
@@ -984,9 +1004,12 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     }
 
     /// <summary>Records what the customer paid when the sale was made, and where it went.</summary>
-    /// <param name="amountReceived">What was paid. Zero for a sale on account.</param>
+    /// <param name="amountReceived">
+    /// What was paid, or for a return what was refunded. Zero for a sale on account.
+    /// </param>
     /// <param name="receivedInto">
-    /// The cash or bank account it went into. Required when anything was paid.
+    /// The cash or bank account it went into, or a refund came out of. Required when
+    /// anything was paid.
     /// </param>
     /// <param name="paymentReference">
     /// The payment's own reference: the transaction ID of an online payment.
@@ -997,6 +1020,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// full is settled the moment it is posted - the counter does not have to enter the
     /// same money a second time as a receipt. Whether the amount fits the total is
     /// checked at posting, once the total can no longer move.
+    /// <para>
+    /// A return paid back over the counter is the same event the other way round: posting
+    /// raises the payment to the customer, so the cash book falls by what left the drawer.
+    /// </para>
     /// </remarks>
     public Result SetCounterPayment(
         decimal amountReceived,
@@ -1034,20 +1061,13 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
             return Result.Success();
         }
 
-        // A refund is a payment voucher of its own, made out to the customer; taking money
-        // in against a return would be the wrong way round.
-        if (IsReturn)
-        {
-            return Result.Failure(Error.BusinessRule(
-                "SalesInvoice.ReturnCannotReceive",
-                "A sales return does not take payment. Refund the customer with a payment."));
-        }
-
         if (receivedInto is null)
         {
             return Result.Failure(Error.Validation(
                 "SalesInvoice.ReceivedIntoRequired",
-                "Say which cash or bank account the payment went into."));
+                IsReturn
+                    ? "Say which cash or bank account the refund came out of."
+                    : "Say which cash or bank account the payment went into."));
         }
 
         if (receivedInto.FirmId != FirmId || !receivedInto.IsCashOrBank)
@@ -1129,9 +1149,12 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         {
             return Result.Failure(Error.BusinessRule(
                 "SalesInvoice.ReceivedMoreThanTotal",
-                $"Invoice '{Number}' comes to {Total.Amount:0.00##}, so "
-                + $"{AmountReceived:0.00##} cannot have been received against it. Change "
-                + "handed back is not money received."));
+                IsReturn
+                    ? $"Return '{Number}' comes to {Total.Amount:0.00##}, so "
+                        + $"{AmountReceived:0.00##} cannot be refunded against it."
+                    : $"Invoice '{Number}' comes to {Total.Amount:0.00##}, so "
+                        + $"{AmountReceived:0.00##} cannot have been received against it. Change "
+                        + "handed back is not money received."));
         }
 
         Status = SalesInvoiceStatus.Posted;
@@ -1142,7 +1165,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     }
 
     /// <summary>Names what the posting produced: the issue, the bill and the journal.</summary>
-    /// <param name="stockDocumentId">The stock document the goods moved on.</param>
+    /// <param name="stockDocumentId">
+    /// The stock document the goods moved on, or null where there were none to move: labour
+    /// and other services are sold without ever having been on a shelf.
+    /// </param>
     /// <param name="billId">
     /// The bill the customer now owes, where one was raised. A return raises none - it
     /// credits a debt rather than creating one, and where it names no invoice the credit
@@ -1163,7 +1189,7 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// </para>
     /// </remarks>
     public Result RecordPosting(
-        StockDocumentId stockDocumentId,
+        StockDocumentId? stockDocumentId,
         BillId? billId,
         VoucherId? journalVoucherId)
     {
@@ -1191,6 +1217,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
     /// <summary>Bills the goods of a delivery note rather than issuing them again.</summary>
     /// <param name="deliveryNoteId">The note.</param>
     /// <returns>Success, or the reason it was refused.</returns>
+    /// <remarks>
+    /// Said before the lines go on: what a note has already delivered is not refused for
+    /// having expired since.
+    /// </remarks>
     public Result BillDeliveryNote(StockDocumentId deliveryNoteId)
     {
         if (!IsEditable)
@@ -1346,7 +1376,10 @@ public abstract class SalesInvoice : AggregateRoot<SalesInvoiceId>, IFirmScoped,
         // stock movement. Goods a customer brings back have physically come back, and a
         // lot that expired while it sat on their shelf still has to reach the books -
         // refusing it would leave the firm unable to record what is standing in its yard.
-        if (!IsReturn && batch is not null && batch.HasExpiredBy(Date))
+        //
+        // So is a bill for a delivery note. Its goods went out with the note, which judged
+        // them on the day they went; a bill raised a week later only charges for them.
+        if (!IsReturn && DeliveryNoteId is null && batch is not null && batch.HasExpiredBy(Date))
         {
             return Result.Failure(Error.BusinessRule(
                 "SalesInvoice.BatchExpired",

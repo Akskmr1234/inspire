@@ -21,7 +21,8 @@ namespace ERP.Application.Purchase;
 /// on a document that never existed.
 /// </remarks>
 public sealed class CreatePurchaseOrderCommandHandler
-    : ICommandHandler<CreatePurchaseOrderCommand, PurchaseOrderResponse>
+    : ICommandHandler<CreatePurchaseOrderCommand, PurchaseOrderResponse>,
+        ICommandHandler<UpdatePurchaseOrderCommand, PurchaseOrderResponse>
 {
     private readonly IPurchaseOrderRepository _orders;
     private readonly IInventoryMasterRepository _masters;
@@ -84,79 +85,16 @@ public sealed class CreatePurchaseOrderCommandHandler
                 "A firm and a branch must be selected before entering an order."));
         }
 
-        Firm? firm = await _firms.FindAsync(firmId, cancellationToken);
+        Result<Context> loaded = await LoadAsync(request, firmId, cancellationToken);
 
-        if (firm is null)
+        if (loaded.IsFailure)
         {
-            return Result.Failure<PurchaseOrderResponse>(Error.NotFound(
-                "Firm.NotFound", "The selected firm no longer exists."));
+            return Result.Failure<PurchaseOrderResponse>(loaded.Error);
         }
 
-        FinancialYear? year = await _financialYears.FindContainingAsync(
-            firmId, request.Date, cancellationToken);
+        Context context = loaded.Value;
 
-        if (year is null)
-        {
-            return Result.Failure<PurchaseOrderResponse>(Error.BusinessRule(
-                "FinancialYear.NotFoundForDate",
-                $"No financial year covers {request.Date:yyyy-MM-dd}."));
-        }
-
-        Ledger? supplier = await _ledgers.FindAsync(
-            LedgerId.From(request.SupplierLedgerId), cancellationToken);
-
-        if (supplier is null || supplier.FirmId != firmId)
-        {
-            return Result.Failure<PurchaseOrderResponse>(Error.NotFound(
-                "PurchaseOrder.SupplierNotFound",
-                "That supplier account is not in the selected firm."));
-        }
-
-        Warehouse? warehouse = await _masters.FindWarehouseAsync(
-            WarehouseId.From(request.WarehouseId), cancellationToken);
-
-        if (warehouse is null || warehouse.FirmId != firmId)
-        {
-            return Result.Failure<PurchaseOrderResponse>(Error.NotFound(
-                "PurchaseOrder.WarehouseNotFound",
-                "That warehouse is not in the selected firm."));
-        }
-
-        List<ProductId> productIds =
-            [.. request.Lines.Select(line => ProductId.From(line.ProductId)).Distinct()];
-
-        IReadOnlyDictionary<ProductId, Product> products =
-            await _products.GetManyAsync(productIds, cancellationToken);
-
-        foreach (ProductId id in productIds)
-        {
-            if (!products.TryGetValue(id, out Product? product) || product.FirmId != firmId)
-            {
-                return Result.Failure<PurchaseOrderResponse>(Error.NotFound(
-                    "PurchaseOrder.ProductNotFound",
-                    $"Product {id} is not in the selected firm."));
-            }
-
-            if (!product.IsActive)
-            {
-                return Result.Failure<PurchaseOrderResponse>(Error.BusinessRule(
-                    "PurchaseOrder.ProductWithdrawn",
-                    $"'{product.Code}' has been withdrawn from use."));
-            }
-        }
-
-        IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> units =
-            await _masters.GetUnitsAsync(
-                [
-                    .. request.Lines
-                        .Where(line => line.UnitId is not null)
-                        .Select(line => UnitOfMeasureId.From(line.UnitId!.Value))
-                        .Concat(products.Values.Select(product => product.StockUnitId))
-                        .Distinct(),
-                ],
-                cancellationToken);
-
-        Result<string> number = await ReserveAsync(firmId, branchId, year, cancellationToken);
+        Result<string> number = await ReserveAsync(firmId, branchId, context.Year, cancellationToken);
 
         if (number.IsFailure)
         {
@@ -164,19 +102,19 @@ public sealed class CreatePurchaseOrderCommandHandler
         }
 
         TaxMode mode = request.Mode
-            ?? (firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax);
+            ?? (context.Firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax);
 
         Result<PurchaseOrder> draft = PurchaseOrder.CreateDraft(
             _tenantContext.TenantId,
             firmId,
             branchId,
-            year,
+            context.Year,
             number.Value,
             request.Date,
-            supplier,
-            warehouse,
+            context.Supplier,
+            context.Warehouse,
             mode,
-            firm.BaseCurrency,
+            context.Firm.BaseCurrency,
             request.ExpectedOn);
 
         if (draft.IsFailure)
@@ -186,79 +124,67 @@ public sealed class CreatePurchaseOrderCommandHandler
 
         PurchaseOrder order = draft.Value;
 
-        foreach (PurchaseOrderLineInput input in request.Lines)
+        Result filled = await FillAsync(order, request, context, cancellationToken);
+
+        if (filled.IsFailure)
         {
-            Product product = products[ProductId.From(input.ProductId)];
-            UnitOfMeasure stockUnit = units[product.StockUnitId];
-
-            UnitOfMeasure entryUnit = input.UnitId is { } unitId
-                ? units[UnitOfMeasureId.From(unitId)]
-                : stockUnit;
-
-            Result<decimal> stockQuantity = UnitOfMeasure.Convert(
-                input.Quantity, entryUnit, stockUnit);
-
-            if (stockQuantity.IsFailure)
-            {
-                return Result.Failure<PurchaseOrderResponse>(stockQuantity.Error);
-            }
-
-            Result<TaxRate> rate = TaxRate.Create(input.TaxPercentage);
-
-            if (rate.IsFailure)
-            {
-                return Result.Failure<PurchaseOrderResponse>(rate.Error);
-            }
-
-            Money taxable = Money.Of(
-                (input.Quantity * input.Rate) - input.Discount, order.Currency);
-
-            TaxAssessment assessment = TaxCalculator.Calculate(
-                taxable,
-                rate.Value,
-                PurchaseTaxContext.For(firm, supplier, mode));
-
-            Result<PurchaseOrderLine> added = order.AddLine(
-                product, entryUnit, input.Quantity, stockQuantity.Value, input.Rate,
-                assessment, input.Discount);
-
-            if (added.IsFailure)
-            {
-                return Result.Failure<PurchaseOrderResponse>(added.Error);
-            }
-        }
-
-        IReadOnlyList<AdditionalLedger> mapped = await _charges.ListForDocumentAsync(
-            firmId, ChargeableDocument.PurchaseOrder, cancellationToken);
-
-        Dictionary<LedgerId, AdditionalLedger> byLedger =
-            mapped.ToDictionary(charge => charge.LedgerId);
-
-        foreach (PurchaseInvoiceChargeInput input in request.Charges ?? [])
-        {
-            if (!byLedger.TryGetValue(LedgerId.From(input.LedgerId), out AdditionalLedger? charge))
-            {
-                return Result.Failure<PurchaseOrderResponse>(Error.NotFound(
-                    "PurchaseOrder.ChargeNotMapped",
-                    "That charge is not one this firm carries on an order."));
-            }
-
-            Result<PurchaseOrderCharge> agreed = order.AddCharge(charge, input.Amount);
-
-            if (agreed.IsFailure)
-            {
-                return Result.Failure<PurchaseOrderResponse>(agreed.Error);
-            }
-        }
-
-        Result details = order.SetDetails(request.ReferenceNumber, request.Narration);
-
-        if (details.IsFailure)
-        {
-            return Result.Failure<PurchaseOrderResponse>(details.Error);
+            return Result.Failure<PurchaseOrderResponse>(filled.Error);
         }
 
         _orders.Add(order);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(Describe(order));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<PurchaseOrderResponse>> Handle(
+        UpdatePurchaseOrderCommand request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        Result<PurchaseOrder> found = await PurchaseOrderLookup.ResolveAsync(
+            _orders, _tenantContext, request.PurchaseOrderId, cancellationToken);
+
+        if (found.IsFailure)
+        {
+            return Result.Failure<PurchaseOrderResponse>(found.Error);
+        }
+
+        PurchaseOrder order = found.Value;
+
+        CreatePurchaseOrderCommand changes = request.Changes;
+
+        Result<Context> loaded = await LoadAsync(changes, order.FirmId, cancellationToken);
+
+        if (loaded.IsFailure)
+        {
+            return Result.Failure<PurchaseOrderResponse>(loaded.Error);
+        }
+
+        Context context = loaded.Value;
+
+        Result revised = order.Revise(
+            context.Year,
+            changes.Date,
+            context.Supplier,
+            context.Warehouse,
+            changes.Mode ?? order.Mode,
+            changes.ExpectedOn);
+
+        if (revised.IsFailure)
+        {
+            return Result.Failure<PurchaseOrderResponse>(revised.Error);
+        }
+
+        Result filled = await FillAsync(order, changes, context, cancellationToken);
+
+        if (filled.IsFailure)
+        {
+            return Result.Failure<PurchaseOrderResponse>(filled.Error);
+        }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -278,6 +204,162 @@ public sealed class CreatePurchaseOrderCommandHandler
             order.ChargeTotal.Amount,
             order.RoundingDifference.Amount,
             order.Total.Amount);
+
+    /// <summary>Finds everything an order names, checked before any of it is written.</summary>
+    private async Task<Result<Context>> LoadAsync(
+        CreatePurchaseOrderCommand request,
+        FirmId firmId,
+        CancellationToken cancellationToken)
+    {
+        Firm? firm = await _firms.FindAsync(firmId, cancellationToken);
+
+        if (firm is null)
+        {
+            return Result.Failure<Context>(Error.NotFound(
+                "Firm.NotFound", "The selected firm no longer exists."));
+        }
+
+        FinancialYear? year = await _financialYears.FindContainingAsync(
+            firmId, request.Date, cancellationToken);
+
+        if (year is null)
+        {
+            return Result.Failure<Context>(Error.BusinessRule(
+                "FinancialYear.NotFoundForDate",
+                $"No financial year covers {request.Date:yyyy-MM-dd}."));
+        }
+
+        Ledger? supplier = await _ledgers.FindAsync(
+            LedgerId.From(request.SupplierLedgerId), cancellationToken);
+
+        if (supplier is null || supplier.FirmId != firmId)
+        {
+            return Result.Failure<Context>(Error.NotFound(
+                "PurchaseOrder.SupplierNotFound",
+                "That supplier account is not in the selected firm."));
+        }
+
+        Warehouse? warehouse = await _masters.FindWarehouseAsync(
+            WarehouseId.From(request.WarehouseId), cancellationToken);
+
+        if (warehouse is null || warehouse.FirmId != firmId)
+        {
+            return Result.Failure<Context>(Error.NotFound(
+                "PurchaseOrder.WarehouseNotFound",
+                "That warehouse is not in the selected firm."));
+        }
+
+        List<ProductId> productIds =
+            [.. request.Lines.Select(line => ProductId.From(line.ProductId)).Distinct()];
+
+        IReadOnlyDictionary<ProductId, Product> products =
+            await _products.GetManyAsync(productIds, cancellationToken);
+
+        foreach (ProductId id in productIds)
+        {
+            if (!products.TryGetValue(id, out Product? product) || product.FirmId != firmId)
+            {
+                return Result.Failure<Context>(Error.NotFound(
+                    "PurchaseOrder.ProductNotFound",
+                    $"Product {id} is not in the selected firm."));
+            }
+
+            if (!product.IsActive)
+            {
+                return Result.Failure<Context>(Error.BusinessRule(
+                    "PurchaseOrder.ProductWithdrawn",
+                    $"'{product.Code}' has been withdrawn from use."));
+            }
+        }
+
+        IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> units =
+            await _masters.GetUnitsAsync(
+                [
+                    .. request.Lines
+                        .Where(line => line.UnitId is not null)
+                        .Select(line => UnitOfMeasureId.From(line.UnitId!.Value))
+                        .Concat(products.Values.Select(product => product.StockUnitId))
+                        .Distinct(),
+                ],
+                cancellationToken);
+
+        return Result.Success(new Context(firm, year, supplier, warehouse, products, units));
+    }
+
+    /// <summary>Puts the lines, the charges and the details on a draft.</summary>
+    private async Task<Result> FillAsync(
+        PurchaseOrder order,
+        CreatePurchaseOrderCommand request,
+        Context context,
+        CancellationToken cancellationToken)
+    {
+        foreach (PurchaseOrderLineInput input in request.Lines)
+        {
+            Product product = context.Products[ProductId.From(input.ProductId)];
+            UnitOfMeasure stockUnit = context.Units[product.StockUnitId];
+
+            UnitOfMeasure entryUnit = input.UnitId is { } unitId
+                ? context.Units[UnitOfMeasureId.From(unitId)]
+                : stockUnit;
+
+            Result<decimal> stockQuantity = UnitOfMeasure.Convert(
+                input.Quantity, entryUnit, stockUnit);
+
+            if (stockQuantity.IsFailure)
+            {
+                return stockQuantity;
+            }
+
+            Result<TaxRate> rate = TaxRate.Create(input.TaxPercentage);
+
+            if (rate.IsFailure)
+            {
+                return rate;
+            }
+
+            Money taxable = Money.Of(
+                (input.Quantity * input.Rate) - input.Discount, order.Currency);
+
+            TaxAssessment assessment = TaxCalculator.Calculate(
+                taxable,
+                rate.Value,
+                PurchaseTaxContext.For(context.Firm, context.Supplier, order.Mode));
+
+            Result<PurchaseOrderLine> added = order.AddLine(
+                product, entryUnit, input.Quantity, stockQuantity.Value, input.Rate,
+                assessment, input.Discount);
+
+            if (added.IsFailure)
+            {
+                return added;
+            }
+        }
+
+        IReadOnlyList<AdditionalLedger> mapped = await _charges.ListForDocumentAsync(
+            order.FirmId, ChargeableDocument.PurchaseOrder, cancellationToken);
+
+        Dictionary<LedgerId, AdditionalLedger> byLedger =
+            mapped.ToDictionary(charge => charge.LedgerId);
+
+        foreach (PurchaseInvoiceChargeInput input in request.Charges ?? [])
+        {
+            if (!byLedger.TryGetValue(LedgerId.From(input.LedgerId), out AdditionalLedger? charge))
+            {
+                return Result.Failure(Error.NotFound(
+                    "PurchaseOrder.ChargeNotMapped",
+                    "That charge is not one this firm carries on an order."));
+            }
+
+            Result<PurchaseOrderCharge> agreed = order.AddCharge(charge, input.Amount);
+
+            if (agreed.IsFailure)
+            {
+                return agreed;
+            }
+        }
+
+        return order.SetDetails(request.ReferenceNumber, request.Narration);
+    }
 
     /// <summary>Takes the next order number, creating the series if there is none.</summary>
     private async Task<Result<string>> ReserveAsync(
@@ -307,6 +389,15 @@ public sealed class CreatePurchaseOrderCommandHandler
 
         return series.Reserve();
     }
+
+    /// <summary>What an order names, found and checked.</summary>
+    private sealed record Context(
+        Firm Firm,
+        FinancialYear Year,
+        Ledger Supplier,
+        Warehouse Warehouse,
+        IReadOnlyDictionary<ProductId, Product> Products,
+        IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units);
 }
 
 /// <summary>The tax conditions a purchase document is entered under.</summary>
@@ -333,6 +424,15 @@ internal static class PurchaseTaxContext
                 firm.StateCode is { } firmState
                 && supplier.StateCode is { } supplierState
                 && !string.Equals(firmState, supplierState, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The conditions a purchase or a return was taxed under, as its lines have them.</summary>
+    /// <param name="invoice">The document, or <c>null</c> where there is none.</param>
+    /// <returns>Its conditions, or <c>null</c> where it charged no tax.</returns>
+    internal static TaxContext? ChargedOn(PurchaseInvoice? invoice) =>
+        invoice is null
+            ? null
+            : TaxContext.ChargedUnder(
+                invoice.Lines.SelectMany(line => line.Components).Select(component => component.Type));
 }
 
 /// <summary>Handles <see cref="ConfirmPurchaseOrderCommand"/>.</summary>
@@ -447,16 +547,20 @@ public sealed class GetPurchaseOrderQueryHandler
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     private readonly IPurchaseOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ITenantContext _tenantContext;
 
     /// <summary>Initialises a new instance of the <see cref="GetPurchaseOrderQueryHandler"/> class.</summary>
     /// <param name="orders">The purchase order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     public GetPurchaseOrderQueryHandler(
         IPurchaseOrderRepository orders,
+        IStockDocumentRepository documents,
         ITenantContext tenantContext)
     {
         _orders = orders;
+        _documents = documents;
         _tenantContext = tenantContext;
     }
 
@@ -476,6 +580,9 @@ public sealed class GetPurchaseOrderQueryHandler
         }
 
         PurchaseOrder order = found.Value;
+
+        Dictionary<PurchaseOrderLineId, decimal> noted = await PurchaseOrderBilling.OnNotesAsync(
+            _documents, order, cancellationToken);
 
         return Result.Success(new PurchaseOrderDetail(
             CreatePurchaseOrderCommandHandler.Describe(order),
@@ -506,7 +613,8 @@ public sealed class GetPurchaseOrderQueryHandler
                             .. line.Components.Select(component =>
                                 new PurchaseInvoiceLineTaxDetail(
                                     component.Type, component.Percentage, component.Amount)),
-                        ])),
+                        ],
+                        noted.GetValueOrDefault(line.Id))),
             ],
             [
                 .. order.Charges.Select(charge =>

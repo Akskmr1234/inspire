@@ -42,6 +42,8 @@ public static class DependencyInjection
         services.AddScoped<IFirmThemeReader, FirmThemeReader>();
         services.AddScoped<IMasterCodes, MasterCodes>();
         services.AddScoped<IDocumentVisibility, DocumentVisibility>();
+        services.AddScoped<IDocumentAccess, DocumentAccess>();
+        services.AddScoped<ICostVisibility, CostVisibility>();
 
         return services;
     }

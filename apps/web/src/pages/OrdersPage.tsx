@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
-import { Modal, ModalButton } from '@/components/Modal';
+import { ActionOutcome, Modal, ModalButton } from '@/components/Modal';
 import {
   IconBox,
   IconDocument,
@@ -17,7 +17,6 @@ import {
   AddLineButton,
   BillCard,
   FooterSection,
-  formatQuantity,
   InvoiceBody,
   InvoiceCard,
   InvoiceFields,
@@ -41,6 +40,7 @@ import { ShortcutHints } from '@/components/ShortcutHints';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printableOrder } from '@/lib/printing';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { CheckField, DateField, Field, SelectField, TextField } from '@/components/Form';
 import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
@@ -51,7 +51,6 @@ import {
   DocumentTotals,
   chargeTotal,
   productOption,
-  stockByProduct,
   useDefaultCharges,
   productDetailColumns,
   ProductDetailCells,
@@ -69,9 +68,9 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
-import { fetchStockOnHand, type StockOnHand } from '@/lib/stock';
 import { PurchaseTaxMode } from '@/lib/purchase';
 import type { PagedResult } from '@/lib/sales';
+import { taxHeads } from '@/lib/taxReturns';
 import {
   closePurchaseOrder,
   closeSalesOrder,
@@ -87,6 +86,8 @@ import {
   listSalesOrders,
   OrderStatus,
   SalesOrderKind,
+  updatePurchaseOrder,
+  updateSalesOrder,
   type SalesOrderDetail,
   type OrderChargeDetail,
   type OrderLineDetail,
@@ -102,10 +103,26 @@ import {
   useSettings,
   useTaxOn,
 } from '@/stores/settings';
+import { orderRight, useMay } from '@/lib/rights';
+import { useSession } from '@/stores/session';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
-import { moneyAlways } from '@/lib/money';
+import { lineAmounts, moneyAlways, type LineAmounts } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
+import {
+  discountOf,
+  keepingItsShare,
+  leftToBill,
+  openSalesOrders,
+  taxRateOf,
+  type DiscountBasis,
+} from '@/lib/loadFrom';
+import { useEver } from '@/lib/useEver';
 import { shortcutProps } from '@/lib/shortcuts';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as currentDay } from '@/lib/dates';
+import { useOnHand } from '@/lib/onHand';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * Purchase orders and sales orders.
@@ -142,6 +159,7 @@ interface OrderRow {
 
 /** An order in full, read the same way. */
 interface OrderDocument {
+  readonly id: string;
   readonly number: string;
   readonly status: number;
   readonly date: string;
@@ -158,6 +176,8 @@ interface OrderDocument {
   readonly charges: readonly OrderChargeDetail[];
   /** The customer's or supplier's ledger. */
   readonly partyId: string;
+  readonly warehouseId: string;
+  readonly mode: number;
   /** The order as the server read it back, for printing; sales orders and quotations only. */
   readonly sales?: SalesOrderDetail;
 }
@@ -170,6 +190,10 @@ interface DraftLine {
   rate: string;
   taxPercentage: string;
   discount: string;
+  /** What that discount was for, on a line loaded from a quotation. */
+  discountFor?: DiscountBasis | undefined;
+  /** The unit a saved line was ordered in, which its quantity and rate are for. */
+  unitId?: string | undefined;
 }
 
 function emptyLine(taxRate: number): DraftLine {
@@ -183,10 +207,30 @@ function emptyLine(taxRate: number): DraftLine {
   };
 }
 
-function lineNet(line: DraftLine): number {
-  const net = Number(line.quantity) * Number(line.rate) - Number(line.discount || 0);
+/** A saved line, as it is entered. */
+function lineFrom(line: OrderLineDetail): DraftLine {
+  return {
+    key: crypto.randomUUID(),
+    productId: line.productId,
+    quantity: String(line.quantity),
+    rate: String(line.rate),
+    discount: String(line.discount),
+    taxPercentage: String(taxRateOf(line)),
+    unitId: line.unitId,
+  };
+}
 
-  return Number.isFinite(net) ? net : 0;
+/** What a line comes to, before tax and with it, as the server will save it. */
+function amountsOf(line: DraftLine, taxOn: boolean, places: number): LineAmounts {
+  return lineAmounts(
+    {
+      quantity: Number(line.quantity),
+      rate: Number(line.rate),
+      discount: Number(line.discount || 0),
+      taxPercent: taxOn ? Number(line.taxPercentage || 0) : 0,
+    },
+    places,
+  );
 }
 
 /** Orders placed with suppliers. */
@@ -229,10 +273,11 @@ function OrdersPage({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const words = useOrderWords(quotation);
+  const may = useMay(orderRight(kind, quotation));
   const queryClient = useQueryClient();
   const pageSize = useSettings((state) => state.pageSize);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -243,6 +288,8 @@ function OrdersPage({
   const [page, setPage] = useState(1);
 
   const [entering, setEntering] = useState(false);
+  // A saved draft being corrected, in the window it was entered in.
+  const [editing, setEditing] = useState<OrderDocument | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -318,8 +365,11 @@ function OrdersPage({
 
   const mutation = useMutation<string | null, ApiError, () => Promise<string | null>>({
     mutationFn: (action) => action(),
-    onSuccess: async (message) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async (message) => {
       setNotice(message);
       window.setTimeout(() => setNotice(null), 6000);
 
@@ -350,7 +400,15 @@ function OrdersPage({
       header: words('number'),
       value: (row) => row.number,
       render: (row) => (
-        <button type="button" onClick={() => setViewing(row.id)} className="cell-link">
+        <button
+          type="button"
+          onClick={() => {
+            // What the last one was refused for says nothing about this one.
+            setError(null);
+            setViewing(row.id);
+          }}
+          className="cell-link"
+        >
           {row.number}
         </button>
       ),
@@ -358,6 +416,7 @@ function OrdersPage({
     { key: 'date', header: words('date'), value: (row) => row.date },
     {
       key: 'expected',
+      yields: 4,
       header: words('expectedOn'),
       value: (row) => row.expectedOn ?? '',
     },
@@ -368,24 +427,28 @@ function OrdersPage({
     },
     {
       key: 'reference',
+      yields: 5,
       header: t('orders.reference'),
       value: (row) => row.referenceNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'lines',
+      yields: 1,
       header: t('orders.lines'),
       value: (row) => row.lineCount,
       numeric: true,
     },
     {
       key: 'outstanding',
+      yields: 6,
       header: t('orders.outstandingLines'),
       value: (row) => row.outstandingLines,
       numeric: true,
     },
     {
       key: 'taxable',
+      yields: 2,
       header: t('orders.taxable'),
       value: (row) => row.taxable,
       numeric: true,
@@ -393,6 +456,7 @@ function OrdersPage({
     },
     {
       key: 'tax',
+      yields: 3,
       header: t('orders.tax'),
       value: (row) => row.tax,
       numeric: true,
@@ -417,23 +481,6 @@ function OrdersPage({
         />
       ),
     },
-    {
-      key: 'actions',
-      header: '',
-      value: () => '',
-      // As on the purchase list: the card leads with the order number, which is
-      // already the way in.
-      hideOnNarrow: true,
-      render: (row) => (
-        <button
-          type="button"
-          onClick={() => setViewing(row.id)}
-          className="row-action row-action-neutral"
-        >
-          {t('orders.open')}
-        </button>
-      ),
-    },
   ];
   const columns = taxOn
     ? allColumns
@@ -441,19 +488,13 @@ function OrdersPage({
 
   const controls = (
     <div className="filter-grid">
-      <DateField
-        label={t('orders.from')}
-        value={from}
-        onChange={narrow(setFrom)}
-        size="sm"
-      />
-      <DateField label={t('orders.to')} value={to} onChange={narrow(setTo)} size="sm" />
+      <DateField label={t('orders.from')} value={from} onChange={narrow(setFrom)} />
+      <DateField label={t('orders.to')} value={to} onChange={narrow(setTo)} />
 
       <SelectField<number | ''>
         label={t('orders.status')}
         value={statusFilter}
         onChange={narrow<number | ''>(setStatusFilter)}
-        size="sm"
         options={[
           { value: '', label: t('orders.allStatuses') },
           { value: OrderStatus.draft, label: t('orders.draft') },
@@ -468,8 +509,7 @@ function OrdersPage({
         type="search"
         value={search}
         onChange={(value) => narrow(setSearch)(value)}
-        placeholder={words('searchHint')}
-        size="sm"
+        placeholder={t(kind === 'sales' ? 'sales.searchHint' : 'orders.searchHint')}
       />
 
       <CheckField
@@ -495,8 +535,12 @@ function OrdersPage({
       >
         {(result) => (
           <div className="space-y-3">
-            {error && <p className="alert-error">{error}</p>}
-            {notice && <p className="alert-success">{notice}</p>}
+            {error && !viewing && (
+              <p role="alert" className="alert-error">
+                {error}
+              </p>
+            )}
+            {notice && !viewing && <p className="alert-success">{notice}</p>}
 
             <DataGrid
               gridKey={listKey}
@@ -505,7 +549,9 @@ function OrdersPage({
               rowKey={(row) => row.id}
               emptyMessage={words('none')}
               actions={
-                <GridAction label={words('new')} onClick={() => setEntering(true)} />
+                may('create') && (
+                  <GridAction label={words('new')} onClick={() => setEntering(true)} />
+                )
               }
               paging={{
                 page: result.page,
@@ -519,15 +565,21 @@ function OrdersPage({
         )}
       </ReportFrame>
 
-      {entering && (
+      {(entering || editing) && (
         <OrderEntryDialog
           kind={kind}
           quotation={quotation}
-          onClose={() => setEntering(false)}
+          {...(editing ? { editing } : {})}
+          onClose={() => {
+            setEntering(false);
+            setEditing(null);
+          }}
           onSaved={(message) => {
             setEntering(false);
+            setEditing(null);
             setNotice(message);
             void queryClient.invalidateQueries({ queryKey: [listKey] });
+            void queryClient.invalidateQueries({ queryKey: [`${kind}-orders-detail`] });
           }}
           onError={setError}
         />
@@ -539,7 +591,17 @@ function OrdersPage({
           quotation={quotation}
           id={viewing}
           busy={mutation.isPending}
-          onClose={() => setViewing(null)}
+          outcome={<ActionOutcome error={error} notice={notice} />}
+          onClose={() => {
+            setViewing(null);
+            setError(null);
+          }}
+          onEdit={(order) => {
+            setViewing(null);
+            setError(null);
+            setNotice(null);
+            setEditing(order);
+          }}
           onConfirm={(id) =>
             run(async () => {
               const confirmed =
@@ -592,16 +654,19 @@ interface OrderHeaderDraft {
   narration: string;
 }
 
-/** Enters an order as a draft. */
+/** Enters an order as a draft, or corrects one that is still a draft. */
 function OrderEntryDialog({
   kind,
   quotation,
+  editing,
   onClose,
   onSaved,
   onError,
 }: {
   readonly kind: OrderKind;
   readonly quotation: boolean;
+  /** The draft being corrected; absent for a new one. */
+  readonly editing?: OrderDocument;
   readonly onClose: () => void;
   readonly onSaved: (message: string) => void;
   readonly onError: (message: string) => void;
@@ -610,21 +675,25 @@ function OrderEntryDialog({
   const partyOption = usePartyOption();
   const words = useOrderWords(quotation);
   const { taxRates, defaultTaxRate, preferredWarehouseId } = useSettings();
+  const { places: bookPlaces } = useBookCurrency();
   const taxOn = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
 
   // A firm that charges no tax enters every order without it.
   const [mode, setMode] = useState<number>(
-    taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax,
+    editing?.mode ?? (taxOn ? PurchaseTaxMode.tax : PurchaseTaxMode.nonTax),
   );
+  // Marked non-tax, nothing on it is taxed. The lines keep their rates, for when it is
+  // marked taxable again.
+  const isTaxed = taxOn && mode !== PurchaseTaxMode.nonTax;
   const [draft, setDraft] = useState<OrderHeaderDraft>({
-    date: new Date().toISOString().slice(0, 10),
-    expectedOn: '',
-    partyId: '',
-    warehouseId: '',
-    referenceNumber: '',
-    narration: '',
+    date: editing?.date ?? currentDay(),
+    expectedOn: editing?.expectedOn ?? '',
+    partyId: editing?.partyId ?? '',
+    warehouseId: editing?.warehouseId ?? '',
+    referenceNumber: editing?.referenceNumber ?? '',
+    narration: editing?.narration ?? '',
   });
   // The number the series will issue this order, read without reserving it.
   const { next: nextNumber } = useNextNumber(
@@ -635,8 +704,16 @@ function OrderEntryDialog({
         : DocumentType.salesOrder,
     draft.date,
   );
-  const [lines, setLines] = useState<readonly DraftLine[]>([emptyLine(defaultTaxRate)]);
-  const [charges, setCharges] = useState<readonly DraftCharge[]>([]);
+  const [lines, setLines] = useState<readonly DraftLine[]>(() =>
+    editing ? editing.lines.map(lineFrom) : [emptyLine(defaultTaxRate)],
+  );
+  const [charges, setCharges] = useState<readonly DraftCharge[]>(() =>
+    (editing?.charges ?? []).map((charge) => ({
+      key: crypto.randomUUID(),
+      ledgerId: charge.ledgerId,
+      amount: String(charge.amount),
+    })),
+  );
   const [busy, setBusy] = useState(false);
   // Why the last save was refused, shown in the window the user is still in.
   const [failure, setFailure] = useState<string | null>(null);
@@ -689,32 +766,28 @@ function OrderEntryDialog({
       allowAdd={chargesAddable}
     />
   );
-  // Additional ledgers only where the firm uses them on this kind of order.
-  const chargesShown = useChargesShown(
-    kind === 'purchase' ? 'PurchaseOrder' : 'SalesOrder',
+  // Additional ledgers only where the firm uses them on this kind of order - or where the
+  // quotation it was loaded from offered some.
+  const chargesOn = useChargesShown(kind === 'purchase' ? 'PurchaseOrder' : 'SalesOrder');
+  const chargesShown = useEver(
+    chargesOn || charges.some((charge) => Number(charge.amount) > 0),
   );
   const activeCharges = chargesShown ? charges : [];
+  // A saved order has the charges it was saved with, and none it was saved without.
   useDefaultCharges(
     kind === 'purchase' ? 'purchaseOrder' : 'salesOrder',
-    ledgers.data ?? [],
+    editing ? [] : (ledgers.data ?? []),
     setCharges,
     chargeSetup,
   );
 
-  // Quantities only: whoever raises an order may see what is in stock, not what it cost.
-  const valuation = useQuery<StockOnHand, ApiError>({
-    queryKey: ['stock-valuation', 'on-hand', draft.warehouseId],
-    queryFn: () => fetchStockOnHand(draft.warehouseId),
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(draft.warehouseId);
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
       (products.data ?? []).map((product) =>
-        productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+        productOption(product, onHand(product.id), thumbnails),
       ),
     [products.data, onHand, thumbnails],
   );
@@ -758,7 +831,7 @@ function OrderEntryDialog({
     { key: 'quantity', label: t('orders.quantity'), defaultOn: true, fixed: true },
     { key: 'rate', label: t('orders.rate'), defaultOn: true, fixed: true },
     { key: 'discount', label: t('orders.discount'), defaultOn: true },
-    ...(taxOn
+    ...(isTaxed
       ? [{ key: 'taxPercent', label: t('orders.taxPercent'), defaultOn: true }]
       : []),
     { key: 'net', label: t('orders.net'), defaultOn: true, fixed: true },
@@ -771,18 +844,20 @@ function OrderEntryDialog({
     let gross = 0;
     let discount = 0;
     let tax = 0;
+    let taxed = 0;
 
     for (const line of lines) {
-      const net = lineNet(line);
+      const { taxable: net, tax: onLine } = amountsOf(line, isTaxed, bookPlaces);
 
       if (net > 0) {
+        taxed += net;
         // Gross and discount are carried separately rather than recovered from the
         // net, because a bill has to show what the goods were priced at as well as
         // what is being charged for them — and on a line whose discount exceeds its
         // value, which is skipped below, subtracting back would invent a figure.
         gross += Number(line.quantity) * Number(line.rate);
         discount += Number(line.discount || 0);
-        tax += taxOn ? (net * Number(line.taxPercentage || 0)) / 100 : 0;
+        tax += onLine;
       }
     }
 
@@ -790,12 +865,10 @@ function OrderEntryDialog({
       gross: Number.isFinite(gross) ? gross : 0,
       discount: Number.isFinite(discount) ? discount : 0,
       tax,
-      // The taxable value, which is what the net comes to. Kept under its tax name
-      // as well, because that is what the API and the tax return call it.
-      taxable:
-        (Number.isFinite(gross) ? gross : 0) - (Number.isFinite(discount) ? discount : 0),
+      // The lines as taxed, each rounded as the server rounds it: what the bill saves.
+      taxable: taxed,
     };
-  }, [lines, taxOn]);
+  }, [lines, isTaxed, bookPlaces]);
 
   const { errors, submit } = useValidation<OrderHeaderDraft>((values) =>
     collect({
@@ -809,9 +882,7 @@ function OrderEntryDialog({
         values.expectedOn !== '' && values.expectedOn < values.date
           ? t('orders.expectedBeforeDate')
           : null,
-      lines: lines.some((line) => line.productId && Number(line.quantity) > 0)
-        ? null
-        : t('orders.linesRequired'),
+      lines: lines.some((line) => line.productId) ? null : t('orders.linesRequired'),
     }),
   );
 
@@ -840,17 +911,30 @@ function OrderEntryDialog({
       return;
     }
 
+    const unfilled = lineWithoutQuantity(lines);
+
+    if (unfilled >= 0) {
+      setFailure(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, lines[unfilled]?.productId),
+        }),
+      );
+      lineAttention.attend(unfilled, { focus: 'quantity' });
+      return;
+    }
+
     setBusy(true);
 
     try {
       const payload: readonly OrderLineInput[] = lines
-        .filter((line) => line.productId && Number(line.quantity) > 0)
+        .filter((line) => line.productId)
         .map((line) => ({
           productId: line.productId,
           quantity: Number(line.quantity),
           rate: Number(line.rate || 0),
-          taxPercentage: taxOn ? Number(line.taxPercentage || 0) : 0,
+          taxPercentage: isTaxed ? Number(line.taxPercentage || 0) : 0,
           discount: Number(line.discount || 0),
+          ...(line.unitId ? { unitId: line.unitId } : {}),
         }));
 
       const chargeInput = activeCharges
@@ -871,14 +955,20 @@ function OrderEntryDialog({
         narration: draft.narration.trim() || null,
       };
 
+      const placed = { ...common, supplierLedgerId: draft.partyId };
+      const taken = {
+        ...common,
+        customerLedgerId: draft.partyId,
+        kind: quotation ? SalesOrderKind.quotation : SalesOrderKind.order,
+      };
       const header =
         kind === 'purchase'
-          ? await createPurchaseOrder({ ...common, supplierLedgerId: draft.partyId })
-          : await createSalesOrder({
-              ...common,
-              customerLedgerId: draft.partyId,
-              kind: quotation ? SalesOrderKind.quotation : SalesOrderKind.order,
-            });
+          ? await (editing
+              ? updatePurchaseOrder(editing.id, placed)
+              : createPurchaseOrder(placed))
+          : await (editing
+              ? updateSalesOrder(editing.id, taken)
+              : createSalesOrder(taken));
 
       if (!directSave) {
         onSaved(words('savedNotice', { number: header.number }));
@@ -924,6 +1014,7 @@ function OrderEntryDialog({
 
     return {
       productId: value,
+      unitId: undefined,
       // An order starts at the rate the master holds: cost for a purchase, retail for a
       // sale. Typed over freely — it is a starting point, not a price list.
       rate: String((kind === 'purchase' ? product?.cost : product?.retailRate) ?? ''),
@@ -943,7 +1034,8 @@ function OrderEntryDialog({
     choose: (index, productId) => guards.change(index, productPatch(productId)),
     productOptions,
   });
-  const change = guards.change;
+  const change = (index: number, patch: Partial<DraftLine>): void =>
+    guards.change(index, keepingItsShare(lines[index], patch, bookPlaces));
 
   /** A new, empty line at the foot, with the cursor in its product. */
   const addLine = (): void => {
@@ -951,9 +1043,13 @@ function OrderEntryDialog({
     lineAttention.attend('last', { focus: true });
   };
 
-  const documentTitle = kind === 'purchase' ? t('orders.newPurchase') : words('newSales');
+  const documentTitle = editing
+    ? t('purchase.editDocument', { number: editing.number })
+    : kind === 'purchase'
+      ? t('orders.newPurchase')
+      : words('newSales');
   const chargesAmount = chargeTotal(activeCharges, ledgers.data ?? [], chargeSetup);
-  const orderTotal = totals.gross - totals.discount + totals.tax + chargesAmount;
+  const orderTotal = totals.taxable + totals.tax + chargesAmount;
   const itemCount = lines.filter((line) => line.productId !== '').length;
   // What the lines add up to, column by column, for the row of totals under them.
   const lineSums = lines.reduce(
@@ -975,16 +1071,9 @@ function OrderEntryDialog({
         {
           key: 'quotation',
           label: t('references.quotation'),
-          list: async () =>
-            (await listSalesOrders({}, 1, 100, SalesOrderKind.quotation)).items.map(
-              (row) => ({
-                id: row.salesOrderId,
-                number: row.number,
-                date: row.date,
-                party: row.customerName,
-                total: row.total,
-              }),
-            ),
+          right: 'sales:quotation',
+          list: (search) =>
+            openSalesOrders(SalesOrderKind.quotation, t('orders.draft'), search),
         },
       ];
     }
@@ -993,26 +1082,35 @@ function OrderEntryDialog({
 
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'quotation') {
-      const q = await getSalesOrder(id);
+      const offered = await getSalesOrder(id);
+      const { number } = offered.header;
+      const left = leftToBill(offered.lines, bookPlaces);
+
+      if (left.length === 0) throw new Error(t('references.nothingLeft', { number }));
+
       setDraft((current) => ({
         ...current,
-        partyId: q.customerLedgerId,
-        warehouseId: q.warehouseId,
-        referenceNumber: q.header.number,
+        partyId: offered.customerLedgerId,
+        warehouseId: offered.warehouseId,
+        referenceNumber: number,
       }));
+      setMode(taxOn ? offered.mode : PurchaseTaxMode.nonTax);
+      setCharges(
+        offered.charges.map((charge) => ({
+          key: crypto.randomUUID(),
+          ledgerId: charge.ledgerId,
+          amount: String(charge.amount),
+        })),
+      );
       setLines(
-        q.lines.map((l) => {
-          const taxPct =
-            l.taxable > 0 ? Math.round((l.tax / l.taxable) * 10000) / 100 : 0;
-          return {
-            key: crypto.randomUUID(),
-            productId: l.productId,
-            quantity: String(l.quantity),
-            rate: String(l.rate),
-            discount: String(l.discount || 0),
-            taxPercentage: String(taxPct),
-          };
-        }),
+        left.map((line) => ({
+          key: crypto.randomUUID(),
+          productId: line.productId,
+          quantity: String(line.quantity),
+          rate: String(line.rate),
+          ...discountOf(line),
+          taxPercentage: String(taxOn ? line.taxPercentage : 0),
+        })),
       );
     }
   };
@@ -1021,17 +1119,19 @@ function OrderEntryDialog({
     <InvoiceWindow
       title={documentTitle}
       onClose={onClose}
-      dirty={itemCount > 0 || draft.narration.trim() !== ''}
+      dirty={!editing && (itemCount > 0 || draft.narration.trim() !== '')}
     >
       <InvoiceHeader
         icon={<IconDocument className="size-5" />}
         title={documentTitle}
         subtitle={
-          kind === 'purchase'
-            ? t('invoice.newPurchaseOrder')
-            : quotation
-              ? t('invoice.newQuotation')
-              : t('invoice.newSalesOrder')
+          editing
+            ? t('invoice.editing', { number: editing.number })
+            : kind === 'purchase'
+              ? t('invoice.newPurchaseOrder')
+              : quotation
+                ? t('invoice.newQuotation')
+                : t('invoice.newSalesOrder')
         }
       />
 
@@ -1046,7 +1146,7 @@ function OrderEntryDialog({
           {/* Two lines on a wide screen: who, when, the numbers, and the scan. */}
           <InvoiceFields>
             <div
-              className="col-span-2 min-w-0"
+              className="invoice-party"
               data-party-field
               {...shortcutProps('customer')}
             >
@@ -1090,7 +1190,7 @@ function OrderEntryDialog({
 
             <Field label={words('number')}>
               <input
-                value={nextNumber ?? t('orders.numberOnSave')}
+                value={editing?.number ?? nextNumber ?? t('orders.numberOnSave')}
                 disabled
                 className="field-input"
               />
@@ -1103,14 +1203,20 @@ function OrderEntryDialog({
             />
 
             {godownsOn && (
-              <Field label={t('orders.warehouse')} required error={errors['warehouseId']}>
+              <Field
+                label={t('orders.warehouse')}
+                required
+                error={errors['warehouseId']}
+                className="invoice-pick"
+              >
                 <QuickAdd kind="warehouse" onCreated={(id) => set('warehouseId', id)}>
                   <SearchSelect
                     value={draft.warehouseId}
                     onChange={(value) => set('warehouseId', value)}
                     options={(warehouses.data ?? []).map((warehouse) => ({
                       value: warehouse.id,
-                      label: `${warehouse.code} — ${warehouse.name}`,
+                      label: warehouse.name,
+                      detail: warehouse.code,
                       ...(warehouse.isDefault
                         ? { meta: t('settings.masterDefault') }
                         : {}),
@@ -1123,12 +1229,8 @@ function OrderEntryDialog({
               </Field>
             )}
 
-            <div
-              className="col-span-2 min-w-0 md:col-end-[-1]"
-              {...shortcutProps('scan')}
-            >
+            <div className="invoice-scan" {...shortcutProps('scan')}>
               <BarcodeScan
-                asField
                 products={products.data ?? []}
                 onScan={(product) => {
                   // At the rate the master holds, as choosing it in the picker does.
@@ -1212,7 +1314,7 @@ function OrderEntryDialog({
                       <LineNumberCell number={index + 1} />
                       <td
                         data-label={t('orders.product')}
-                        className="min-w-40 px-2 py-1 lg:min-w-64"
+                        className="line-product px-2 py-1"
                       >
                         <SearchSelect
                           value={line.productId}
@@ -1220,7 +1322,7 @@ function OrderEntryDialog({
                           options={productOptions}
                           size="sm"
                           label={t('orders.product')}
-                          placeholder={t('purchase.chooseProduct')}
+                          placeholder={t('stock.choose')}
                         />
                       </td>
 
@@ -1241,6 +1343,7 @@ function OrderEntryDialog({
                         onChange={(value) => change(index, { quantity: value })}
                       />
                       <NumberCell
+                        holds="price"
                         concealed={!line.productId}
                         value={line.rate}
                         label={t('orders.rate')}
@@ -1275,7 +1378,7 @@ function OrderEntryDialog({
                               change(index, { taxPercentage: event.target.value })
                             }
                             className={clsx(
-                              'field-input-sm ms-auto w-20 text-end tabular-nums lg:w-24',
+                              'field-input-sm line-count ms-auto text-end tabular-nums',
                               errorsForLine['taxPercentage'] && 'field-invalid',
                             )}
                           />
@@ -1291,7 +1394,7 @@ function OrderEntryDialog({
                         data-label={t('orders.net')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {moneyAlways(lineNet(line))}
+                        {moneyAlways(amountsOf(line, isTaxed, bookPlaces).taxable)}
                       </td>
 
                       {columns.shows('lineTotal') && (
@@ -1299,10 +1402,7 @@ function OrderEntryDialog({
                           data-label={t('sales.lineTotal')}
                           className="px-2 py-1 text-end font-semibold tabular-nums"
                         >
-                          {moneyAlways(
-                            lineNet(line) *
-                              (1 + (taxOn ? Number(line.taxPercentage || 0) : 0) / 100),
-                          )}
+                          {moneyAlways(amountsOf(line, isTaxed, bookPlaces).total)}
                         </td>
                       )}
 
@@ -1329,7 +1429,7 @@ function OrderEntryDialog({
                   {
                     key: 'quantity',
                     label: t('orders.quantity'),
-                    value: formatQuantity(lineSums.quantity),
+                    value: quantityText(lineSums.quantity),
                   },
                   {
                     key: 'rate',
@@ -1372,13 +1472,7 @@ function OrderEntryDialog({
         {/* Along the foot: who the document is with; everything that changes what
             it comes to - the tax treatment and the additional ledgers - in one
             card; and the bill set out line by line. */}
-        <InvoiceFooter
-          className={
-            taxOn || chargesShown
-              ? 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,1fr)]'
-              : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-          }
-        >
+        <InvoiceFooter>
           <PartyCard
             icon={
               kind === 'purchase' ? (
@@ -1444,11 +1538,6 @@ function OrderEntryDialog({
           )}
 
           <BillCard
-            className={
-              taxOn || (chargesShown && !chargesInBill)
-                ? 'md:col-span-2 lg:col-span-1'
-                : ''
-            }
             {...(chargesShown && chargesInBill ? { charges: chargePanel } : {})}
             label={quotation ? t('invoice.quotationTotal') : t('invoice.orderTotal')}
             total={orderTotal}
@@ -1474,12 +1563,14 @@ function OrderEntryDialog({
 
       <InvoiceActions
         start={
+          !editing &&
           referenceSources.length > 0 && (
             <LoadFromButton sources={referenceSources} onLoad={loadReference} />
           )
         }
         hints={
           <ShortcutHints
+            buying={kind === 'purchase'}
             actions={[
               'customer',
               'scan',
@@ -1513,7 +1604,9 @@ function OrderDialog({
   quotation,
   id,
   busy,
+  outcome,
   onClose,
+  onEdit,
   onConfirm,
   onConvert,
   onClose_,
@@ -1522,7 +1615,11 @@ function OrderDialog({
   readonly quotation: boolean;
   readonly id: string;
   readonly busy: boolean;
+  /** What came of the last button pressed here. */
+  readonly outcome: React.ReactNode;
   readonly onClose: () => void;
+  /** Opens a draft in the window it was entered in. */
+  readonly onEdit: (order: OrderDocument) => void;
   readonly onConfirm: (id: string) => void;
   readonly onConvert: (id: string) => void;
   /** Closes the order short, or cancels it. Named apart from the dialog's own close. */
@@ -1531,6 +1628,8 @@ function OrderDialog({
   const { t } = useTranslation();
   const words = useOrderWords(quotation);
   const [reason, setReason] = useState('');
+  const may = useMay(orderRight(kind, quotation));
+  const mayConvert = useSession((state) => state.can)(`${kind}:invoice:create`);
 
   const query = useQuery<OrderDocument, ApiError>({
     queryKey: [`${kind}-orders-detail`, id],
@@ -1539,6 +1638,7 @@ function OrderDialog({
         const found = await getPurchaseOrder(id);
 
         return {
+          id,
           number: found.header.number,
           status: found.header.status,
           date: found.date,
@@ -1554,12 +1654,15 @@ function OrderDialog({
           lines: found.lines,
           charges: found.charges,
           partyId: found.supplierLedgerId,
+          warehouseId: found.warehouseId,
+          mode: found.mode,
         };
       }
 
       const found = await getSalesOrder(id);
 
       return {
+        id,
         number: found.header.number,
         status: found.header.status,
         date: found.date,
@@ -1575,6 +1678,8 @@ function OrderDialog({
         lines: found.lines,
         charges: found.charges,
         partyId: found.customerLedgerId,
+        warehouseId: found.warehouseId,
+        mode: found.mode,
         sales: found,
       };
     },
@@ -1651,6 +1756,8 @@ function OrderDialog({
         </div>
       )}
 
+      <LoadFailed query={query} />
+
       {order && (
         <>
           <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
@@ -1715,13 +1822,13 @@ function OrderDialog({
                         data-label={t('orders.ordered')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {line.quantity}
+                        {quantityText(line.quantity)}
                       </td>
                       <td
                         data-label={t('orders.invoiced')}
                         className="px-2 py-1 text-end tabular-nums"
                       >
-                        {line.invoicedQuantity}
+                        {quantityText(line.invoicedQuantity)}
                       </td>
                       <td
                         data-label={t('orders.outstanding')}
@@ -1730,7 +1837,12 @@ function OrderDialog({
                           line.outstandingQuantity > 0 && 'font-semibold text-ink',
                         )}
                       >
-                        {line.outstandingQuantity}
+                        {quantityText(line.outstandingQuantity)}
+                        {(line.notedQuantity ?? 0) > 0 && (
+                          <span className="block text-xs font-normal text-ink-muted">
+                            {t('orders.onNotes', { quantity: line.notedQuantity })}
+                          </span>
+                        )}
                       </td>
                       <td
                         data-label={t('orders.rate')}
@@ -1756,7 +1868,7 @@ function OrderDialog({
             added up from the lines because the header carries neither — it keeps the
             taxable value, which is what is left after the discount.
           */}
-          <div className="line-totals flex flex-wrap items-end justify-end gap-6">
+          <div className="flex flex-wrap items-end justify-end gap-6">
             <DocumentTotals
               gross={order.lines.reduce(
                 (running, line) => running + line.quantity * line.rate,
@@ -1764,6 +1876,7 @@ function OrderDialog({
               )}
               discount={order.lines.reduce((running, line) => running + line.discount, 0)}
               tax={order.tax}
+              heads={taxHeads(order.lines)}
               charges={order.chargeTotal}
               currency={order.currency}
             />
@@ -1781,14 +1894,16 @@ function OrderDialog({
 
       {/* Everything that can be done with the order, along the foot. */}
       <div className="form-actions items-end">
-        {order?.sales && (
-          <ModalButton onClick={() => setPrinting(true)}>
+        {outcome}
+        {order?.sales && may('print') && (
+          <ModalButton shortcut="print" onClick={() => setPrinting(true)}>
             <IconPrinter className="size-4" />
             {t('printing.print')}
           </ModalButton>
         )}
         <div className="ms-auto flex flex-wrap items-end justify-end gap-2">
           {order &&
+            may('delete') &&
             (order.status === OrderStatus.draft ||
               order.status === OrderStatus.confirmed) && (
               <>
@@ -1808,12 +1923,17 @@ function OrderDialog({
               </>
             )}
           <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
-          {order?.status === OrderStatus.draft && (
+          {order?.status === OrderStatus.draft && may('edit') && (
+            <ModalButton disabled={busy} onClick={() => onEdit(order)}>
+              {t('purchase.edit')}
+            </ModalButton>
+          )}
+          {order?.status === OrderStatus.draft && may('create') && (
             <ModalButton primary disabled={busy} onClick={() => onConfirm(id)}>
               {words('confirm')}
             </ModalButton>
           )}
-          {order?.status === OrderStatus.confirmed && (
+          {order?.status === OrderStatus.confirmed && mayConvert && (
             <ModalButton primary disabled={busy} onClick={() => onConvert(id)}>
               {kind === 'purchase'
                 ? t('orders.convertPurchase')

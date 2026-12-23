@@ -1,4 +1,5 @@
 using ERP.Application.Accounting.Reports;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
 using ERP.Domain.Accounting;
@@ -65,6 +66,14 @@ public interface IVoucherRepository
     /// sale would stand with no entry in the books behind it.
     /// </remarks>
     Task<string?> FindRaisingDocumentAsync(
+        VoucherId id,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the transaction behind a voucher, so a screen can lead back to it.</summary>
+    /// <param name="id">The voucher.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The transaction, or null where somebody entered the voucher by hand.</returns>
+    Task<VoucherOrigin?> FindOriginAsync(
         VoucherId id,
         CancellationToken cancellationToken = default);
 }
@@ -635,6 +644,20 @@ public interface IStockDocumentRepository
         StockDocumentId id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Adds up what the notes filled from an order have moved and no bill covers yet.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="type">Delivery notes, or receipt notes.</param>
+    /// <param name="partyLedgerId">The customer or supplier the order is with.</param>
+    /// <param name="orderNumber">The order's number, which its notes carry as their reference.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The quantity moved, by product.</returns>
+    Task<IReadOnlyDictionary<ProductId, decimal>> AwaitingBillAsync(
+        FirmId firmId,
+        StockDocumentType type,
+        LedgerId partyLedgerId,
+        string orderNumber,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Adds a stock document.</summary>
     /// <param name="document">The document to add.</param>
     void Add(StockDocument document);
@@ -958,6 +981,16 @@ public interface IPurchaseOrderRepository
         PurchaseOrderId id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Finds a firm's order by its number, as <see cref="FindAsync"/> reads one.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="number">The number.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The order, or <see langword="null"/> where there is none.</returns>
+    Task<PurchaseOrder?> FindByNumberAsync(
+        FirmId firmId,
+        string number,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Adds an order.</summary>
     /// <param name="order">The order.</param>
     void Add(PurchaseOrder order);
@@ -1041,6 +1074,24 @@ public interface ISalesInvoiceRepository
         SalesInvoiceId? except,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Adds up what the invoices raised from an order, other than one, still bill.</summary>
+    /// <param name="salesOrderId">The order.</param>
+    /// <param name="except">The invoice asking, which does not count.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The quantity billed, by product.</returns>
+    Task<IReadOnlyDictionary<ProductId, decimal>> BilledFromOrderAsync(
+        SalesOrderId salesOrderId,
+        SalesInvoiceId except,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the posted returns against a sale, with their lines and units.</summary>
+    /// <param name="salesInvoiceId">The sale.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The returns, oldest first.</returns>
+    Task<IReadOnlyList<SalesInvoice>> ReturnsOfAsync(
+        SalesInvoiceId salesInvoiceId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Adds an invoice.</summary>
     /// <param name="invoice">The invoice.</param>
     void Add(SalesInvoice invoice);
@@ -1055,6 +1106,16 @@ public interface ISalesOrderRepository
     /// <returns>The order, or <see langword="null"/> where there is none.</returns>
     Task<SalesOrder?> FindAsync(
         SalesOrderId id,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Finds a firm's order by its number, as <see cref="FindAsync"/> reads one.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="number">The number.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The order, or <see langword="null"/> where there is none.</returns>
+    Task<SalesOrder?> FindByNumberAsync(
+        FirmId firmId,
+        string number,
         CancellationToken cancellationToken = default);
 
     /// <summary>Adds an order.</summary>
@@ -1123,6 +1184,24 @@ public interface IPurchaseInvoiceRepository
     Task<string?> FindBillingReceiptNoteAsync(
         StockDocumentId receiptNoteId,
         PurchaseInvoiceId? except,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Adds up what the purchases raised from an order, other than one, still carry.</summary>
+    /// <param name="purchaseOrderId">The order.</param>
+    /// <param name="except">The purchase asking, which does not count.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The quantity bought, by product.</returns>
+    Task<IReadOnlyDictionary<ProductId, decimal>> BilledFromOrderAsync(
+        PurchaseOrderId purchaseOrderId,
+        PurchaseInvoiceId except,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the posted returns against a purchase, with their lines and units.</summary>
+    /// <param name="purchaseInvoiceId">The purchase.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The returns, oldest first.</returns>
+    Task<IReadOnlyList<PurchaseInvoice>> ReturnsOfAsync(
+        PurchaseInvoiceId purchaseInvoiceId,
         CancellationToken cancellationToken = default);
 
     /// <summary>Adds a purchase.</summary>
@@ -1207,6 +1286,18 @@ public interface ISerialNumberRepository
     /// </remarks>
     Task<IReadOnlyDictionary<SerialNumberId, SerialNumber>> ForDocumentAsync(
         StockDocumentId documentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Counts the numbered units of several products on the shelf of one warehouse.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="warehouseId">The warehouse.</param>
+    /// <param name="productIds">The products.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many there are, by product and batch. Missing means none.</returns>
+    Task<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), int>> CountOnShelfAsync(
+        FirmId firmId,
+        WarehouseId warehouseId,
+        IReadOnlyCollection<ProductId> productIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>Adds a unit.</summary>

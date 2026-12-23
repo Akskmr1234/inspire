@@ -157,7 +157,7 @@ public static class MenuCatalogue
                             "قوائم المواد",
                             "inventory",
                             "/inventory/boms",
-                            "inventory:product:view"),
+                            "manufacturing:bom:view"),
 
                         // The stock a firm holds on the day it starts. A job rather than
                         // a document type - stated once and then never again.
@@ -277,7 +277,7 @@ public static class MenuCatalogue
                     "عروض الأسعار",
                     "sales",
                     "/sales/quotations",
-                    "sales:order:view"),
+                    "sales:quotation:view"),
                 new(
                     "transactions.sales-orders",
                     "Sales orders",
@@ -294,7 +294,7 @@ public static class MenuCatalogue
                     "إشعارات التسليم",
                     "sales",
                     "/sales/delivery-notes",
-                    "inventory:stock-adjustment:view"),
+                    "sales:delivery-note:view"),
                 // The cashier's counter: fast billing, shifts and the day close.
                 new(
                     "transactions.pos",
@@ -316,7 +316,7 @@ public static class MenuCatalogue
                     "مرتجعات المبيعات",
                     "sales",
                     "/sales/returns",
-                    "sales:invoice:view"),
+                    "sales:return:view"),
             ]),
 
         new(
@@ -339,7 +339,7 @@ public static class MenuCatalogue
                     "إشعارات الاستلام",
                     "purchase",
                     "/purchase/receipt-notes",
-                    "inventory:stock-adjustment:view"),
+                    "purchase:goods-receipt:view"),
                 new(
                     "transactions.purchase",
                     "Purchases",
@@ -353,7 +353,7 @@ public static class MenuCatalogue
                     "مرتجعات المشتريات",
                     "purchase",
                     "/purchase/returns",
-                    "purchase:invoice:view"),
+                    "purchase:return:view"),
             ]),
 
         // Money in, money out, and the entries that are neither. Each opens on its
@@ -372,21 +372,21 @@ public static class MenuCatalogue
                     "سندات القبض",
                     "accounting",
                     "/accounting/receipts",
-                    "accounting:voucher:create"),
+                    "accounting:voucher:view"),
                 new(
                     "transactions.payments",
                     "Payments",
                     "سندات الصرف",
                     "accounting",
                     "/accounting/payments",
-                    "accounting:voucher:create"),
+                    "accounting:voucher:view"),
                 new(
                     "transactions.voucher-entry",
                     "Journal",
                     "قيود اليومية",
                     "accounting",
                     "/accounting/journals",
-                    "accounting:voucher:create"),
+                    "accounting:voucher:view"),
                 new(
                     "cheques",
                     "Cheques",
@@ -463,7 +463,7 @@ public static class MenuCatalogue
                     "الإنتاج",
                     "inventory",
                     "/inventory/production",
-                    "inventory:stock-adjustment:view"),
+                    "manufacturing:production:view"),
             ]),
 
         // Devices taken in for repair, worked and handed back; their parts and labour are
@@ -525,14 +525,14 @@ public static class MenuCatalogue
                             "تقرير المبيعات",
                             "accounting",
                             "/reports/sales",
-                            ViewReports),
+                            "sales:report:view"),
                         new(
                             "reports.purchases",
                             "Purchase report",
                             "تقرير المشتريات",
                             "accounting",
                             "/reports/purchases",
-                            ViewReports),
+                            "purchase:report:view"),
                         new(
                             "reports.profit",
                             "Profit report",
@@ -763,7 +763,7 @@ public static class MenuCatalogue
                             "الأرقام التسلسلية",
                             "inventory",
                             "/inventory/serials",
-                            ViewInventoryReports),
+                            "inventory:serial-number:view"),
                     ]),
             ]),
 
@@ -824,7 +824,7 @@ public static class MenuCatalogue
                     "إعدادات الطباعة",
                     "platform",
                     "/settings/printing",
-                    "platform:setting:view"),
+                    "printing:template:view"),
                 new(
                     "settings.print-templates",
                     "Print templates",

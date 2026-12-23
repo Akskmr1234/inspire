@@ -11,6 +11,9 @@ import {
   TextField,
 } from '@/components/Form';
 import { NumberingSettings } from '@/components/NumberingSettings';
+import { useBatchRules } from '@/components/BatchPick';
+import { Locked } from '@/components/Locked';
+import { ActionOutcome } from '@/components/Modal';
 import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -27,6 +30,7 @@ import {
 } from '@/lib/inventory';
 import {
   AccountNature,
+  isCashOrBank,
   LedgerKind,
   listLedgers,
   type LedgerSummary,
@@ -41,13 +45,21 @@ import {
   type ChargeDocument,
   type ChargeSetup,
 } from '@/lib/charges';
+import {
+  chargesAsAsked,
+  chosenTax,
+  readFirmTax,
+  saveFirmTax,
+  type FirmTax,
+  type TaxChoice,
+} from '@/lib/firmTax';
 import { useMoney } from '@/lib/money';
+import { useMyFirm } from '@/lib/myFirm';
 import { useCurrency } from '@/lib/currency';
 import { COUNTRY_CURRENCIES, currencyOfCountry } from '@/lib/currencies';
-import { listFirms, type FirmSummary } from '@/lib/firms';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { populateSampleTransactions } from '@/lib/sampleData';
-import { statesFor, TaxRegime } from '@/lib/states';
+import { stateName, statesFor, TaxRegime } from '@/lib/states';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
 import {
@@ -57,8 +69,10 @@ import {
   ratesFor,
   ROUND_TO_CHOICES,
   salesPaymentModeOf,
+  settingsForCurrency,
   useGodownsOn,
   useSettings,
+  usualRate,
   useTaxOn,
   type MasterCursor,
   type OnlinePaymentType,
@@ -78,12 +92,18 @@ export function SettingsCard({
   title,
   hint: _hint,
   wide = false,
+  right = 'platform:setting:edit',
   children,
 }: {
   readonly title: string;
   readonly hint?: string;
   /** Spans both columns, for a card whose controls are a table or a grid of their own. */
   readonly wide?: boolean;
+  /**
+   * What it takes to change what is on the card: the firm's settings, unless it says
+   * otherwise. Null for one that is the user's own, or whose controls ask for themselves.
+   */
+  readonly right?: string | null;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -92,7 +112,9 @@ export function SettingsCard({
         <h2 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h2>
       </header>
 
-      <div className="settings-group-body">{children}</div>
+      <Locked right={right} className="settings-group-body">
+        {children}
+      </Locked>
     </section>
   );
 }
@@ -122,16 +144,7 @@ function CurrencyFields(): React.JSX.Element {
   const settings = useSettings();
   const currency = useCurrency();
   const { moneyAlways } = useMoney();
-  const firms = useQuery<readonly FirmSummary[], ApiError>({
-    queryKey: ['platform-firms'],
-    queryFn: listFirms,
-    retry: false,
-  });
-  const here = currentFirmId();
-  const books =
-    firms.data?.find((firm) => firm.firmId === here)?.baseCurrency ??
-    firms.data?.[0]?.baseCurrency ??
-    '';
+  const books = useMyFirm().firm?.baseCurrency ?? '';
   const code = settings.currencyCode.trim().toUpperCase();
 
   return (
@@ -148,17 +161,7 @@ function CurrencyFields(): React.JSX.Element {
               settings.update({ country: '' });
               return;
             }
-            settings.update({
-              country,
-              currencyCode: chosen.code,
-              currencySymbol: chosen.symbol,
-              currencyUnit: chosen.unit,
-              currencySubunit: chosen.subunit,
-              currencyUnitArabic: chosen.unitArabic ?? '',
-              currencySubunitArabic: chosen.subunitArabic ?? '',
-              indianNumbering: chosen.indian === true,
-              decimals: chosen.decimals,
-            });
+            settings.update(settingsForCurrency(chosen));
           }}
           options={COUNTRY_CURRENCIES.map((entry) => ({
             value: entry.country,
@@ -271,6 +274,7 @@ function MasterCursorSettings(): React.JSX.Element {
                     }
                     className={clsx(
                       'rounded-md px-2 py-0.5 text-xs font-medium transition',
+                      'disabled:pointer-events-none disabled:opacity-50',
                       current === choice
                         ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
                         : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
@@ -292,6 +296,7 @@ function MasterCursorSettings(): React.JSX.Element {
 export function GeneralSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
+  const mayEdit = useSession((state) => state.can)('platform:setting:edit');
 
   // The branch this session is working in, whose decimal places the control below
   // sets. Null where the user holds none, and then the firm-wide value is edited.
@@ -327,10 +332,16 @@ export function GeneralSettings(): React.JSX.Element {
         </Field>
       </SettingsCard>
 
-      <SettingsCard title={t('prefs.displayTitle')} hint={t('prefs.displayHint')}>
+      {/* The rows a page holds are this screen's own; the rest of the card is the firm's. */}
+      <SettingsCard
+        title={t('prefs.displayTitle')}
+        hint={t('prefs.displayHint')}
+        right={null}
+      >
         <SelectField
           label={t('prefs.partyDisplay')}
           value={settings.partyDisplay}
+          disabled={!mayEdit}
           onChange={(partyDisplay) => settings.update({ partyDisplay })}
           options={[
             { value: 'codeAndName', label: t('prefs.partyCodeAndName') },
@@ -857,7 +868,11 @@ export function OnlinePaymentTypes({
           </button>
         )}
       </div>
-      {taken && <p className="text-xs text-red-600">{t('prefs.onlineTypeTaken')}</p>}
+      {taken && (
+        <p className="text-xs text-red-600 dark:text-red-400">
+          {t('prefs.onlineTypeTaken')}
+        </p>
+      )}
     </>
   );
 }
@@ -932,6 +947,8 @@ export function InventorySettings(): React.JSX.Element {
     queryFn: () => listMaster<BrandSummary>('brands', false),
   });
 
+  const batchRules = useBatchRules();
+
   const coded = (
     rows: readonly { id: string; code: string; name: string }[] | undefined,
   ): readonly { value: string; label: string }[] =>
@@ -961,18 +978,6 @@ export function InventorySettings(): React.JSX.Element {
           />
         )}
         <CheckField
-          label={t('settings.enableAutoBatch')}
-          hint={t('settings.enableAutoBatchHint')}
-          checked={settings.enableAutoBatch}
-          onChange={(checked) => settings.update({ enableAutoBatch: checked })}
-        />
-        <CheckField
-          label={t('settings.enableSerialNumbers')}
-          hint={t('settings.enableSerialNumbersHint')}
-          checked={settings.enableSerialNumbers}
-          onChange={(checked) => settings.update({ enableSerialNumbers: checked })}
-        />
-        <CheckField
           label={t('settings.enableDeviceAttributes')}
           hint={t('settings.enableDeviceAttributesHint')}
           checked={settings.enableDeviceAttributes}
@@ -981,12 +986,40 @@ export function InventorySettings(): React.JSX.Element {
         <SelectField
           label={t('settings.quantityDecimals')}
           hint={t('settings.quantityDecimalsHint')}
-          value={String(settings.quantityDecimals ?? 2)}
-          onChange={(value) => settings.update({ quantityDecimals: Number(value) })}
+          value={String(settings.quantityPlaces)}
+          onChange={(value) => settings.update({ quantityPlaces: Number(value) })}
           options={DECIMAL_CHOICES.map((choice) => ({
             value: String(choice),
-            label: t('prefs.decimalPlaces', { count: choice }),
+            label:
+              choice === 0
+                ? t('settings.quantityAsEntered')
+                : `${t('prefs.decimalPlaces', { count: choice })} — ${(5).toLocaleString(
+                    undefined,
+                    { minimumFractionDigits: choice },
+                  )}`,
           }))}
+        />
+      </SettingsCard>
+
+      {/* Two features that stand on their own: a product may use either, both or none. */}
+      <SettingsCard title={t('prefs.batchesTitle')}>
+        <PolicySettings only={['batchManagement']} />
+        <CheckField
+          label={t('settings.enableAutoBatch')}
+          hint={t('settings.enableAutoBatchHint')}
+          checked={batchRules.managed && settings.enableAutoBatch}
+          disabled={!batchRules.managed}
+          onChange={(checked) => settings.update({ enableAutoBatch: checked })}
+          className="ps-6"
+        />
+      </SettingsCard>
+
+      <SettingsCard title={t('prefs.serialsTitle')}>
+        <CheckField
+          label={t('settings.enableSerialNumbers')}
+          hint={t('settings.enableSerialNumbersHint')}
+          checked={settings.enableSerialNumbers}
+          onChange={(checked) => settings.update({ enableSerialNumbers: checked })}
         />
       </SettingsCard>
 
@@ -1028,15 +1061,83 @@ export function InventorySettings(): React.JSX.Element {
   );
 }
 
+/** What each regime is called. */
+const TAX_NAMES: Readonly<Record<number, string>> = {
+  [TaxRegime.none]: 'settings.regimeNone',
+  [TaxRegime.gccVat]: 'settings.regimeVat',
+  [TaxRegime.indiaGst]: 'settings.regimeGst',
+};
+
 /**
  * Whether the firm charges tax, under which regime, from which state, and at which
  * rates. Under Accounts: it decides what every sale and purchase posts.
+ *
+ * The first three are the firm's own, which its books charge by, so they are saved with a
+ * button rather than as they are touched: a tax half chosen - GST, and no state yet - is
+ * one no bill may be raised under. The rates are only what the pickers offer.
  */
 function TaxSettingsCard(): React.JSX.Element {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const settings = useSettings();
   const [ratesDraft, setRatesDraft] = useState(settings.taxRates.join(', '));
-  const states = statesFor(settings.taxRegime);
+  const [draft, setDraft] = useState<TaxChoice | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const kept: TaxChoice = {
+    taxEnabled: settings.taxEnabled !== false,
+    taxRegime: settings.taxRegime,
+    firmStateCode: settings.firmStateCode,
+  };
+  const shown = draft ?? kept;
+  const states = statesFor(shown.taxRegime);
+
+  const booksKey = ['firm-tax', currentFirmId()];
+  const books = useQuery({ queryKey: booksKey, queryFn: readFirmTax });
+  // Chosen here once, before the books were ever told of it.
+  const behind = books.data != null && !chargesAsAsked(books.data, chosenTax(kept));
+
+  const change = (patch: Partial<TaxChoice>): void => {
+    setProblem(null);
+    saving.reset();
+
+    const next = { ...shown, ...patch };
+    const same =
+      next.taxEnabled === kept.taxEnabled &&
+      next.taxRegime === kept.taxRegime &&
+      next.firmStateCode === kept.firmStateCode;
+    setDraft(same ? null : next);
+  };
+
+  const saving = useMutation<FirmTax, ApiError, TaxChoice>({
+    mutationFn: (choice) => saveFirmTax(chosenTax(choice)),
+    onSuccess: (saved, choice) => {
+      queryClient.setQueryData(booksKey, saved);
+
+      // The rates belong to the regime: a firm moved from VAT to GST would otherwise
+      // still be offering five per cent and nothing else.
+      const moved = choice.taxRegime !== settings.taxRegime;
+      const rates = moved ? ratesFor(choice.taxRegime) : settings.taxRates;
+      settings.update({
+        ...choice,
+        ...(moved
+          ? { taxRates: rates, defaultTaxRate: usualRate(choice.taxRegime) }
+          : {}),
+      });
+      setRatesDraft(rates.join(', '));
+      setDraft(null);
+    },
+  });
+
+  const save = (): void => {
+    if (chosenTax(shown).regime === TaxRegime.indiaGst && shown.firmStateCode === '') {
+      setProblem(t('settings.taxStateNeeded'));
+      return;
+    }
+
+    setProblem(null);
+    saving.mutate(shown);
+  };
 
   const applyRates = (raw: string): void => {
     const parsed = raw
@@ -1056,29 +1157,20 @@ function TaxSettingsCard(): React.JSX.Element {
     <SettingsCard title={t('settings.taxTitle')} hint={t('settings.taxHint')}>
       <CheckField
         label={t('settings.taxEnabled')}
-        checked={settings.taxEnabled !== false}
-        onChange={(taxEnabled) => settings.update({ taxEnabled })}
+        checked={shown.taxEnabled}
+        onChange={(taxEnabled) => change({ taxEnabled })}
       />
       <SelectField
         label={t('settings.regime')}
-        value={settings.taxRegime}
-        onChange={(regime) => {
-          // The rates and the home state belong to the regime: a firm switched from
-          // VAT to GST would otherwise be offering 5% on a GST invoice and holding an
-          // emirate in the field that decides IGST.
-          const rates = ratesFor(regime);
-
-          settings.update({
-            taxRegime: regime,
-            taxRates: rates,
-            defaultTaxRate: rates.includes(settings.defaultTaxRate)
-              ? settings.defaultTaxRate
-              : (rates[0] ?? 0),
-            firmStateCode: '',
-          });
-
-          setRatesDraft(rates.join(', '));
-        }}
+        value={shown.taxRegime}
+        // The home state belongs to the regime: a firm moved from VAT to GST would
+        // otherwise hold an emirate in the field that decides IGST.
+        onChange={(taxRegime) =>
+          change({
+            taxRegime,
+            firmStateCode: taxRegime === kept.taxRegime ? kept.firmStateCode : '',
+          })
+        }
         options={[
           { value: TaxRegime.gccVat, label: t('settings.regimeVat') },
           { value: TaxRegime.indiaGst, label: t('settings.regimeGst') },
@@ -1092,8 +1184,8 @@ function TaxSettingsCard(): React.JSX.Element {
         className={states.length === 0 ? 'opacity-50' : ''}
       >
         <SearchSelect
-          value={settings.firmStateCode}
-          onChange={(code) => settings.update({ firmStateCode: code })}
+          value={shown.firmStateCode}
+          onChange={(firmStateCode) => change({ firmStateCode })}
           disabled={states.length === 0}
           clearable
           placeholder={t('settings.noState')}
@@ -1104,6 +1196,53 @@ function TaxSettingsCard(): React.JSX.Element {
           }))}
         />
       </Field>
+
+      {(draft !== null || behind) && (
+        <div className="space-y-2">
+          <p className="alert-warn text-sm">
+            {draft === null && books.data
+              ? t('settings.taxBehind', {
+                  tax: [
+                    t(TAX_NAMES[books.data.regime] ?? 'settings.regimeNone'),
+                    stateName(books.data.regime, books.data.stateCode),
+                  ]
+                    .filter((part) => part !== '')
+                    .join(', '),
+                })
+              : t('settings.taxFromNowOn')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              disabled={saving.isPending}
+              onClick={save}
+            >
+              {saving.isPending ? t('common.saving') : t('settings.taxSave')}
+            </button>
+            {draft !== null && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={saving.isPending}
+                onClick={() => {
+                  setDraft(null);
+                  setProblem(null);
+                  saving.reset();
+                }}
+              >
+                {t('common.cancel')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <ActionOutcome
+        error={
+          problem ?? (saving.error ? saving.error.detail || saving.error.code : null)
+        }
+        notice={saving.isSuccess && draft === null ? t('settings.taxSaved') : null}
+      />
 
       <TextField
         label={t('settings.taxRates')}
@@ -1132,6 +1271,8 @@ export function AccountsSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const settings = useSettings();
   const ledgers = useAllLedgers();
+  // A payment debits, and a receipt credits, an account other than the cash or the bank.
+  const others = ledgers.filter((ledger) => !isCashOrBank(ledger));
 
   return (
     <Cards>
@@ -1172,13 +1313,13 @@ export function AccountsSettings(): React.JSX.Element {
           label={t('prefs.paymentDebitAccount')}
           value={settings.defaultDebitAccountId}
           onChange={(id) => settings.update({ defaultDebitAccountId: id })}
-          options={ledgerOptions(ledgers)}
+          options={ledgerOptions(others)}
         />
         <DefaultPicker
           label={t('prefs.receiptCreditAccount')}
           value={settings.defaultCreditAccountId}
           onChange={(id) => settings.update({ defaultCreditAccountId: id })}
-          options={ledgerOptions(ledgers)}
+          options={ledgerOptions(others)}
         />
       </SettingsCard>
 
@@ -1220,7 +1361,7 @@ export function AccountsSettings(): React.JSX.Element {
         />
       </SettingsCard>
 
-      <SettingsCard title={t('years.title')} hint={t('years.hint')} wide>
+      <SettingsCard title={t('years.title')} hint={t('years.hint')} right={null} wide>
         <FinancialYearsSettings />
       </SettingsCard>
     </Cards>
@@ -1244,6 +1385,7 @@ const CHARGE_TABS: readonly ChargeDocument[] = [
  */
 export function AdditionalLedgerSettings(): React.JSX.Element {
   const { t } = useTranslation();
+  const { moneyAlways } = useMoney();
   const settings = useSettings();
   const can = useSession((state) => state.can);
   const queryClient = useQueryClient();
@@ -1252,6 +1394,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
   const [adds, setAdds] = useState(true);
 
   const canEdit = can('accounting:additional-ledger:create');
+  const mayEdit = can('platform:setting:edit');
   const setup = useChargeSetup(document);
   const type = setupName(document);
 
@@ -1351,9 +1494,10 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('settings.chargesTitle')} wide>
+      <SettingsCard title={t('settings.chargesTitle')} right={null} wide>
         <CheckField
           label={t('prefs.chargesInBill')}
+          disabled={!mayEdit}
           checked={settings.chargesInBill ?? false}
           onChange={(inBill) => settings.update({ chargesInBill: inBill })}
         />
@@ -1381,6 +1525,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
           label={t('prefs.showChargesOn', {
             document: t(`settings.chargeTabs.${document}`),
           })}
+          disabled={!mayEdit}
           checked={!(settings.hiddenChargeSetups ?? []).includes(type)}
           onChange={(shown) =>
             settings.update({
@@ -1396,6 +1541,7 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
             label={t('prefs.addChargesOn', {
               document: t(`settings.chargeTabs.${document}`),
             })}
+            disabled={!mayEdit}
             checked={!(settings.fixedChargeSetups ?? []).includes(type)}
             onChange={(addable) =>
               settings.update({
@@ -1407,7 +1553,11 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
           />
         )}
 
-        {failure && <p className="alert-error">{failure.detail || failure.code}</p>}
+        {failure && (
+          <p role="alert" className="alert-error">
+            {failure.detail || failure.code}
+          </p>
+        )}
 
         {setup === undefined ? (
           <p className="text-xs text-ink-muted">{t('common.loading')}</p>
@@ -1469,7 +1619,8 @@ export function AdditionalLedgerSettings(): React.JSX.Element {
                           min="0"
                           step="any"
                           aria-label={t('settings.chargeDefault')}
-                          placeholder="0.00"
+                          placeholder={moneyAlways(0)}
+                          disabled={!mayEdit}
                           value={defaultOf(charge.ledgerId)}
                           onChange={(event) => setDefault(charge, event.target.value)}
                           className="field-input-sm w-28 text-end font-mono tabular-nums"
@@ -1542,7 +1693,11 @@ export function PrintingSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('printing.settingsTitle')} hint={t('printing.movedHint')}>
+      <SettingsCard
+        title={t('printing.settingsTitle')}
+        hint={t('printing.movedHint')}
+        right={null}
+      >
         <div className="flex flex-wrap gap-2">
           <Link to="/settings/printing" className="btn-secondary btn-sm">
             {t('printing.settingsTitle')}
@@ -1572,7 +1727,9 @@ export function NumberingTab(): React.JSX.Element {
 /** Bringing data in, clearing it out, and demonstration data to try the system on. */
 export function DataSettings(): React.JSX.Element {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
   const queryClient = useQueryClient();
+  const { firm } = useMyFirm();
   const [seeding, setSeeding] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [problems, setProblems] = useState<readonly string[]>([]);
@@ -1602,16 +1759,26 @@ export function DataSettings(): React.JSX.Element {
 
   return (
     <Cards>
-      <SettingsCard title={t('prefs.dataTitle')} hint={t('prefs.dataHint')}>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/settings/import" className="btn-secondary btn-sm">
-            {t('prefs.importData')}
-          </Link>
-          <Link to="/settings/data" className="btn-secondary btn-sm">
-            {t('prefs.clearData')}
-          </Link>
-        </div>
-      </SettingsCard>
+      {(can('platform:firm:edit') || can('platform:firm:delete')) && (
+        <SettingsCard
+          title={t('prefs.dataTitle')}
+          hint={t('prefs.dataHint')}
+          right={null}
+        >
+          <div className="flex flex-wrap gap-2">
+            {can('platform:firm:edit') && (
+              <Link to="/settings/import" className="btn-secondary btn-sm">
+                {t('prefs.importData')}
+              </Link>
+            )}
+            {can('platform:firm:delete') && (
+              <Link to="/settings/data" className="btn-secondary btn-sm">
+                {t('prefs.clearData')}
+              </Link>
+            )}
+          </div>
+        </SettingsCard>
+      )}
 
       <SettingsCard title={t('prefs.resetTitle')}>
         <div>
@@ -1627,11 +1794,20 @@ export function DataSettings(): React.JSX.Element {
         </div>
       </SettingsCard>
 
-      <SettingsCard title={t('prefs.sampleTitle')} hint={t('prefs.sampleHint')}>
+      <SettingsCard
+        title={t('prefs.sampleTitle')}
+        hint={t('prefs.sampleHint')}
+        right="platform:firm:edit"
+      >
         <button
           type="button"
           disabled={seeding}
-          onClick={() => void seed()}
+          // It writes invoices and vouchers into whichever firm is open, for good.
+          onClick={() => {
+            if (window.confirm(t('prefs.sampleConfirm', { firm: firm?.name ?? '' }))) {
+              void seed();
+            }
+          }}
           className="btn-primary btn-sm flex items-center gap-1.5"
         >
           <IconSparkles className={clsx('size-3.5', seeding && 'animate-spin')} />

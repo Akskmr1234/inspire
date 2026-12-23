@@ -41,6 +41,7 @@ public sealed class PostSalesInvoiceCommandHandler
     private readonly IStockDocumentRepository _documents;
     private readonly IStockLedgerRepository _stockLedger;
     private readonly IStockBalanceRepository _balances;
+    private readonly IBatchBalanceRepository _batchBalances;
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
     private readonly IBatchRepository _batches;
@@ -117,6 +118,7 @@ public sealed class PostSalesInvoiceCommandHandler
         _documents = documents;
         _stockLedger = ledger;
         _balances = balances;
+        _batchBalances = batchBalances;
         _masters = masters;
         _products = products;
         _batches = batches;
@@ -133,7 +135,7 @@ public sealed class PostSalesInvoiceCommandHandler
         _currentUser = currentUser;
         _clock = clock;
         _unitOfWork = unitOfWork;
-        _poster = new StockPoster(balances, batchBalances, ledger);
+        _poster = new StockPoster(balances, batchBalances, serials, ledger);
         _stockJournal = new StockJournalPoster(accounts, vouchers, numbering, financialYears);
     }
 
@@ -168,6 +170,14 @@ public sealed class PostSalesInvoiceCommandHandler
             return Result.Failure<PostSalesInvoiceResponse>(loaded.Error);
         }
 
+        Result returnable = await SaleReturns.CheckAsync(
+            _invoices, _products, _serials, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<PostSalesInvoiceResponse>(returnable.Error);
+        }
+
         FirmPolicies policies = _policies is null
             ? FirmPolicies.Default
             : await _policies.GetAsync(firmId, cancellationToken);
@@ -192,7 +202,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         // An invoice against a delivery note bills goods that have already left: the note
         // is its issue, and nothing moves again.
-        Result<StockDocument> issued = invoice.DeliveryNoteId is { } noteId
+        Result<StockDocument?> issued = invoice.DeliveryNoteId is { } noteId
             ? await DeliveredAsync(invoice, noteId, loaded.Value, cancellationToken)
             : await IssueAsync(
                 invoice, loaded.Value, branchId, policies.AllowsNegativeStock, cancellationToken);
@@ -238,7 +248,7 @@ public sealed class PostSalesInvoiceCommandHandler
         }
 
         Result recorded = invoice.RecordPosting(
-            issued.Value.Id, billed.Value?.Id, journal?.Id);
+            issued.Value?.Id, billed.Value?.Id, journal?.Id);
 
         if (recorded.IsFailure)
         {
@@ -260,8 +270,8 @@ public sealed class PostSalesInvoiceCommandHandler
         return Result.Success(new PostSalesInvoiceResponse(
             invoice.Id.Value,
             invoice.Number,
-            issued.Value.Id.Value,
-            issued.Value.Number,
+            issued.Value?.Id.Value,
+            issued.Value?.Number,
             billed.Value?.Id.Value,
             journal?.Id.Value,
             invoice.Total.Amount));
@@ -379,7 +389,7 @@ public sealed class PostSalesInvoiceCommandHandler
     }
 
     /// <summary>Finds the delivery note an invoice bills, and checks it describes the same goods.</summary>
-    private async Task<Result<StockDocument>> DeliveredAsync(
+    private async Task<Result<StockDocument?>> DeliveredAsync(
         SalesInvoice invoice,
         StockDocumentId noteId,
         Context context,
@@ -396,44 +406,52 @@ public sealed class PostSalesInvoiceCommandHandler
             invoice.CustomerLedgerId,
             invoice.Lines
                 .Where(line => context.Products.TryGetValue(line.ProductId, out Product? product)
-                    && product.ItemType == ItemType.Stock)
+                    && product.IsStocked)
                 .Select(line => (line.ProductId, line.StockQuantity)),
             context.Products,
             billedBy);
 
         return checkedNote.IsFailure
-            ? Result.Failure<StockDocument>(checkedNote.Error)
-            : Result.Success(note!);
+            ? Result.Failure<StockDocument?>(checkedNote.Error)
+            : Result.Success(note);
     }
 
     /// <summary>Raises the issue that takes the goods off the shelf, and posts it.</summary>
+    /// <returns>The issue, or null where the invoice is for services alone.</returns>
     /// <remarks>
     /// Numbered from a series of its own so a stock ledger distinguishes goods that went
     /// to a customer from goods that went to a department. Its journal - inventory
     /// credited, cost of goods sold debited - is raised by the same poster every other
     /// stock document uses, which is why this handler never mentions the cost of a sale.
     /// </remarks>
-    private async Task<Result<StockDocument>> IssueAsync(
+    private async Task<Result<StockDocument?>> IssueAsync(
         SalesInvoice invoice,
         Context context,
         BranchId branchId,
         bool allowNegative,
         CancellationToken cancellationToken)
     {
+        // Nothing leaves the shelf for a bill of labour, so it takes no issue number either.
+        if (invoice.Lines.All(line =>
+            context.Products.TryGetValue(line.ProductId, out Product? product) && !product.IsStocked))
+        {
+            return Result.Success<StockDocument?>(null);
+        }
+
         Result<string> number = await ReserveIssueNumberAsync(
             invoice, branchId, context.Year, cancellationToken);
 
         if (number.IsFailure)
         {
-            return Result.Failure<StockDocument>(number.Error);
+            return Result.Failure<StockDocument?>(number.Error);
         }
 
-        Result<IReadOnlyDictionary<ProductId, decimal>> costs = await ReturnCostsAsync(
+        Result<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>> costs = await ReturnCostsAsync(
             invoice, cancellationToken);
 
         if (costs.IsFailure)
         {
-            return Result.Failure<StockDocument>(costs.Error);
+            return Result.Failure<StockDocument?>(costs.Error);
         }
 
         Result<StockDocument> built = SalesIssue.Build(
@@ -442,7 +460,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (built.IsFailure)
         {
-            return built;
+            return Result.Failure<StockDocument?>(built.Error);
         }
 
         StockDocument document = built.Value;
@@ -451,7 +469,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (posted.IsFailure)
         {
-            return Result.Failure<StockDocument>(posted.Error);
+            return Result.Failure<StockDocument?>(posted.Error);
         }
 
         Result<IReadOnlyList<StockLedgerEntry>> applied = await _poster.ApplyAsync(
@@ -460,7 +478,7 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (applied.IsFailure)
         {
-            return Result.Failure<StockDocument>(applied.Error);
+            return Result.Failure<StockDocument?>(applied.Error);
         }
 
         Result journalled = await _stockJournal.RaiseAsync(
@@ -469,12 +487,12 @@ public sealed class PostSalesInvoiceCommandHandler
 
         if (journalled.IsFailure)
         {
-            return Result.Failure<StockDocument>(journalled.Error);
+            return Result.Failure<StockDocument?>(journalled.Error);
         }
 
         _documents.Add(document);
 
-        return Result.Success(document);
+        return Result.Success<StockDocument?>(document);
     }
 
     /// <summary>Raises and posts the journal the sale owes the nominal ledger.</summary>
@@ -592,9 +610,17 @@ public sealed class PostSalesInvoiceCommandHandler
                 "The cash or bank account the payment went into no longer exists."));
         }
 
-        VoucherType type = into.Kind == LedgerKind.Bank
-            ? VoucherType.BankReceipt
-            : VoucherType.CashReceipt;
+        // A return refunded over the counter pays the customer back out of the same account
+        // a sale's money goes into: the same voucher, the other way round.
+        bool refund = invoice.IsReturn;
+
+        VoucherType type = (refund, into.Kind == LedgerKind.Bank) switch
+        {
+            (true, true) => VoucherType.BankPayment,
+            (true, false) => VoucherType.CashPayment,
+            (false, true) => VoucherType.BankReceipt,
+            _ => VoucherType.CashReceipt,
+        };
 
         Result<string> number = await VoucherNumbering.ReserveAsync(
             _numbering, invoice.TenantId, invoice.FirmId, branchId, context.Year, type,
@@ -623,9 +649,12 @@ public sealed class PostSalesInvoiceCommandHandler
 
         Voucher receipt = draft.Value;
         decimal amount = invoice.AmountReceived;
-        string narration = $"Received with sales invoice {invoice.Number}";
+        string narration = refund
+            ? $"Refunded with sales return {invoice.Number}"
+            : $"Received with sales invoice {invoice.Number}";
 
-        Result<VoucherLine> debit = receipt.AddLine(into.Id, EntrySide.Debit, amount, narration);
+        Result<VoucherLine> debit = receipt.AddLine(
+            refund ? invoice.CustomerLedgerId : into.Id, EntrySide.Debit, amount, narration);
 
         if (debit.IsFailure)
         {
@@ -633,7 +662,7 @@ public sealed class PostSalesInvoiceCommandHandler
         }
 
         Result<VoucherLine> credit = receipt.AddLine(
-            invoice.CustomerLedgerId, EntrySide.Credit, amount, narration);
+            refund ? into.Id : invoice.CustomerLedgerId, EntrySide.Credit, amount, narration);
 
         if (credit.IsFailure)
         {
@@ -693,19 +722,25 @@ public sealed class PostSalesInvoiceCommandHandler
     /// return of something that invoice never sold, which is a mistake worth allowing and
     /// reporting rather than a reason to refuse goods somebody is holding.
     /// </para>
+    /// <para>
+    /// Batch by batch where the goods are batched, because that is how they left: one sale
+    /// can take from two batches at two costs, and a batch put back at the average of every
+    /// other would be worth something it never was.
+    /// </para>
     /// </remarks>
-    private async Task<Result<IReadOnlyDictionary<ProductId, decimal>>> ReturnCostsAsync(
+    private async Task<Result<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>> ReturnCostsAsync(
         SalesInvoice invoice,
         CancellationToken cancellationToken)
     {
-        Dictionary<ProductId, decimal> costs = [];
+        Dictionary<(ProductId Product, BatchId? Batch), decimal> costs = [];
 
         if (!invoice.IsReturn)
         {
-            return Result.Success<IReadOnlyDictionary<ProductId, decimal>>(costs);
+            return Result.Success<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(costs);
         }
 
-        List<ProductId> productIds = [.. invoice.Lines.Select(line => line.ProductId).Distinct()];
+        List<(ProductId Product, BatchId? Batch)> returned =
+            [.. invoice.Lines.Select(line => (line.ProductId, line.BatchId)).Distinct()];
 
         if (invoice.ReturnsInvoiceId is { } originalId)
         {
@@ -713,9 +748,10 @@ public sealed class PostSalesInvoiceCommandHandler
 
             if (original is null || original.FirmId != invoice.FirmId)
             {
-                return Result.Failure<IReadOnlyDictionary<ProductId, decimal>>(Error.NotFound(
-                    "SalesReturn.InvoiceNotFound",
-                    "The invoice this return is against does not exist in the selected firm."));
+                return Result.Failure<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(
+                    Error.NotFound(
+                        "SalesReturn.InvoiceNotFound",
+                        "The invoice this return is against does not exist in the selected firm."));
             }
 
             if (original.StockDocumentId is { } issuedOn)
@@ -723,30 +759,95 @@ public sealed class PostSalesInvoiceCommandHandler
                 IReadOnlyList<StockLedgerEntry> movements =
                     await _stockLedger.ForDocumentAsync(issuedOn, cancellationToken);
 
-                foreach (StockLedgerEntry movement in movements)
+                foreach ((ProductId Product, BatchId? Batch) goods in returned)
                 {
-                    costs[movement.ProductId] = movement.UnitCost;
+                    if (CostLeftAt(movements, goods.Product, goods.Batch) is { } cost)
+                    {
+                        costs[goods] = cost;
+                    }
                 }
             }
         }
 
-        List<ProductId> unpriced = [.. productIds.Where(id => !costs.ContainsKey(id))];
+        await AddCurrentCostsAsync(
+            invoice, [.. returned.Where(goods => !costs.ContainsKey(goods))], costs, cancellationToken);
 
-        if (unpriced.Count > 0)
+        return Result.Success<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>>(costs);
+    }
+
+    /// <summary>What a sale's own movements took a product, or one batch of it, off the shelf at.</summary>
+    /// <param name="movements">The movements the sale made.</param>
+    /// <param name="product">The product coming back.</param>
+    /// <param name="batch">The batch it comes back into, where it is batched.</param>
+    /// <returns>
+    /// The cost of one unit, averaged over whatever left; null where the sale never moved it.
+    /// </returns>
+    private static decimal? CostLeftAt(
+        IReadOnlyList<StockLedgerEntry> movements,
+        ProductId product,
+        BatchId? batch)
+    {
+        List<StockLedgerEntry> sold = [.. movements.Where(movement => movement.ProductId == product)];
+        List<StockLedgerEntry> sameBatch = [.. sold.Where(movement => movement.BatchId == batch)];
+
+        // Into a batch that sale did not take from: a mistake at the counter, and what the
+        // sale did take is still the nearest thing to what these cost.
+        List<StockLedgerEntry> left = sameBatch.Count > 0 ? sameBatch : sold;
+        decimal quantity = left.Sum(movement => Math.Abs(movement.Quantity));
+
+        return quantity == 0m
+            ? null
+            : decimal.Round(
+                left.Sum(movement => Math.Abs(movement.Quantity) * movement.UnitCost) / quantity,
+                StockBalance.CostScale,
+                MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>Adds what goods no sale can price are carried at now, where they come back to.</summary>
+    /// <param name="invoice">The return being posted.</param>
+    /// <param name="unpriced">What has no cost yet.</param>
+    /// <param name="costs">The costs, added to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes once every one of them has a cost.</returns>
+    private async Task AddCurrentCostsAsync(
+        SalesInvoice invoice,
+        List<(ProductId Product, BatchId? Batch)> unpriced,
+        Dictionary<(ProductId Product, BatchId? Batch), decimal> costs,
+        CancellationToken cancellationToken)
+    {
+        if (unpriced.Count == 0)
         {
-            IReadOnlyDictionary<ProductId, StockBalance> positions =
-                await _balances.GetPositionsAsync(
-                    invoice.FirmId, invoice.WarehouseId, unpriced, cancellationToken);
-
-            foreach (ProductId id in unpriced)
-            {
-                costs[id] = positions.TryGetValue(id, out StockBalance? position)
-                    ? position.AverageCost
-                    : 0m;
-            }
+            return;
         }
 
-        return Result.Success<IReadOnlyDictionary<ProductId, decimal>>(costs);
+        IReadOnlyDictionary<ProductId, StockBalance> positions =
+            await _balances.GetPositionsAsync(
+                invoice.FirmId,
+                invoice.WarehouseId,
+                [.. unpriced.Select(goods => goods.Product).Distinct()],
+                cancellationToken);
+
+        List<BatchId> batchIds =
+            [.. unpriced.Where(goods => goods.Batch is not null).Select(goods => goods.Batch!.Value).Distinct()];
+
+        IReadOnlyDictionary<BatchId, BatchBalance> batchPositions = batchIds.Count == 0
+            ? new Dictionary<BatchId, BatchBalance>()
+            : await _batchBalances.GetPositionsAsync(
+                invoice.FirmId, invoice.WarehouseId, batchIds, cancellationToken);
+
+        foreach ((ProductId Product, BatchId? Batch) goods in unpriced)
+        {
+            decimal average = positions.TryGetValue(goods.Product, out StockBalance? position)
+                ? position.AverageCost
+                : 0m;
+
+            // An emptied batch still says what the last of it was worth, so a batch sold out
+            // and coming back is worth that again.
+            costs[goods] = goods.Batch is { } batch
+                && batchPositions.TryGetValue(batch, out BatchBalance? held)
+                    ? held.UnitCost
+                    : average;
+        }
     }
 
     /// <summary>Puts what the customer owes into their outstanding.</summary>
@@ -829,11 +930,16 @@ public sealed class PostSalesInvoiceCommandHandler
             return Result.Success();
         }
 
+        // Whatever was handed back to the customer is not a credit against what they owe:
+        // only the rest of the return can settle the bill.
+        Money credit = Money.Of(
+            invoice.Total.Amount - invoice.AmountReceived, invoice.Currency);
+
         // Capped at what is still owing rather than refused for exceeding it. A return
         // worth more than the bill has left to settle is an ordinary thing once a
         // customer has part-paid, and the excess is a credit on their account.
-        Money allocatable = invoice.Total < bill.OutstandingAmount
-            ? invoice.Total
+        Money allocatable = credit < bill.OutstandingAmount
+            ? credit
             : bill.OutstandingAmount;
 
         if (!allocatable.IsPositive)

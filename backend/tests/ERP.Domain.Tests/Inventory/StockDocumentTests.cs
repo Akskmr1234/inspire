@@ -1,3 +1,4 @@
+using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Tenancy;
 using ERP.SharedKernel.Results;
@@ -133,6 +134,32 @@ public sealed class StockDocumentTests
 
         document.AddLine(theirs, theirUnit, 1m, 1m, 10m).Error.Code
             .ShouldBe("StockDocument.ProductNotInFirm");
+    }
+
+    [Fact]
+    public void Only_a_delivery_to_a_customer_refuses_goods_that_have_expired()
+    {
+        UnitOfMeasure each = BaseUnit();
+        Product product = Batched(each);
+
+        // The last good day is the day it expires, as it is on a sale.
+        StockDocument delivery = TryDraft(
+            StockDocumentType.DeliveryNote, Godown("MAIN"), party: Customer()).Value;
+        delivery.AddLine(product, each, 1m, 1m, 0m, Lot(product, "TODAY", Date)).IsSuccess.ShouldBeTrue();
+
+        Error refused = delivery.AddLine(
+            product, each, 1m, 1m, 0m, Lot(product, "OLD", Date.AddDays(-1))).Error;
+        refused.Code.ShouldBe("StockDocument.BatchExpired");
+        refused.Description.ShouldContain("OLD");
+        refused.Description.ShouldContain("2026-08-06");
+
+        // Expired goods still have to be written off, sent back and moved out of the way.
+        foreach (StockDocumentType type in new[] { StockDocumentType.DamagedStock, StockDocumentType.MaterialIssue })
+        {
+            Draft(type)
+                .AddLine(product, each, 1m, 1m, 0m, Lot(product, "OLD", Date.AddDays(-1)))
+                .IsSuccess.ShouldBeTrue(type.ToString());
+        }
     }
 
     [Fact]
@@ -386,12 +413,21 @@ public sealed class StockDocumentTests
         return product;
     }
 
+    private static Batch Lot(Product product, string number, DateOnly expiresOn) =>
+        Batch.Open(Tenant, Firm, product, number, manufacturedOn: null, expiresOn: expiresOn).Value;
+
+    private static Ledger Customer() =>
+        Ledger.Create(
+            AccountGroup.CreateRoot(Tenant, Firm, "G2000", "Debtors", AccountNature.Asset).Value,
+            "2000", "Al Mansoor", LedgerKind.Customer, CurrencyCode.Qar).Value;
+
     private static Result<StockDocument> TryDraft(
         StockDocumentType type,
         Warehouse warehouse,
-        Warehouse? destination = null) =>
+        Warehouse? destination = null,
+        Ledger? party = null) =>
         StockDocument.CreateDraft(
-            Tenant, Firm, Year(), type, "SD-0001", Date, warehouse, destination);
+            Tenant, Firm, Year(), type, "SD-0001", Date, warehouse, destination, party);
 
     private static StockDocument Draft(StockDocumentType type, bool transfer = false) =>
         TryDraft(type, Godown("MAIN"), transfer ? Godown("SHOP") : null).Value;

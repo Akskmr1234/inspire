@@ -6,6 +6,8 @@ import clsx from 'clsx';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconFilter } from '@/components/icons';
 import type { ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import {
@@ -28,8 +30,11 @@ import {
   type TransactionReport,
   type TransactionReportRow,
 } from '@/lib/transactionReports';
+import { useSession } from '@/stores/session';
 import { useGodownsOn, useTaxOn } from '@/stores/settings';
 import { usePartyOption } from '@/lib/partyLabel';
+import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /** Sales over a period, by month, day, bill, item and more, with every filter the counter uses. */
 export function SalesReportPage(): React.JSX.Element {
@@ -83,10 +88,6 @@ function monthStart(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function TransactionReportScreen({
   document,
   profit,
@@ -95,7 +96,7 @@ function TransactionReportScreen({
   readonly profit: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const taxOn = useTaxOn();
+  const firmTaxes = useTaxOn();
   const sales = document === 'Sales';
 
   const groups = profit ? PROFIT_GROUPS : sales ? SALES_GROUPS : PURCHASE_GROUPS;
@@ -105,10 +106,16 @@ function TransactionReportScreen({
   const [filters, setFilters] = useState<TransactionFilters>(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
 
+  // An item opens its history, which is a stock report.
+  const seesHistory = useSession((state) => state.can)('inventory:report:view');
+
   const query = useQuery<TransactionReport, ApiError>({
     queryKey: ['transaction-report', document, from, to, groupBy, filters],
     queryFn: () => fetchTransactionReport(document, from, to, groupBy, filters),
   });
+  // Tax charged before the firm stopped charging any is still part of what those bills
+  // came to, and the figures beside it would not add up without it.
+  const taxOn = firmTaxes || (query.data?.totals.tax ?? 0) !== 0;
 
   const set = (patch: Partial<TransactionFilters>): void =>
     setFilters((current) => ({ ...current, ...patch }));
@@ -148,7 +155,7 @@ function TransactionReportScreen({
       value: (row) => row.label,
       wide: groupBy === 'Item',
       render: (row) =>
-        groupBy === 'Item' ? (
+        groupBy === 'Item' && seesHistory ? (
           <Link
             to={`/inventory/product-history?${new URLSearchParams({ productId: row.key, from, to }).toString()}`}
             className="font-medium text-brand-700 hover:underline dark:text-brand-300"
@@ -187,6 +194,7 @@ function TransactionReportScreen({
       key: 'quantity',
       header: t('txReports.quantity'),
       value: (row) => row.quantity,
+      render: (row) => quantityText(row.quantity),
       numeric: true,
     };
 
@@ -224,59 +232,51 @@ function TransactionReportScreen({
       money('others', t('txReports.others'), (row) => row.others),
       money('total', t('txReports.total'), (row) => row.total, true),
     ];
-  }, [t, groupBy, profit, sales, taxOn, from, to]);
+  }, [t, groupBy, profit, sales, taxOn, seesHistory, from, to]);
 
   const controls = (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <div className="toolbar">
         <DateBox label={t('reports.from')} value={from} onChange={setFrom} />
         <DateBox label={t('reports.to')} value={to} onChange={setTo} />
-        <div
-          role="radiogroup"
-          aria-label={t('txReports.view')}
-          className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface-2 p-1"
-        >
-          {groups.map((group) => (
-            <button
-              key={group}
-              type="button"
-              role="radio"
-              aria-checked={groupBy === group}
-              onClick={() => setGroupBy(group)}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-xs font-medium transition',
-                groupBy === group
-                  ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
-                  : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
-              )}
-            >
-              {group === 'Party'
-                ? sales
-                  ? t('txReports.group.Customer')
-                  : t('txReports.group.Supplier')
-                : t(`txReports.group.${group}`)}
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           aria-expanded={showFilters}
           onClick={() => setShowFilters((open) => !open)}
-          className={clsx('btn-secondary btn-sm', filtered && 'ring-2 ring-brand-500/40')}
+          className={clsx('btn-secondary', filtered && 'ring-2 ring-brand-500/40')}
         >
+          <IconFilter className="size-4" />
           {t('txReports.filters')}
         </button>
         {filtered && (
           <button
             type="button"
             onClick={() => setFilters(NO_FILTERS)}
-            className="btn-secondary btn-sm"
+            className="btn-secondary"
           >
             {t('txReports.clearFilters')}
           </button>
         )}
+        <ViewSwitch
+          label={t('txReports.view')}
+          value={groupBy}
+          onChange={setGroupBy}
+          options={groups.map((group) => ({
+            value: group,
+            label:
+              group === 'Party'
+                ? t(sales ? 'txReports.group.Customer' : 'txReports.group.Supplier')
+                : t(`txReports.group.${group}`),
+          }))}
+        />
       </div>
-      {showFilters && <Filters sales={sales} filters={filters} set={set} />}
+      {/* Still there while it narrows the report, though put away: what it is set to is
+          read from its boxes for the printed copy. */}
+      {(showFilters || filtered) && (
+        <div hidden={!showFilters}>
+          <Filters sales={sales} filters={filters} set={set} />
+        </div>
+      )}
     </div>
   );
 
@@ -417,7 +417,6 @@ function Filters({
         onChange={(value) => set({ [key]: value })}
         options={options}
         clearable
-        size="sm"
         label={label}
         placeholder={t('txReports.all')}
       />
@@ -454,7 +453,7 @@ function Filters({
           <select
             value={filters.mode}
             onChange={(event) => set({ mode: event.target.value })}
-            className="field-input-sm"
+            className="field-input"
           >
             <option value="">{t('txReports.all')}</option>
             <option value="Tax">{t('serviceSales.tax')}</option>
@@ -498,7 +497,7 @@ function Filters({
             inputMode="decimal"
             value={filters.taxPercentage}
             onChange={(event) => set({ taxPercentage: event.target.value })}
-            className="field-input-sm text-end font-mono"
+            className="field-input text-end font-mono"
           />
         </label>
       )}
@@ -507,7 +506,7 @@ function Filters({
         <input
           value={filters.serialNumber}
           onChange={(event) => set({ serialNumber: event.target.value })}
-          className="field-input-sm font-mono"
+          className="field-input font-mono"
         />
       </label>
     </div>
@@ -530,7 +529,7 @@ function DateBox({
         type="date"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="field-input-sm"
+        className="field-input"
       />
     </label>
   );

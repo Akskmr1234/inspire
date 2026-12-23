@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { useBatchRules } from '@/components/BatchPick';
 import { Modal } from '@/components/Modal';
 import { useSerialNumbersEnabled } from '@/components/SerialNumbers';
 import { ReportFrame } from '@/components/ReportFrame';
@@ -20,15 +21,13 @@ import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import type { BrandSummary, CategorySummary, UnitSummary } from '@/lib/inventory';
 import type { TaxRate } from '@/lib/taxRates';
-import {
-  createProduct,
-  listProducts,
-  saveProductTab,
-  type ProductSummary,
-} from '@/lib/products';
+import { createProduct, listProducts, type ProductSummary } from '@/lib/products';
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
 import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
+import { useSeesCost } from '@/lib/rights';
+import { useSession } from '@/stores/session';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The product master.
@@ -42,6 +41,8 @@ import { moneyAlways } from '@/lib/money';
  */
 export function ProductsPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
   const thumbnails = useProductThumbnails();
   const queryClient = useQueryClient();
   const serialsOn = useSerialNumbersEnabled();
@@ -146,14 +147,24 @@ export function ProductsPage(): React.JSX.Element {
       value: (row) => row.descriptionArabic ?? '',
       hiddenByDefault: true,
     },
-    { key: 'category', header: t('products.category'), value: (row) => row.categoryName },
+    {
+      key: 'category',
+      yields: 3,
+      header: t('products.category'),
+      value: (row) => row.categoryName,
+    },
     {
       key: 'brand',
       header: t('products.brand'),
       value: (row) => row.brandName ?? '',
       hiddenByDefault: true,
     },
-    { key: 'unit', header: t('products.stockUnit'), value: (row) => row.stockUnitCode },
+    {
+      key: 'unit',
+      yields: 2,
+      header: t('products.stockUnit'),
+      value: (row) => row.stockUnitCode,
+    },
     {
       key: 'stock',
       header: t('products.stock'),
@@ -163,7 +174,7 @@ export function ProductsPage(): React.JSX.Element {
       render: (row) =>
         row.itemType === 1 ? (
           <span className={row.stockQuantity < 0 ? 'text-red-600 dark:text-red-400' : ''}>
-            {row.stockQuantity.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+            {quantityText(row.stockQuantity)}
           </span>
         ) : (
           ''
@@ -171,14 +182,11 @@ export function ProductsPage(): React.JSX.Element {
     },
     {
       key: 'cost',
+      yields: 5,
       header: t('products.cost'),
       value: (row) => row.cost,
       numeric: true,
       render: (row) => moneyAlways(row.cost),
-      // Cost is what the firm pays, and plenty of people who may see a price list
-      // may not see it. A courtesy rather than a boundary — the figure is already in
-      // the response — but the right default.
-      requiredPermission: 'inventory:product:edit',
     },
     {
       key: 'retail',
@@ -196,12 +204,14 @@ export function ProductsPage(): React.JSX.Element {
     },
     {
       key: 'barcodes',
+      yields: 1,
       header: t('products.barcodes'),
       value: (row) => row.barcodeCount,
       numeric: true,
     },
     {
       key: 'tracking',
+      yields: 4,
       header: t('products.tracking'),
       value: (row) =>
         [
@@ -281,7 +291,9 @@ export function ProductsPage(): React.JSX.Element {
             <DataGrid
               gridKey="products"
               rows={rows}
-              columns={columns}
+              // Cost is what the firm pays, and plenty of people who may see a price
+              // list may not see it; the server leaves the figure out for them.
+              columns={columns.filter((column) => seesCost || column.key !== 'cost')}
               rowKey={(row) => row.id}
               emptyMessage={t('products.noneFound')}
               hideSearch
@@ -296,7 +308,9 @@ export function ProductsPage(): React.JSX.Element {
                 />
               }
               actions={
-                <GridAction label={t('products.new')} onClick={() => setAdding(true)} />
+                can('inventory:product:create') && (
+                  <GridAction label={t('products.new')} onClick={() => setAdding(true)} />
+                )
               }
             />
           </div>
@@ -321,34 +335,9 @@ export function ProductsPage(): React.JSX.Element {
           <AddProduct
             busy={mutation.isPending}
             onCancel={() => setAdding(false)}
-            onSubmit={(body, mode, tracksSerialNumbers) => {
+            onSubmit={(body, mode) => {
               setError(null);
-              mutation.mutate({
-                action: async () => {
-                  const id = await createProduct(body);
-                  if (tracksSerialNumbers && id) {
-                    try {
-                      const cast = body as { stockUnitId: string };
-                      await saveProductTab(id, 'stocking', {
-                        purchaseUnitId: cast.stockUnitId,
-                        salesUnitId: cast.stockUnitId,
-                        minimumLevel: 0,
-                        reorderLevel: 0,
-                        maximumLevel: 0,
-                        movement: 0,
-                        tracksBatches: false,
-                        tracksSerialNumbers: true,
-                        shelfLifeDays: null,
-                        isPacking: false,
-                      });
-                    } catch {
-                      // Non-fatal
-                    }
-                  }
-                  return id;
-                },
-                mode,
-              });
+              mutation.mutate({ action: () => createProduct(body), mode });
             }}
           />
         </Modal>
@@ -374,11 +363,7 @@ function AddProduct({
 }: {
   readonly busy: boolean;
   readonly onCancel: () => void;
-  readonly onSubmit: (
-    body: object,
-    mode: 'save' | 'detail',
-    tracksSerialNumbers: boolean,
-  ) => void;
+  readonly onSubmit: (body: object, mode: 'save' | 'detail') => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const cursor = useMasterCursor('products');
@@ -400,6 +385,11 @@ function AddProduct({
   const [brandId, setBrandId] = useState(defaultBrandId ?? '');
   const [taxSlabId, setTaxSlabId] = useState('');
   const [itemType, setItemType] = useState(String(defaultItemType ?? 1));
+  // Only goods kept on a shelf can be tracked: a service has no unit to carry a number
+  // and no batch to expire.
+  const stocked = itemType === '1';
+  const [tracksBatches, setTracksBatches] = useState(false);
+  const batchesOn = useBatchRules().managed;
   const [tracksSerialNumbers, setTracksSerialNumbers] = useState(false);
   const serialsOn = useSerialNumbersEnabled();
   const [costingMethod, setCostingMethod] = useState('1');
@@ -426,15 +416,15 @@ function AddProduct({
     }
   }, [categories.rows, categoryId, defaultCategoryId]);
 
-  // The Primary brand, unless Settings name another or somebody has chosen already -
-  // "no brand" included.
+  // The Primary brand, unless Settings name another the firm still has or somebody has
+  // chosen already - "no brand" included.
   const [brandTouched, setBrandTouched] = useState(false);
   useEffect(() => {
-    if (!brandTouched && brandId === '') {
-      const primary = brands.rows.find((row) => row.isActive && row.isPrimary);
-      if (primary) setBrandId(primary.id);
-    }
-  }, [brands.rows, brandId, brandTouched]);
+    if (brandTouched || brands.isPending) return;
+    if (brands.rows.some((row) => row.id === brandId)) return;
+
+    setBrandId(brands.rows.find((row) => row.isPrimary)?.id ?? '');
+  }, [brands.isPending, brands.rows, brandId, brandTouched]);
 
   useEffect(() => {
     if (stockUnitId === '' || !units.rows.some((row) => row.id === stockUnitId)) {
@@ -500,9 +490,10 @@ function AddProduct({
           otherRate: amount(otherRate),
           maximumRetailPrice: amount(mrp),
         },
+        tracksBatches: stocked && batchesOn && tracksBatches,
+        tracksSerialNumbers: stocked && serialsOn && tracksSerialNumbers,
       },
       mode,
-      tracksSerialNumbers,
     );
   };
 
@@ -642,16 +633,31 @@ function AddProduct({
           min={0}
         />
 
-        {/* Offered only where the firm has switched serial numbers on in Settings. */}
-        {serialsOn && (
-          <label className="field-check sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={tracksSerialNumbers}
-              onChange={(e) => setTracksSerialNumbers(e.target.checked)}
-            />
-            {t('products.tracksSerialNumbers')}
-          </label>
+        {/* Offered only where the firm has switched them on in Settings. Batches are asked
+            for here because a product that already holds stock can't be put on them. */}
+        {stocked && (batchesOn || serialsOn) && (
+          <div className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
+            {batchesOn && (
+              <label className="field-check">
+                <input
+                  type="checkbox"
+                  checked={tracksBatches}
+                  onChange={(e) => setTracksBatches(e.target.checked)}
+                />
+                {t('products.tracksBatches')}
+              </label>
+            )}
+            {serialsOn && (
+              <label className="field-check">
+                <input
+                  type="checkbox"
+                  checked={tracksSerialNumbers}
+                  onChange={(e) => setTracksSerialNumbers(e.target.checked)}
+                />
+                {t('products.tracksSerialNumbers')}
+              </label>
+            )}
+          </div>
         )}
       </div>
 

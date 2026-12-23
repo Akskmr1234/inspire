@@ -271,75 +271,93 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>, IFirmScoped, IAudi
                 "SalesOrder.NumberRequired", "An order number is required."));
         }
 
-        if (!Enum.IsDefined(mode))
-        {
-            return Result.Failure<SalesOrder>(Error.Validation(
-                "SalesOrder.UnknownMode", $"'{mode}' is not a recognised tax mode."));
-        }
-
         if (!Enum.IsDefined(kind))
         {
             return Result.Failure<SalesOrder>(Error.Validation(
                 "SalesOrder.UnknownKind", $"'{kind}' is neither an order nor a quotation."));
         }
 
-        if (customer.Kind != LedgerKind.Customer)
+        Result header = CheckHeader(
+            firmId, financialYear, date, customer, warehouse, mode, expectedOn);
+
+        if (header.IsFailure)
         {
-            return Result.Failure<SalesOrder>(Error.BusinessRule(
-                "SalesOrder.NotACustomer", $"'{customer.Name}' is not a customer account."));
+            return Result.Failure<SalesOrder>(header.Error);
         }
 
-        if (customer.FirmId != firmId || warehouse.FirmId != firmId)
+        return Result.Success(new SalesOrder(
+            SalesOrderId.NewId(),
+            tenantId,
+            firmId,
+            branchId,
+            financialYear.Id,
+            number.Trim(),
+            date,
+            customer.Id,
+            warehouse.Id,
+            mode,
+            currency,
+            expectedOn,
+            kind));
+    }
+
+    /// <summary>Replaces what a draft says, keeping its number.</summary>
+    /// <param name="financialYear">The year the new date falls in.</param>
+    /// <param name="date">The date it was taken.</param>
+    /// <param name="customer">The customer placing it.</param>
+    /// <param name="warehouse">The warehouse it is expected to ship from.</param>
+    /// <param name="mode">The tax mode.</param>
+    /// <param name="expectedOn">When the goods are expected.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    /// <remarks>
+    /// The lines and charges are cleared, to be entered again by the caller, as an invoice's
+    /// are: an edit is the whole order as it should have been. Only a draft: a confirmed
+    /// order is one the other side has agreed to, and it is closed and entered again.
+    /// </remarks>
+    public Result Revise(
+        FinancialYear financialYear,
+        DateOnly date,
+        Ledger customer,
+        Warehouse warehouse,
+        TaxMode mode,
+        DateOnly? expectedOn)
+    {
+        ArgumentNullException.ThrowIfNull(financialYear);
+        ArgumentNullException.ThrowIfNull(customer);
+        ArgumentNullException.ThrowIfNull(warehouse);
+
+        if (!IsEditable)
         {
-            return Result.Failure<SalesOrder>(Error.Validation(
-                "SalesOrder.NotInFirm",
-                "The customer and the warehouse must both belong to the selected firm."));
+            return Result.Failure(Error.BusinessRule(
+                "SalesOrder.NotEditable",
+                $"Order '{Number}' is {Status} and can no longer be changed."));
         }
 
-        if (!customer.IsActive)
+        if (financialYear.Id != FinancialYearId)
         {
-            return Result.Failure<SalesOrder>(Error.BusinessRule(
-                "SalesOrder.CustomerWithdrawn",
-                $"'{customer.Name}' has been withdrawn from use."));
+            return Result.Failure(Error.BusinessRule(
+                "SalesOrder.YearChanged",
+                $"'{Number}' was numbered in another financial year. Close it and enter it "
+                + "again on the new date."));
         }
 
-        if (!warehouse.IsActive)
+        Result header = CheckHeader(
+            FirmId, financialYear, date, customer, warehouse, mode, expectedOn);
+
+        if (header.IsFailure)
         {
-            return Result.Failure<SalesOrder>(Error.BusinessRule(
-                "SalesOrder.WarehouseWithdrawn",
-                $"Warehouse '{warehouse.Name}' has been withdrawn from use."));
+            return header;
         }
 
-        // An order dated inside a closed year is one nobody could invoice, because the
-        // invoice would fall in the same year and be refused there instead - later, and
-        // with a message about a different document.
-        Result canPost = financialYear.CanPostOn(date);
+        Date = date;
+        ExpectedOn = expectedOn;
+        CustomerLedgerId = customer.Id;
+        WarehouseId = warehouse.Id;
+        Mode = mode;
+        _lines.Clear();
+        _charges.Clear();
 
-        if (canPost.IsFailure)
-        {
-            return Result.Failure<SalesOrder>(canPost.Error);
-        }
-
-        // A delivery promised before the order was taken is a typing mistake, and the one
-        // that would otherwise show up as an order overdue on the day it was entered.
-        return expectedOn is { } expected && expected < date
-            ? Result.Failure<SalesOrder>(Error.Validation(
-                "SalesOrder.ExpectedBeforeOrdered",
-                "The expected date cannot fall before the order was taken."))
-            : Result.Success(new SalesOrder(
-                SalesOrderId.NewId(),
-                tenantId,
-                firmId,
-                branchId,
-                financialYear.Id,
-                number.Trim(),
-                date,
-                customer.Id,
-                warehouse.Id,
-                mode,
-                currency,
-                expectedOn,
-                kind));
+        return Result.Success();
     }
 
     /// <summary>Adds a line to a draft order.</summary>
@@ -621,15 +639,15 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>, IFirmScoped, IAudi
             {
                 return Result.Failure(Error.Validation(
                     "SalesOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was invoiced for {quantity}."));
+                    $"Line {line.LineNumber} was invoiced for {quantity:0.######}."));
             }
 
             if (quantity > line.OutstandingQuantity)
             {
                 return Result.Failure(Error.BusinessRule(
                     "SalesOrder.OverInvoiced",
-                    $"Line {line.LineNumber} has {line.OutstandingQuantity} left to invoice "
-                    + $"and {quantity} was asked for."));
+                    $"Line {line.LineNumber} has {line.OutstandingQuantity:0.######} left to invoice "
+                    + $"and {quantity:0.######} was asked for."));
             }
         }
 
@@ -708,6 +726,68 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>, IFirmScoped, IAudi
         ClosureReason = reason.Trim();
 
         return Result.Success();
+    }
+
+    /// <summary>Checks what an order says about itself, whether it is new or being corrected.</summary>
+    private static Result CheckHeader(
+        FirmId firmId,
+        FinancialYear financialYear,
+        DateOnly date,
+        Ledger customer,
+        Warehouse warehouse,
+        TaxMode mode,
+        DateOnly? expectedOn)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            return Result.Failure(Error.Validation(
+                "SalesOrder.UnknownMode", $"'{mode}' is not a recognised tax mode."));
+        }
+
+        if (customer.Kind != LedgerKind.Customer)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "SalesOrder.NotACustomer", $"'{customer.Name}' is not a customer account."));
+        }
+
+        if (customer.FirmId != firmId || warehouse.FirmId != firmId)
+        {
+            return Result.Failure(Error.Validation(
+                "SalesOrder.NotInFirm",
+                "The customer and the warehouse must both belong to the selected firm."));
+        }
+
+        if (!customer.IsActive)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "SalesOrder.CustomerWithdrawn",
+                $"'{customer.Name}' has been withdrawn from use."));
+        }
+
+        if (!warehouse.IsActive)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "SalesOrder.WarehouseWithdrawn",
+                $"Warehouse '{warehouse.Name}' has been withdrawn from use."));
+        }
+
+        // An order dated inside a closed year is one nobody could invoice, because the
+        // invoice would fall in the same year and be refused there instead - later, and
+        // with a message about a different document.
+        Result canPost = financialYear.CanPostOn(date);
+
+        if (canPost.IsFailure)
+        {
+            return canPost;
+        }
+
+        // A delivery promised before the order was taken is a typing mistake, and the one
+        // that would otherwise show up as an order overdue on the day it was entered.
+        return expectedOn is { } expected && expected < date
+            ? Result.Failure(Error.Validation(
+                "SalesOrder.ExpectedBeforeOrdered",
+                "The expected date cannot fall before the order was taken."))
+            : Result.Success();
     }
 
     private Money Sum(IEnumerable<Money> amounts) =>

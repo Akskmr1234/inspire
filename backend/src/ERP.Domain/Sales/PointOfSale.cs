@@ -288,7 +288,7 @@ public sealed class PosDayClose : AggregateRoot<PosDayCloseId>, IFirmScoped
 /// <param name="CashTotal">Cash taken, less cash refunded.</param>
 /// <param name="CardTotal">Card, less card refunds.</param>
 /// <param name="OnlineTotal">Online and UPI, less refunds.</param>
-/// <param name="CreditTotal">On credit, less returns on credit.</param>
+/// <param name="CreditTotal">Left on account, less returns credited to an account.</param>
 public sealed record PosTakings(
     int SalesCount,
     int ReturnsCount,

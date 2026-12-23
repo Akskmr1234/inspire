@@ -2,10 +2,11 @@ import { useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { GridAction } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
-import { CheckField, TextField } from '@/components/Form';
+import { CheckField, Field, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
 import { IconEye, IconEyeOff } from '@/components/icons';
 import {
@@ -28,7 +29,9 @@ import {
   type UserSummary,
 } from '@/lib/users';
 import { listFirms, type FirmSummary } from '@/lib/firms';
+import { useMay } from '@/lib/rights';
 import { useSession } from '@/stores/session';
+import { localMoment } from '@/lib/dates';
 
 /**
  * Who may sign in, and with which roles.
@@ -40,10 +43,12 @@ import { useSession } from '@/stores/session';
 export function UsersPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const may = useMay('platform:user');
 
   const [editing, setEditing] = useState<UserSummary | 'new' | null>(null);
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const users = useQuery<readonly UserSummary[], ApiError>({
     queryKey: ['platform-users'],
@@ -69,6 +74,7 @@ export function UsersPage(): React.JSX.Element {
   // answers to whom in each.
   const [view, setView] = useState<'list' | 'hierarchy'>('list');
   const [branchFilter, setBranchFilter] = useState('');
+  const [search, setSearch] = useState('');
   const branchIndex = useMemo(() => {
     const index = new Map<string, { firmId: string; firm: string; branch: string }>();
     for (const firm of firms.data ?? []) {
@@ -96,12 +102,16 @@ export function UsersPage(): React.JSX.Element {
     (user) =>
       (firmFilter === '' ||
         user.branchIds.some((id) => branchIndex.get(id)?.firmId === firmFilter)) &&
-      (branchFilter === '' || user.branchIds.includes(branchFilter)),
+      (branchFilter === '' || user.branchIds.includes(branchFilter)) &&
+      [user.displayName, user.userName, user.email].some((text) =>
+        text?.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
   );
 
   const done = (message: string): void => {
     setEditing(null);
     setResetting(null);
+    setError(null);
     setNotice(message);
     void queryClient.invalidateQueries({ queryKey: ['platform-users'] });
     void queryClient.invalidateQueries({ queryKey: ['platform-roles'] });
@@ -109,54 +119,53 @@ export function UsersPage(): React.JSX.Element {
   };
 
   const lastLogin = (user: UserSummary): string =>
-    user.lastLoginAtUtc ? new Date(user.lastLoginAtUtc).toLocaleString() : '—';
+    user.lastLoginAtUtc ? localMoment(user.lastLoginAtUtc) : '—';
 
-  const actions = (user: UserSummary): React.JSX.Element => (
-    <>
-      <button
-        type="button"
-        onClick={() => setEditing(user)}
-        className="row-action row-action-neutral"
-      >
-        {t('common.edit')}
-      </button>
-      <button
-        type="button"
-        onClick={() => setResetting(user)}
-        className="row-action row-action-neutral"
-      >
-        {t('users.resetPassword')}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          if (!window.confirm(t('users.resetMfaConfirm', { name: user.displayName })))
-            return;
-          void resetMfa(user.userId).then(
-            ({ removed }) => setNotice(t('users.resetMfaDone', { count: removed })),
-            (cause: unknown) =>
-              setNotice(cause instanceof Error ? cause.message : String(cause)),
-          );
-        }}
-        className="row-action row-action-neutral"
-      >
-        {t('users.resetMfa')}
-      </button>
-    </>
-  );
+  const actions = (user: UserSummary): React.ReactNode =>
+    may('edit') && (
+      <>
+        <button
+          type="button"
+          onClick={() => setEditing(user)}
+          className="row-action row-action-neutral"
+        >
+          {t('common.edit')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setResetting(user)}
+          className="row-action row-action-neutral"
+        >
+          {t('users.resetPassword')}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!window.confirm(t('users.resetMfaConfirm', { name: user.displayName })))
+              return;
+            setError(null);
+            setNotice(null);
+            void resetMfa(user.userId).then(
+              ({ removed }) => setNotice(t('users.resetMfaDone', { count: removed })),
+              (cause: unknown) =>
+                setError(cause instanceof Error ? cause.message : String(cause)),
+            );
+          }}
+          className="row-action row-action-neutral"
+        >
+          {t('users.resetMfa')}
+        </button>
+      </>
+    );
 
   return (
     <section className="page">
       <PageHeading
         title={t('users.title')}
         actions={
-          <button
-            type="button"
-            onClick={() => setEditing('new')}
-            className="btn-primary btn-sm"
-          >
-            {t('users.new')}
-          </button>
+          may('create') && (
+            <GridAction label={t('users.new')} onClick={() => setEditing('new')} />
+          )
         }
       />
 
@@ -173,13 +182,31 @@ export function UsersPage(): React.JSX.Element {
         </p>
       )}
 
-      {users.isPending && <Spinner />}
-      {users.isError && (
-        <p className="alert-error">{users.error.detail || users.error.code}</p>
+      {error && (
+        <p role="alert" className="alert-error">
+          {error}
+        </p>
       )}
 
-      {users.data && (firms.data?.length ?? 0) > 0 && (
+      {users.isPending && <Spinner />}
+      {users.isError && (
+        <p role="alert" className="alert-error">
+          {users.error.detail || users.error.code}
+        </p>
+      )}
+
+      {users.data && (
         <div className="flex flex-wrap items-end gap-3">
+          <label className="field w-full sm:w-64">
+            <span className="field-label">{t('users.search')}</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('users.searchHint')}
+              className="field-input"
+            />
+          </label>
           {(firms.data?.length ?? 0) > 1 && (
             <label className="field w-full sm:w-56">
               <span className="field-label">{t('users.firm')}</span>
@@ -189,7 +216,7 @@ export function UsersPage(): React.JSX.Element {
                   setFirmFilter(event.target.value);
                   setBranchFilter('');
                 }}
-                className="field-input-sm"
+                className="field-input"
               >
                 <option value="">{t('users.allFirms')}</option>
                 {firms.data?.map((firm) => (
@@ -200,21 +227,23 @@ export function UsersPage(): React.JSX.Element {
               </select>
             </label>
           )}
-          <label className="field w-full sm:w-56">
-            <span className="field-label">{t('users.branch')}</span>
-            <select
-              value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
-              className="field-input-sm"
-            >
-              <option value="">{t('users.allBranches')}</option>
-              {filterBranches.map((branch) => (
-                <option key={branch.branchId} value={branch.branchId}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {(firms.data?.length ?? 0) > 0 && (
+            <label className="field w-full sm:w-56">
+              <span className="field-label">{t('users.branch')}</span>
+              <select
+                value={branchFilter}
+                onChange={(event) => setBranchFilter(event.target.value)}
+                className="field-input"
+              >
+                <option value="">{t('users.allBranches')}</option>
+                {filterBranches.map((branch) => (
+                  <option key={branch.branchId} value={branch.branchId}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       )}
 
@@ -250,7 +279,7 @@ export function UsersPage(): React.JSX.Element {
             (firm) => firmFilter === '' || firm.firmId === firmFilter,
           )}
           branchFilter={branchFilter}
-          onOpen={setEditing}
+          onOpen={may('edit') ? setEditing : null}
         />
       )}
 
@@ -315,9 +344,11 @@ export function UsersPage(): React.JSX.Element {
 
                 {(user.mustChangePassword || user.isLockedOut) && <Flags user={user} />}
 
-                <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                  {actions(user)}
-                </div>
+                {may('edit') && (
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                    {actions(user)}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -326,7 +357,6 @@ export function UsersPage(): React.JSX.Element {
             <table className="table min-w-[48rem] text-sm">
               <thead>
                 <tr>
-                  <th className="text-start">{t('users.userName')}</th>
                   <th className="text-start">{t('users.displayName')}</th>
                   <th className="text-start">{t('users.email')}</th>
                   <th className="text-start">{t('users.roles')}</th>
@@ -340,12 +370,18 @@ export function UsersPage(): React.JSX.Element {
               <tbody>
                 {shown.map((user) => (
                   <tr key={user.userId}>
-                    <td className="font-mono">{user.userName}</td>
-                    <td>{user.displayName}</td>
-                    <td className="text-ink-muted">{user.email}</td>
+                    <td>
+                      <span className="block font-medium">{user.displayName}</span>
+                      <span className="block font-mono text-xs text-ink-muted">
+                        {user.userName}
+                      </span>
+                    </td>
+                    <td className="text-ink-muted [overflow-wrap:anywhere]">
+                      {user.email ?? '—'}
+                    </td>
                     <td>{user.roleIds.map(roleName).join(', ')}</td>
                     <td>{placesOf(user).firms}</td>
-                    <td className="text-ink-muted">{placesOf(user).branches}</td>
+                    <td className="min-w-40 text-ink-muted">{placesOf(user).branches}</td>
                     <td>
                       <span className="inline-flex flex-wrap items-center gap-1">
                         <ActiveBadge isActive={user.isActive} />
@@ -355,8 +391,10 @@ export function UsersPage(): React.JSX.Element {
                     <td className="text-ink-muted whitespace-nowrap">
                       {lastLogin(user)}
                     </td>
-                    <td className="text-end whitespace-nowrap">
-                      <span className="inline-flex gap-1">{actions(user)}</span>
+                    <td>
+                      <span className="ms-auto flex max-w-48 flex-wrap justify-end gap-1">
+                        {actions(user)}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -403,7 +441,8 @@ function Hierarchy({
   readonly roles: readonly RoleSummary[];
   readonly firms: readonly FirmSummary[];
   readonly branchFilter: string;
-  readonly onOpen: (user: UserSummary) => void;
+  /** Null for somebody who may see the people and not change them. */
+  readonly onOpen: ((user: UserSummary) => void) | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const level = (user: UserSummary): RoleLevel => levelOf(user.roleIds, roles);
@@ -429,8 +468,9 @@ function Hierarchy({
             <li key={user.userId}>
               <button
                 type="button"
-                onClick={() => onOpen(user)}
-                className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-start transition hover:border-brand-500 hover:bg-surface-2"
+                disabled={onOpen === null}
+                onClick={() => onOpen?.(user)}
+                className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-start transition enabled:hover:border-brand-500 enabled:hover:bg-surface-2"
                 title={roleNames(user)}
               >
                 <span
@@ -525,7 +565,9 @@ function Flags({ user }: { readonly user: UserSummary }): React.JSX.Element {
         <span className="text-[11px] text-ink-muted">{t('users.mustChange')}</span>
       )}
       {user.isLockedOut && (
-        <span className="text-[11px] text-red-600">{t('users.lockedOut')}</span>
+        <span className="text-[11px] text-red-600 dark:text-red-400">
+          {t('users.lockedOut')}
+        </span>
       )}
     </span>
   );
@@ -712,12 +754,12 @@ function UserDialog({
                 <span>
                   <span className="font-medium">{role.name}</span>
                   {role.level && (
-                    <span className="ms-1.5 rounded bg-surface-3 px-1 py-0.5 text-[10px] font-semibold text-ink-muted uppercase">
+                    <span className="ms-1.5 inline-block rounded bg-surface-3 px-1 py-0.5 text-[10px] leading-tight font-semibold text-ink-muted uppercase">
                       {t(`users.levels.${role.level}`)}
                     </span>
                   )}
                   {role.description && (
-                    <span className="block text-xs text-ink-muted">
+                    <span className="bidi-text mt-0.5 block text-xs text-ink-muted">
                       {role.description}
                     </span>
                   )}
@@ -760,8 +802,8 @@ function UserDialog({
                 {firms.length > 1 && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate text-sm font-semibold text-ink">
-                      {firm.name}
-                      <span className="ms-1.5 text-xs font-normal text-ink-muted">
+                      <bdi>{firm.name}</bdi>
+                      <span className="ms-1.5 inline-block text-xs font-normal text-ink-muted">
                         {t('users.branchesHeld', { held, count: firm.branches.length })}
                         {!firm.isActive ? ` · ${t('branches.inactive')}` : ''}
                       </span>
@@ -809,7 +851,9 @@ function UserDialog({
       <CheckField label={t('users.active')} checked={active} onChange={setActive} />
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">
@@ -865,7 +909,9 @@ function ResetPasswordDialog({
       />
 
       {reset.isError && (
-        <p className="alert-error">{reset.error.detail || reset.error.code}</p>
+        <p role="alert" className="alert-error">
+          {reset.error.detail || reset.error.code}
+        </p>
       )}
 
       <div className="form-actions">
@@ -905,10 +951,7 @@ function StartingPassword({
   const [shown, setShown] = useState(false);
 
   return (
-    <div className={`field ${className}`}>
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
+    <Field label={label} required htmlFor={id} className={className}>
       <div className="relative">
         <input
           id={id}
@@ -934,6 +977,6 @@ function StartingPassword({
         </button>
       </div>
       <span className="field-hint">{t('users.passwordHint')}</span>
-    </div>
+    </Field>
   );
 }

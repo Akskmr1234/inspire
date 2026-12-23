@@ -19,6 +19,12 @@ const queryClient = new QueryClient({
       staleTime: 0,
       refetchOnWindowFocus: false,
 
+      // Off line, a request fails and says so. Held back until the connection returns,
+      // as these are by default, a screen would load for ever and a Save would seem to
+      // have done nothing. What is on the screen is still read again once it is back.
+      networkMode: 'always',
+      refetchOnReconnect: true,
+
       // The client already retries a 401 once via the token-refresh path.
       // Retrying a 4xx here would just repeat a request the server has already
       // refused on its merits.
@@ -32,6 +38,7 @@ const queryClient = new QueryClient({
         return failureCount < 2;
       },
     },
+    mutations: { networkMode: 'always' },
   },
 });
 

@@ -103,11 +103,10 @@ public sealed class SerialNumberTests
     }
 
     [Fact]
-    public void A_unit_sent_back_to_its_supplier_is_gone_for_good()
+    public void A_unit_sent_back_to_its_supplier_is_out_until_it_arrives_again()
     {
-        // If the supplier replaces it, what arrives is a different machine with a
-        // different number: recording it as this one returning would put a warranty
-        // and a service history on the wrong unit.
+        // Not a customer's to bring back: nobody bought it. Where the supplier repairs it
+        // and sends it back it is received like anything else, under the number on its case.
         SerialNumber unit = InStock();
 
         unit.ReturnToSupplier(Today, StockDocumentId.NewId()).IsSuccess.ShouldBeTrue();
@@ -116,6 +115,27 @@ public sealed class SerialNumberTests
         unit.IsAvailable.ShouldBeFalse();
         unit.ReturnFromCustomer(Main, Today, StockDocumentId.NewId())
             .Error.Code.ShouldBe("Serial.NotIssued");
+
+        unit.TakeIntoStock(Main, Today, StockDocumentId.NewId()).IsSuccess.ShouldBeTrue();
+        unit.IsAvailable.ShouldBeTrue();
+        unit.IssuedOn.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_unit_belongs_to_the_receipt_that_brought_it_in_last()
+    {
+        // A receipt that is corrected is cancelled and entered again. Cancelling the second
+        // one means the unit never arrived; read against the first, it would look sold.
+        SerialNumber unit = InStock();
+
+        unit.UndoReceipt(unit.OriginDocumentId!.Value).IsSuccess.ShouldBeTrue();
+
+        StockDocumentId corrected = StockDocumentId.NewId();
+        unit.TakeIntoStock(Main, Today, corrected).IsSuccess.ShouldBeTrue();
+
+        unit.OriginDocumentId.ShouldBe(corrected);
+        unit.UndoReceipt(corrected).IsSuccess.ShouldBeTrue();
+        unit.Status.ShouldBe(SerialStatus.Recorded);
     }
 
     [Fact]

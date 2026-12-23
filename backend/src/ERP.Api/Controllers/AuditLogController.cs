@@ -27,8 +27,8 @@ public sealed class AuditLogController : ApiControllerBase
     /// <param name="module">Only changes to records of this module.</param>
     /// <param name="userId">Only changes made by this user.</param>
     /// <param name="action">Only Create, Update or Delete.</param>
-    /// <param name="from">The first day.</param>
-    /// <param name="to">The last day.</param>
+    /// <param name="from">Only changes made from this moment on: midnight where the reader is, for their day.</param>
+    /// <param name="until">Only changes made before this moment.</param>
     /// <param name="search">Text in the record's number, code or name, or the user's name.</param>
     /// <param name="page">The page, from one.</param>
     /// <param name="pageSize">How many entries a page holds, at most 200.</param>
@@ -41,15 +41,15 @@ public sealed class AuditLogController : ApiControllerBase
         [FromQuery] string? module,
         [FromQuery] Guid? userId,
         [FromQuery] string? action,
-        [FromQuery] DateOnly? from,
-        [FromQuery] DateOnly? to,
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? until,
         [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
         Result<AuditLogPage> result = await _sender.Send(
-            new ListAuditLogQuery(module, userId, action, from, to, search, page, pageSize),
+            new ListAuditLogQuery(module, userId, action, from, until, search, page, pageSize),
             cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
@@ -64,6 +64,22 @@ public sealed class AuditLogController : ApiControllerBase
     public async Task<IActionResult> FiltersAsync(CancellationToken cancellationToken)
     {
         Result<AuditLogFilters> result = await _sender.Send(new GetAuditLogFiltersQuery(), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>Names the customers, products, people and documents an entry mentions by identifier.</summary>
+    /// <param name="id">The entry.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The names, by identifier.</returns>
+    [HttpGet("{id:guid}/names")]
+    [RequiresPermission("platform", "audit-log", "view")]
+    [ProducesResponseType(typeof(IReadOnlyDictionary<Guid, string>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> NamesAsync(Guid id, CancellationToken cancellationToken)
+    {
+        Result<IReadOnlyDictionary<Guid, string>> result =
+            await _sender.Send(new GetAuditLogNamesQuery(id), cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }

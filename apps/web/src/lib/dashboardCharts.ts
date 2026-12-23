@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { localDay } from '@/lib/dates';
 
 /** One day's sales. */
 export interface DailySalesPoint {
@@ -69,6 +70,11 @@ export interface DashboardCharts {
   readonly topProducts: readonly RankedSales[] | null;
   readonly topCategories: readonly RankedSales[] | null;
   readonly receivables: readonly ReceivableAge[] | null;
+  /**
+   * What stands on customers' accounts and in no open bill, negative where it is in their
+   * favour: with the ages it comes to what they owe.
+   */
+  readonly receivablesOnAccount?: number;
   /** Everyone's sales by employee: null for a salesman, who sees only his own bills. */
   readonly employees?: readonly EmployeeSales[] | null;
 }
@@ -89,14 +95,6 @@ export const fetchDashboardCharts = (range?: DateRange): Promise<DashboardCharts
 /** The periods the dashboard offers, in the order it offers them. */
 export const PERIODS = ['today', 'thisWeek', 'lastWeek', 'lastMonth', 'custom'] as const;
 export type Period = (typeof PERIODS)[number];
-
-/** A day as `yyyy-MM-dd` in the reader's own time zone: their today, not London's. */
-export function localDay(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${date.getFullYear()}-${month}-${day}`;
-}
 
 /**
  * The day a week starts on where the reader is, 1 for Monday to 7 for Sunday - as
@@ -245,9 +243,12 @@ export function axisFormatter(ticks: readonly number[]): (value: number) => stri
  * Each part's share of the whole, or null where a share would mean nothing: a part
  * that came out negative - more refunded that way than taken - or a whole that is
  * not above zero.
+ *
+ * The whole is the parts that are above zero, as the rings draw it. Against a total a
+ * refund had already come off, the parts came to more than all of it: cash at 119%.
  */
 export function sharesOf(amounts: readonly number[]): readonly (number | null)[] {
-  const whole = amounts.reduce((sum, amount) => sum + amount, 0);
+  const whole = amounts.reduce((sum, amount) => sum + Math.max(0, amount), 0);
 
   return amounts.map((amount) => (whole > 0 && amount >= 0 ? amount / whole : null));
 }

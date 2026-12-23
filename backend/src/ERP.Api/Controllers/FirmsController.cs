@@ -151,7 +151,7 @@ public sealed class FirmsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The firms.</returns>
     [HttpGet]
-    [RequiresPermission("platform", "user", "view")]
+    [RequiresAnyPermission("platform:firm:view", "platform:user:view")]
     [ProducesResponseType(typeof(IReadOnlyList<FirmSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(CancellationToken cancellationToken) =>
         Ok(await _firms.ListAsync(cancellationToken));

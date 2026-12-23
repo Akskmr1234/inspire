@@ -44,10 +44,21 @@ public sealed class PosCashierRoleMigrationTests
         WHERE role.tenant_id = @tenant AND role.name = 'POS Cashier'
         """;
 
-    private const string ExpectedRights =
+    /// <summary>What the migration gives. Refunds came later, by one that follows it.</summary>
+    private const string FirstRights =
         "accounting:ledger:view,inventory:batch:view,inventory:product:view,inventory:serial-number:view,"
         + "inventory:warehouse:view,sales:customer:view,sales:invoice:create,sales:invoice:print,"
         + "sales:invoice:view,sales:pos:create,sales:pos:view";
+
+    /// <summary>
+    /// What a new company's cashier is seeded with: refunds as well, and no right over batches,
+    /// which are read by whoever sells from them.
+    /// </summary>
+    private const string SeededRights =
+        "accounting:ledger:view,inventory:product:view,inventory:serial-number:view,"
+        + "inventory:warehouse:view,sales:customer:view,sales:invoice:create,sales:invoice:print,"
+        + "sales:invoice:view,sales:pos:create,sales:pos:view,"
+        + "sales:return:create,sales:return:print,sales:return:view";
 
     private readonly PostgresFixture _fixture;
 
@@ -59,7 +70,7 @@ public sealed class PosCashierRoleMigrationTests
         TenantId tenant = await SeedAsync("pos-seeded", "POSSEED");
 
         Description role = (await DescribeAsync(tenant))!;
-        role.Rights.ShouldBe(ExpectedRights);
+        role.Rights.ShouldBe(SeededRights);
         role.Menus.ShouldBe("transactions.pos");
         role.RestrictsMenu.ShouldBeTrue();
         role.IsSystemRole.ShouldBeTrue();
@@ -75,13 +86,18 @@ public sealed class PosCashierRoleMigrationTests
         await RunAsync(PosCashierRole.Add, null);
 
         Description role = (await DescribeAsync(tenant))!;
-        role.Rights.ShouldBe(ExpectedRights);
+        role.Rights.ShouldBe(FirstRights);
         role.Menus.ShouldBe("transactions.pos");
         role.RestrictsMenu.ShouldBeTrue();
 
         // Run again, as a migration that half-ran would be: still the one role.
         await RunAsync(PosCashierRole.Add, null);
         (await DescribeAsync(tenant))!.Count.ShouldBe(1);
+
+        // The later one brings it to what a new company's cashier has: refunds too.
+        await RunAsync(RightsPerDocument.CarryOver, null);
+        string[] rights = (await DescribeAsync(tenant))!.Rights.Split(',');
+        SeededRights.Split(',').Where(code => !rights.Contains(code)).ShouldBeEmpty();
     }
 
     [Fact]

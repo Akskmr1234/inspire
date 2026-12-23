@@ -123,6 +123,22 @@ describe('the firm’s logo', () => {
   });
 });
 
+describe('a theme', () => {
+  it('chosen just before leaving the tab is kept', async () => {
+    const { unmount } = renderPage(<ThemeSettings />);
+    const user = userEvent.setup();
+
+    const large = await screen.findByRole('button', { name: 'Large' });
+    await waitFor(() => expect(large.closest('fieldset')?.disabled).toBe(false));
+    await user.click(large);
+    unmount();
+
+    await waitFor(() =>
+      expect(saves().map((theme) => theme.firm?.textSize)).toEqual(['large']),
+    );
+  });
+});
+
 describe('the firm’s sign-in page', () => {
   it('has a link to share by the firm’s own code', async () => {
     useSession.setState({ tenantCode: 'acme' });

@@ -126,6 +126,7 @@ function Countries(): React.JSX.Element {
 
   return (
     <MasterFrame<CountrySummary>
+      right="sales:customer"
       title={t('places.countriesTitle')}
       addTitle={t('places.newCountry')}
       editTitle={t('places.editCountry')}
@@ -305,6 +306,7 @@ function States(): React.JSX.Element {
 
   return (
     <MasterFrame<StateSummary>
+      right="sales:customer"
       title={t('places.statesTitle')}
       addTitle={t('places.newState')}
       editTitle={t('places.editState')}

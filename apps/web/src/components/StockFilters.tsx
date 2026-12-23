@@ -39,7 +39,6 @@ function Picker({
         value={value}
         onChange={onChange}
         clearable
-        size="sm"
         label={label}
         placeholder={placeholder}
         options={options}
@@ -173,7 +172,7 @@ export function DateFilter({
         type="date"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="field-input-sm"
+        className="field-input"
       />
     </label>
   );

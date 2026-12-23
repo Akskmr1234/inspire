@@ -197,6 +197,37 @@ public sealed class PurchaseJournalTests
     }
 
     [Fact]
+    public void A_return_clears_what_left_the_shelf_and_puts_the_price_difference_to_variance()
+    {
+        // The goods left at what the shelf said they cost, which is what the clearing
+        // account was debited. Credited with the supplier's price instead, it kept the
+        // difference for good.
+        Books books = Books.ForVat();
+        PurchaseInvoice note = books.Buy(1_000m, 50m, kind: PurchaseDocumentKind.Return);
+
+        Voucher journal = books.Raise(note, heldAt: 940m).Value;
+
+        Debit(journal, note.SupplierLedgerId).ShouldBe(1_050m);
+        Credit(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(940m);
+        Credit(journal, books.AccountFor(StockAccount.Variance)).ShouldBe(60m);
+        Balances(journal).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_receipt_note_billed_for_more_than_it_said_costs_the_firm_the_difference()
+    {
+        Books books = Books.ForVat();
+        PurchaseInvoice invoice = books.Buy(taxable: 1_000m, tax: 50m);
+
+        Voucher journal = books.Raise(invoice, heldAt: 900m).Value;
+
+        Debit(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(900m);
+        Debit(journal, books.AccountFor(StockAccount.Variance)).ShouldBe(100m);
+        Credit(journal, invoice.SupplierLedgerId).ShouldBe(1_050m);
+        Balances(journal).ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_return_clears_the_same_account_rather_than_a_contra_one()
     {
         // Where this stops mirroring the sales side. A sales return needs its own
@@ -291,6 +322,35 @@ public sealed class PurchaseJournalTests
         PurchaseInvoice draft = books.Draft();
 
         books.Raise(draft).Error.Code.ShouldBe("PurchaseJournal.NotPosted");
+    }
+
+    [Fact]
+    public void What_is_never_in_stock_is_written_off_and_never_reaches_the_clearing_account()
+    {
+        // 300 of the 1,000 is for labour and consumables. The receipt put only the other 700
+        // into the clearing account, so clearing all of it would leave 300 there for good.
+        Books books = Books.ForVat();
+        PurchaseInvoice invoice = books.Buy(taxable: 1_000m, tax: 50m);
+
+        Voucher journal = books.Raise(invoice, expensed: 300m).Value;
+
+        Debit(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(700m);
+        Debit(journal, books.AccountFor(StockAccount.Consumption)).ShouldBe(300m);
+        Posted(journal, books.AccountFor(StockAccount.Variance)).ShouldBe(0m);
+        Balances(journal).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_purchase_of_nothing_but_services_leaves_the_clearing_account_alone()
+    {
+        Books books = Books.ForVat();
+        PurchaseInvoice invoice = books.Buy(taxable: 1_000m, tax: 50m);
+
+        Voucher journal = books.Raise(invoice, expensed: 1_000m).Value;
+
+        Posted(journal, books.AccountFor(StockAccount.GoodsReceived)).ShouldBe(0m);
+        Debit(journal, books.AccountFor(StockAccount.Consumption)).ShouldBe(1_000m);
+        Balances(journal).ShouldBeTrue();
     }
 
     [Fact]
@@ -417,8 +477,12 @@ public sealed class PurchaseJournalTests
 
         public LedgerId OutputTaxLedger(TaxComponentType head) => _outputLedgers[head].Id;
 
-        public Result<Voucher> Raise(PurchaseInvoice invoice) =>
-            PurchaseJournal.Raise(invoice, Accounts, TaxAccounts, Firm, Year, "JV/2026/0001");
+        public Result<Voucher> Raise(
+            PurchaseInvoice invoice,
+            decimal? heldAt = null,
+            decimal expensed = 0m) =>
+            PurchaseJournal.Raise(
+                invoice, Accounts, TaxAccounts, Firm, Year, "JV/2026/0001", heldAt, expensed);
 
         public PurchaseInvoice Draft(
             CurrencyCode? currency = null,

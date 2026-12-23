@@ -25,7 +25,7 @@ public sealed class BranchesController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The branches.</returns>
     [HttpGet]
-    [RequiresPermission("platform", "user", "view")]
+    [RequiresAnyPermission("platform:branch:view", "platform:user:view")]
     [ProducesResponseType(typeof(IReadOnlyList<BranchSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(CancellationToken cancellationToken) =>
         Ok(await _branches.ListAsync(cancellationToken));
@@ -43,7 +43,7 @@ public sealed class BranchesController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The branch as added.</returns>
     [HttpPost]
-    [RequiresPermission("platform", "firm", "edit")]
+    [RequiresPermission("platform", "branch", "create")]
     [ProducesResponseType(typeof(BranchSummary), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -64,7 +64,7 @@ public sealed class BranchesController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The branch as it now stands.</returns>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("platform", "firm", "edit")]
+    [RequiresPermission("platform", "branch", "edit")]
     [ProducesResponseType(typeof(BranchSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

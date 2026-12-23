@@ -166,7 +166,8 @@ public sealed class DashboardChartEndpointTests
         received.StatusCode.ShouldBe(HttpStatusCode.Created, await received.Content.ReadAsStringAsync());
 
         (HttpClient seller, string name) = await UserAsync(
-            admin, ["sales:invoice:view", "sales:invoice:create", "sales:invoice:edit"]);
+            admin,
+            ["sales:invoice:view", "sales:invoice:create", "sales:invoice:edit", "sales:return:view", "sales:return:create"]);
 
         // Two at 15, no tax, out of stock that cost 10 each: 30 sold, 10 made.
         HttpResponseMessage sold = await seller.PostAsJsonAsync("/api/v1/sales/invoices", new
@@ -195,8 +196,34 @@ public sealed class DashboardChartEndpointTests
         DashboardChartsResponse his = (await seller.GetFromJsonAsync<DashboardChartsResponse>(
             $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
 
-        his.DailySales.ShouldNotBeNull();
         his.Employees.ShouldBeNull();
+        his.DailySales.ShouldNotBeNull().Sum(day => day.Sales).ShouldBe(30m);
+        his.DailySales.Sum(day => day.Bills).ShouldBe(1);
+        his.PaymentModes.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
+        his.TopProducts.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
+        his.TopCategories.ShouldNotBeNull().Single().Amount.ShouldBe(30m);
+
+        // One comes back: it comes off what he sold, and is not one bill more.
+        HttpResponseMessage returned = await seller.PostAsJsonAsync("/api/v1/sales/invoices", new
+        {
+            Date = today,
+            CustomerLedgerId = masters.CustomerId,
+            masters.WarehouseId,
+            Kind = 2,
+            Lines = new[] { new { masters.ProductId, Quantity = 1m, Rate = 15m, TaxPercentage = 0m } },
+            Post = true,
+        });
+        returned.StatusCode.ShouldBe(HttpStatusCode.Created, await returned.Content.ReadAsStringAsync());
+
+        DashboardChartsResponse after = (await seller.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
+        after.DailySales.ShouldNotBeNull().Sum(day => day.Sales).ShouldBe(15m);
+        after.DailySales.Sum(day => day.Bills).ShouldBe(1);
+        after.PaymentModes.ShouldNotBeNull().Sum(mode => mode.Bills).ShouldBe(1);
+
+        DashboardChartsResponse everybody = (await admin.GetFromJsonAsync<DashboardChartsResponse>(
+            $"{Charts}?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))!;
+        everybody.Employees.ShouldNotBeNull().Single(one => one.Name == name).Bills.ShouldBe(1);
     }
 
     [Fact]

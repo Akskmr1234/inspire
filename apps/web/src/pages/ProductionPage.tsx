@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconLayers } from '@/components/icons';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
+import { ShortcutHints } from '@/components/ShortcutHints';
 import {
-  AddLineButton,
+  InvoiceActions,
+  InvoiceBody,
+  InvoiceCard,
   LineNumberCell,
   LineNumberHeader,
+  LinesHeading,
   moveOnEnter,
   NumberCell,
   RemoveLineButton,
@@ -16,10 +20,17 @@ import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
-import { BatchPick } from '@/components/BatchPick';
-import { productOption, stockByProduct } from '@/components/DocumentLines';
+import { StatusBadge } from '@/components/StatusBadge';
+import { BatchNumberInput, BatchPick, useBatchRules } from '@/components/BatchPick';
+import {
+  SerialLineSummary,
+  SerialPickerDialog,
+  useSerialNumbersEnabled,
+} from '@/components/SerialNumbers';
+import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
-import type { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import {
   createBom,
   getBom,
@@ -33,20 +44,19 @@ import {
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  fetchStockValuation,
-  StockDocumentType,
-  type StockLineInput,
-  type StockValuationReport,
-} from '@/lib/stock';
+import { StockDocumentType, type StockLineInput } from '@/lib/stock';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
-import { useGodownsOn } from '@/stores/settings';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import {
   Alert,
   StockOperationsPage,
-  trim,
   type StockEntryProps,
 } from '@/pages/StockOperationsPage';
+import { today } from '@/lib/dates';
+import { useOnHand, type OnHand } from '@/lib/onHand';
+import { useSeesCost } from '@/lib/rights';
+import { quantityText } from '@/lib/quantity';
 
 /** Every stocked product of the firm, for the pickers. */
 function useStockedProducts(): readonly ProductSummary[] {
@@ -75,6 +85,7 @@ export function BomsPage(): React.JSX.Element {
   const thumbnails = useProductThumbnails();
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
 
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<BomDetail | 'new' | null>(null);
@@ -88,8 +99,11 @@ export function BomsPage(): React.JSX.Element {
 
   const mutation = useMutation<string, ApiError, () => Promise<string>>({
     mutationFn: (action) => action(),
-    onSuccess: async (message) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async (message) => {
       setEditing(null);
       setNotice(message);
       window.setTimeout(() => setNotice(null), 4000);
@@ -104,7 +118,11 @@ export function BomsPage(): React.JSX.Element {
 
   const open = async (id: string): Promise<void> => {
     setError(null);
-    setEditing(await getBom(id));
+    try {
+      setEditing(await getBom(id));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
   };
 
   const columns: readonly GridColumn<BomSummary>[] = [
@@ -118,8 +136,13 @@ export function BomsPage(): React.JSX.Element {
           name={row.productName}
           thumbnails={thumbnails}
         >
-          <button type="button" onClick={() => void open(row.id)} className="cell-link">
-            <span className="font-mono text-xs">{row.productCode}</span> {row.productName}
+          <button
+            type="button"
+            onClick={() => void open(row.id)}
+            className="cell-link flex-wrap gap-x-2 text-start"
+          >
+            <span>{row.productCode}</span>
+            <span className="font-sans">{row.productName}</span>
           </button>
         </ProductPictureLabel>
       ),
@@ -129,7 +152,7 @@ export function BomsPage(): React.JSX.Element {
       header: t('boms.makes'),
       value: (row) => row.outputQuantity,
       numeric: true,
-      render: (row) => `${trim(row.outputQuantity)} ${row.stockUnitCode}`,
+      render: (row) => `${quantityText(row.outputQuantity)} ${row.stockUnitCode}`,
     },
     {
       key: 'components',
@@ -143,31 +166,24 @@ export function BomsPage(): React.JSX.Element {
       value: (row) => row.estimatedCost,
       numeric: true,
       render: (row) => moneyAlways(row.estimatedCost),
-      requiredPermission: 'inventory:report:view',
     },
     {
       key: 'active',
       header: t('boms.status'),
       value: (row) => (row.isActive ? t('boms.active') : t('boms.withdrawn')),
+      render: (row) => (
+        <StatusBadge
+          tone={row.isActive ? 'success' : 'neutral'}
+          label={row.isActive ? t('boms.active') : t('boms.withdrawn')}
+          struck={!row.isActive}
+        />
+      ),
     },
   ];
 
-  const controls = (
-    <div className="toolbar">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={showInactive}
-          onChange={(event) => setShowInactive(event.target.checked)}
-        />
-        {t('boms.showWithdrawn')}
-      </label>
-    </div>
-  );
-
   return (
     <>
-      <ReportFrame title={t('nav.boms')} controls={controls} query={query}>
+      <ReportFrame title={t('nav.boms')} query={query}>
         {(rows) => (
           <div className="space-y-3">
             {error && !editing && <Alert tone="error">{error}</Alert>}
@@ -175,11 +191,21 @@ export function BomsPage(): React.JSX.Element {
             <DataGrid
               gridKey="boms"
               rows={rows}
-              columns={columns}
+              columns={columns.filter((column) => seesCost || column.key !== 'cost')}
               rowKey={(row) => row.id}
               emptyMessage={t('boms.none')}
+              filters={
+                <label className="field-check text-xs whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={showInactive}
+                    onChange={(event) => setShowInactive(event.target.checked)}
+                  />
+                  {t('boms.showWithdrawn')}
+                </label>
+              }
               actions={
-                can('inventory:product:create') ? (
+                can('manufacturing:bom:create') ? (
                   <GridAction label={t('boms.new')} onClick={() => setEditing('new')} />
                 ) : undefined
               }
@@ -198,10 +224,12 @@ export function BomsPage(): React.JSX.Element {
           {error && <Alert tone="error">{error}</Alert>}
           <BomForm
             initial={editing === 'new' ? null : editing}
+            readOnly={editing !== 'new' && !can('manufacturing:bom:edit')}
+            seesCost={seesCost}
             busy={mutation.isPending}
             onCancel={() => setEditing(null)}
             onToggle={
-              editing === 'new' || !can('inventory:product:edit')
+              editing === 'new' || !can('manufacturing:bom:edit')
                 ? null
                 : () =>
                     mutation.mutate(async () => {
@@ -241,12 +269,18 @@ function blankComponent(): ComponentDraft {
 
 function BomForm({
   initial,
+  readOnly,
+  seesCost,
   busy,
   onCancel,
   onToggle,
   onSubmit,
 }: {
   readonly initial: BomDetail | null;
+  /** Opened by somebody who may read the bill and not change it. */
+  readonly readOnly: boolean;
+  /** Whether what the materials cost is for this user to know. */
+  readonly seesCost: boolean;
   readonly busy: boolean;
   readonly onCancel: () => void;
   readonly onToggle: (() => void) | null;
@@ -322,6 +356,15 @@ function BomForm({
             remarks: line.remarks.trim() || null,
           }));
 
+        const unfilled = lines[lineWithoutQuantity(lines)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', { product: codeOf(products, unfilled.productId) }),
+          );
+          return;
+        }
+
         if (!productId || !(Number(output) > 0) || components.length === 0) {
           setProblem(t('boms.incomplete'));
           return;
@@ -378,21 +421,13 @@ function BomForm({
 
       {/* Laid out as a sale's items are: the same header, numbered lines, the number
           boxes waiting for a product, Enter to the next box and a new line at the end. */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-ink">
-          {t('boms.components')}{' '}
-          <span className="text-xs font-normal text-ink-muted">
-            {t('invoice.itemCount', {
-              count: lines.filter((line) => line.productId).length,
-            })}
-          </span>
-        </span>
-        <AddLineButton
-          onClick={() => setLines((current) => [...current, blankComponent()])}
-        />
-      </div>
+      <LinesHeading
+        title={t('boms.components')}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => setLines((current) => [...current, blankComponent()])}
+      />
       <div
-        className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
+        className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
         onKeyDown={moveOnEnter}
       >
         <table className="line-table sm:min-w-[40rem]">
@@ -403,8 +438,14 @@ function BomForm({
                 {t('boms.component')}
               </th>
               <th className="px-2 py-2.5 text-end font-medium">{t('stock.quantity')}</th>
-              <th className="px-2 py-2.5 text-end font-medium">{t('boms.unitCost')}</th>
-              <th className="px-2 py-2.5 text-end font-medium">{t('boms.cost')}</th>
+              {seesCost && (
+                <>
+                  <th className="px-2 py-2.5 text-end font-medium">
+                    {t('boms.unitCost')}
+                  </th>
+                  <th className="px-2 py-2.5 text-end font-medium">{t('boms.cost')}</th>
+                </>
+              )}
               <th className="px-2 py-2.5 text-start font-medium">{t('stock.remarks')}</th>
               <th className="rounded-e-lg" />
             </tr>
@@ -417,10 +458,7 @@ function BomForm({
               return (
                 <tr key={line.key} data-line-row className="border-t border-line">
                   <LineNumberCell number={index + 1} />
-                  <td
-                    data-label={t('boms.component')}
-                    className="min-w-40 px-2 py-1 lg:min-w-64"
-                  >
+                  <td data-label={t('boms.component')} className="line-product px-2 py-1">
                     <SearchSelect
                       value={line.productId}
                       onChange={(id) => update(line.key, { productId: id })}
@@ -436,20 +474,24 @@ function BomForm({
                     value={line.quantity}
                     onChange={(value) => update(line.key, { quantity: value })}
                   />
-                  <td
-                    data-label={t('boms.unitCost')}
-                    className="px-2 py-1 text-end font-mono text-ink-muted tabular-nums"
-                  >
-                    {line.productId ? moneyAlways(unitCost) : ''}
-                  </td>
-                  <td
-                    data-label={t('boms.cost')}
-                    className="px-2 py-1 text-end font-mono font-semibold text-ink tabular-nums"
-                  >
-                    {line.productId && Number(line.quantity) > 0
-                      ? moneyAlways(Number(line.quantity) * unitCost)
-                      : ''}
-                  </td>
+                  {seesCost && (
+                    <>
+                      <td
+                        data-label={t('boms.unitCost')}
+                        className="px-2 py-1 text-end font-mono text-ink-muted tabular-nums"
+                      >
+                        {line.productId ? moneyAlways(unitCost) : ''}
+                      </td>
+                      <td
+                        data-label={t('boms.cost')}
+                        className="px-2 py-1 text-end font-mono font-semibold text-ink tabular-nums"
+                      >
+                        {line.productId && Number(line.quantity) > 0
+                          ? moneyAlways(Number(line.quantity) * unitCost)
+                          : ''}
+                      </td>
+                    </>
+                  )}
                   <td data-label={t('stock.remarks')} className="px-2 py-1">
                     <input
                       value={line.remarks}
@@ -478,23 +520,25 @@ function BomForm({
         </table>
       </div>
 
-      <dl className="flex flex-wrap justify-end gap-x-8 gap-y-1 rounded-xl border border-line bg-surface-2/50 px-4 py-2 text-sm">
-        <div className="flex items-baseline gap-2">
-          <dt className="text-ink-muted">{t('boms.batchCost')}</dt>
-          <dd className="font-mono font-semibold text-ink tabular-nums">
-            {moneyAlways(batchCost)}
-          </dd>
-        </div>
-        <div className="flex items-baseline gap-2">
-          <dt className="text-ink-muted">{t('boms.costPerUnit')}</dt>
-          <dd className="font-mono font-bold text-brand-600 tabular-nums dark:text-brand-300">
-            {moneyAlways(perUnit)}
-          </dd>
-        </div>
-        <p className="basis-full text-end text-xs text-ink-muted">
-          {t('boms.costUpdatesProduct')}
-        </p>
-      </dl>
+      {seesCost && (
+        <dl className="flex flex-wrap justify-end gap-x-8 gap-y-1 rounded-xl border border-line bg-surface-2/50 px-4 py-2 text-sm">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-ink-muted">{t('boms.batchCost')}</dt>
+            <dd className="font-mono font-semibold text-ink tabular-nums">
+              {moneyAlways(batchCost)}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-ink-muted">{t('boms.costPerUnit')}</dt>
+            <dd className="font-mono font-bold text-brand-600 tabular-nums dark:text-brand-300">
+              {moneyAlways(perUnit)}
+            </dd>
+          </div>
+          <p className="basis-full text-end text-xs text-ink-muted">
+            {t('boms.costUpdatesProduct')}
+          </p>
+        </dl>
+      )}
 
       {problem && <Alert tone="error">{problem}</Alert>}
 
@@ -510,11 +554,13 @@ function BomForm({
           </button>
         )}
         <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
-          {t('products.cancel')}
+          {readOnly ? t('common.close') : t('products.cancel')}
         </button>
-        <button type="submit" disabled={busy} className="btn-primary">
-          {t('stock.save')}
-        </button>
+        {!readOnly && (
+          <button type="submit" disabled={busy} className="btn-primary">
+            {t('stock.save')}
+          </button>
+        )}
       </div>
     </form>
   );
@@ -546,8 +592,9 @@ interface RunLine {
   readonly key: string;
   productId: string;
   quantity: string;
-  batchId: string;
   batchNumber: string;
+  expiresOn: string;
+  serialNumbers: readonly string[];
 }
 
 function blankRunLine(): RunLine {
@@ -555,48 +602,42 @@ function blankRunLine(): RunLine {
     key: crypto.randomUUID(),
     productId: '',
     quantity: '',
-    batchId: '',
     batchNumber: '',
+    expiresOn: '',
+    serialNumbers: [],
   };
 }
 
 function ProductionEntry({
   warehouses,
   busy,
-  onCancel,
   onSubmit,
 }: StockEntryProps): React.JSX.Element {
   const { t } = useTranslation();
   const products = useStockedProducts();
   const godownsOn = useGodownsOn();
 
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [warehouseId, setWarehouseId] = useState(
-    warehouses.find((warehouse) => warehouse.isDefault)?.id ?? warehouses[0]?.id ?? '',
-  );
+  const [date, setDate] = useState(today());
+  const startingId = useStartingGodown(warehouses);
+  const [warehouseId, setWarehouseId] = useState(startingId || (warehouses[0]?.id ?? ''));
   const [narration, setNarration] = useState('');
   const [made, setMade] = useState<readonly RunLine[]>([blankRunLine()]);
   const [used, setUsed] = useState<readonly RunLine[]>([blankRunLine()]);
   const [problem, setProblem] = useState<string | null>(null);
   const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   const boms = useQuery<readonly BomSummary[], ApiError>({
     queryKey: ['boms', false],
     queryFn: () => listBoms(false),
   });
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', warehouseId],
-    queryFn: () => fetchStockValuation(warehouseId, '', true),
-    enabled: warehouseId !== '',
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(warehouseId, warehouseId !== '');
   const thumbnails = useProductThumbnails();
   const options = products.map((product) =>
-    productOption(product, onHand.get(product.id) ?? 0, thumbnails),
+    productOption(product, onHand(product.id), thumbnails),
   );
+  const batchRules = useBatchRules();
   const batched = (id: string): boolean =>
     products.some((product) => product.id === id && product.tracksBatches);
 
@@ -614,7 +655,13 @@ function ProductionEntry({
 
       if (!bill || !(quantity > 0)) continue;
 
-      const detail = await getBom(bill.id);
+      let detail: BomDetail;
+      try {
+        detail = await getBom(bill.id);
+      } catch (cause) {
+        setProblem(failureText(cause));
+        return;
+      }
       named.push(bill.productCode);
 
       for (const component of detail.components) {
@@ -645,8 +692,9 @@ function ProductionEntry({
       .map((line) => ({
         productId: line.productId,
         quantity: sign * Number(line.quantity),
-        batchId: line.batchId || null,
-        batchNumber: line.batchId ? null : line.batchNumber.trim() || null,
+        batchNumber: line.batchNumber.trim() || null,
+        expiresOn: (sign > 0 && line.expiresOn) || null,
+        serialNumbers: line.serialNumbers.length > 0 ? line.serialNumbers : null,
       }));
 
   const hasBom = made.some((line) =>
@@ -655,15 +703,44 @@ function ProductionEntry({
 
   return (
     <form
-      className="space-y-4"
+      ref={form}
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault();
 
         const outputs = toLines(made, 1);
         const inputs = toLines(used, -1);
 
+        const unfilled =
+          made[lineWithoutQuantity(made)] ?? used[lineWithoutQuantity(used)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', { product: codeOf(products, unfilled.productId) }),
+          );
+          return;
+        }
+
         if (!warehouseId || outputs.length === 0 || inputs.length === 0) {
           setProblem(t('production.incomplete'));
+          return;
+        }
+
+        // What is used has to say which batch it came out of; what is made has to only
+        // where the firm numbers its own batches.
+        const entered = (line: RunLine): boolean =>
+          line.productId !== '' && Number(line.quantity) > 0 && batched(line.productId);
+        const noBatch = (line: RunLine): boolean =>
+          entered(line) && line.batchNumber.trim() === '';
+        const unnumbered =
+          used.find(noBatch) ?? (batchRules.autoNumbers ? undefined : made.find(noBatch));
+
+        if (unnumbered) {
+          setProblem(
+            t('stock.batchMissing', {
+              product: codeOf(products, unnumbered.productId),
+            }),
+          );
           return;
         }
 
@@ -678,95 +755,116 @@ function ProductionEntry({
         });
       }}
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <label className="block">
-          <span className="field-label">{t('stock.date')}</span>
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className="field-input"
-            required
-          />
-        </label>
-        <label className={godownsOn ? 'block' : 'hidden'}>
-          <span className="field-label">{t('stock.warehouse')}</span>
-          <SearchSelect
-            value={warehouseId}
-            onChange={setWarehouseId}
-            label={t('stock.warehouse')}
-            placeholder={t('stock.choose')}
-            options={warehouses.map((warehouse) => ({
-              value: warehouse.id,
-              label: warehouse.name,
-            }))}
-          />
-        </label>
-        <label className="block">
-          <span className="field-label">{t('stock.narration')}</span>
-          <input
-            value={narration}
-            onChange={(event) => setNarration(event.target.value)}
-            className="field-input"
-          />
-        </label>
-      </div>
+      <InvoiceBody>
+        {problem && <Alert tone="error">{problem}</Alert>}
 
-      <RunLines
-        title={t('production.made')}
-        lines={made}
-        products={products}
-        options={options}
-        batched={batched}
-        warehouseId={warehouseId}
-        outgoing={false}
-        onChange={setMade}
+        <InvoiceCard>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <label className="block">
+                <span className="field-label">{t('stock.date')}</span>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => setDate(event.target.value)}
+                  className="field-input"
+                  required
+                />
+              </label>
+              <label className={godownsOn ? 'block' : 'hidden'}>
+                <span className="field-label">{t('stock.warehouse')}</span>
+                <SearchSelect
+                  value={warehouseId}
+                  onChange={(id) => {
+                    setWarehouseId(id);
+                    // The batches and units chosen for the materials were on the other shelf.
+                    if (id !== warehouseId) {
+                      setUsed((current) =>
+                        current.map((line) => ({
+                          ...line,
+                          batchNumber: '',
+                          serialNumbers: [],
+                        })),
+                      );
+                    }
+                  }}
+                  label={t('stock.warehouse')}
+                  placeholder={t('stock.choose')}
+                  options={warehouses.map((warehouse) => ({
+                    value: warehouse.id,
+                    label: warehouse.name,
+                  }))}
+                />
+              </label>
+              <label className="block">
+                <span className="field-label">{t('stock.narration')}</span>
+                <input
+                  value={narration}
+                  onChange={(event) => setNarration(event.target.value)}
+                  className="field-input"
+                />
+              </label>
+            </div>
+
+            <RunLines
+              title={t('production.made')}
+              lines={made}
+              products={products}
+              options={options}
+              batched={batched}
+              warehouseId={warehouseId}
+              outgoing={false}
+              onChange={setMade}
+            />
+
+            <RunLines
+              title={t('production.used')}
+              actions={
+                <>
+                  {filledFrom && (
+                    <span className="text-xs text-ink-muted">
+                      {t('production.filledFrom', { products: filledFrom })}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!hasBom}
+                    onClick={() => void fillFromBoms(made)}
+                    className="btn-secondary btn-sm min-h-[26px] max-sm:min-h-11"
+                  >
+                    {t('production.fillFromBom')}
+                  </button>
+                </>
+              }
+              lines={used}
+              products={products}
+              options={options}
+              batched={batched}
+              warehouseId={warehouseId}
+              outgoing
+              onHand={onHand}
+              onChange={setUsed}
+            />
+          </div>
+        </InvoiceCard>
+      </InvoiceBody>
+
+      <InvoiceActions
+        hints={<ShortcutHints actions={['scan', 'add-line', 'save']} />}
+        primary={{
+          label: busy ? t('common.saving') : t('production.post'),
+          onClick: () => form.current?.requestSubmit(),
+          shortcut: 'save',
+          disabled: busy,
+        }}
       />
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          disabled={!hasBom}
-          onClick={() => void fillFromBoms(made)}
-          className="btn-secondary btn-sm"
-        >
-          {t('production.fillFromBom')}
-        </button>
-        {filledFrom && (
-          <span className="text-xs text-ink-muted">
-            {t('production.filledFrom', { products: filledFrom })}
-          </span>
-        )}
-      </div>
-
-      <RunLines
-        title={t('production.used')}
-        lines={used}
-        products={products}
-        options={options}
-        batched={batched}
-        warehouseId={warehouseId}
-        outgoing
-        onHand={onHand}
-        onChange={setUsed}
-      />
-
-      {problem && <Alert tone="error">{problem}</Alert>}
-
-      <div className="form-actions">
-        <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
-          {t('products.cancel')}
-        </button>
-        <button type="submit" disabled={busy} className="btn-primary">
-          {t('production.post')}
-        </button>
-      </div>
     </form>
   );
 }
 
 function RunLines({
   title,
+  actions,
   lines,
   products,
   options,
@@ -777,6 +875,8 @@ function RunLines({
   onChange,
 }: {
   readonly title: string;
+  /** Another way of filling these lines, beside the button that adds one. */
+  readonly actions?: React.ReactNode;
   readonly lines: readonly RunLine[];
   /** What a scanned code is looked up in. */
   readonly products: readonly ProductSummary[];
@@ -784,21 +884,51 @@ function RunLines({
   readonly batched: (productId: string) => boolean;
   readonly warehouseId: string;
   readonly outgoing: boolean;
-  readonly onHand?: ReadonlyMap<string, number>;
+  readonly onHand?: OnHand;
   readonly onChange: (lines: readonly RunLine[]) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const batchRules = useBatchRules();
+  const serialsOn = useSerialNumbersEnabled();
   const anyBatched = lines.some((line) => batched(line.productId));
+  const serialised = (id: string): boolean =>
+    serialsOn &&
+    products.some((product) => product.id === id && product.tracksSerialNumbers);
+  const anySerialised = lines.some((line) => serialised(line.productId));
+  const [naming, setNaming] = useState<string | null>(null);
+  const namedLine = lines.find((line) => line.key === naming);
 
   const update = (key: string, patch: Partial<RunLine>): void =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
+  /** Makes one material into several lines, each out of a batch of its own. */
+  const split = (key: string, shares: readonly BatchShare[]): void =>
+    onChange(
+      lines.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchNumber: share.batchNumber,
+              serialNumbers: share.serialNumbers,
+            }))
+          : [line],
+      ),
+    );
+
   return (
     <section className="space-y-2">
-      <div>
-        <h3 className="text-sm font-semibold text-ink">{title}</h3>
-      </div>
+      <LinesHeading
+        title={title}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => onChange([...lines, blankRunLine()])}
+        keyed={!outgoing}
+      >
+        {actions}
+      </LinesHeading>
       <BarcodeScan
+        goodsOnly
         products={products}
         onScan={(product) => {
           const next = addScanned(lines, product, () => ({
@@ -810,7 +940,7 @@ function RunLines({
         }}
       />
       <div
-        className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
+        className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
         onKeyDown={moveOnEnter}
       >
         <table className="line-table">
@@ -822,26 +952,31 @@ function RunLines({
               {anyBatched && (
                 <th className="px-2 py-2.5 text-start font-medium">{t('stock.batch')}</th>
               )}
+              {anySerialised && (
+                <th className="px-2 py-2.5 text-start font-medium">{t('stock.units')}</th>
+              )}
               <th className="rounded-e-lg" />
             </tr>
           </thead>
           <tbody>
             {lines.map((line, index) => {
-              const held = onHand?.get(line.productId);
+              const held = line.productId ? onHand?.(line.productId) : undefined;
               const short =
                 outgoing && held !== undefined && Number(line.quantity) > held;
 
               return (
                 <tr key={line.key} data-line-row className="border-t border-line">
                   <LineNumberCell number={index + 1} />
-                  <td
-                    data-label={t('stock.product')}
-                    className="min-w-40 px-2 py-1 lg:min-w-64"
-                  >
+                  <td data-label={t('stock.product')} className="line-product px-2 py-1">
                     <SearchSelect
                       value={line.productId}
                       onChange={(productId) =>
-                        update(line.key, { productId, batchId: '', batchNumber: '' })
+                        update(line.key, {
+                          productId,
+                          batchNumber: '',
+                          expiresOn: '',
+                          serialNumbers: [],
+                        })
                       }
                       size="sm"
                       label={t('stock.product')}
@@ -876,23 +1011,66 @@ function RunLines({
                           <BatchPick
                             productId={line.productId}
                             warehouseId={warehouseId}
-                            value={line.batchId}
-                            onChange={(batchId) => update(line.key, { batchId })}
+                            value={line.batchNumber}
+                            byNumber
+                            pickOnly
+                            take={{
+                              quantity: Number(line.quantity) || 0,
+                              serials: line.serialNumbers,
+                              taken: lines
+                                .filter(
+                                  (other) =>
+                                    other.key !== line.key &&
+                                    other.productId === line.productId,
+                                )
+                                .map((other) => other.batchNumber),
+                              expiredToo: true,
+                              onSplit: (shares) => split(line.key, shares),
+                            }}
+                            onChange={(batchNumber) =>
+                              update(line.key, { batchNumber, serialNumbers: [] })
+                            }
                           />
                         ) : (
-                          <input
-                            value={line.batchNumber}
-                            onChange={(event) =>
-                              update(line.key, { batchNumber: event.target.value })
-                            }
-                            placeholder={t('production.batchNumber')}
-                            className="field-input-sm"
-                          />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <BatchNumberInput
+                              productId={line.productId}
+                              warehouseId={warehouseId}
+                              value={line.batchNumber}
+                              onChange={(batchNumber) =>
+                                update(line.key, { batchNumber })
+                              }
+                              className="w-32"
+                            />
+                            {batchRules.expiry && (
+                              <input
+                                type="date"
+                                value={line.expiresOn}
+                                onChange={(event) =>
+                                  update(line.key, { expiresOn: event.target.value })
+                                }
+                                title={t('stock.expiresOn')}
+                                aria-label={t('stock.expiresOn')}
+                                className="field-input-sm w-36 text-xs"
+                              />
+                            )}
+                          </div>
                         )
                       ) : (
                         <span className="text-xs text-ink-subtle">
                           {t('stock.batchNone')}
                         </span>
+                      )}
+                    </td>
+                  )}
+                  {anySerialised && (
+                    <td data-label={t('stock.units')} className="px-2 py-1">
+                      {serialised(line.productId) && (
+                        <SerialLineSummary
+                          chosen={line.serialNumbers}
+                          quantity={Number(line.quantity)}
+                          onOpen={() => setNaming(line.key)}
+                        />
                       )}
                     </td>
                   )}
@@ -911,9 +1089,30 @@ function RunLines({
           </tbody>
         </table>
       </div>
-      <div>
-        <AddLineButton onClick={() => onChange([...lines, blankRunLine()])} />
-      </div>
+      {namedLine && (
+        <SerialPickerDialog
+          productId={namedLine.productId}
+          productLabel={
+            options.find((option) => option.value === namedLine.productId)?.label ?? ''
+          }
+          warehouseId={warehouseId}
+          direction={outgoing ? 'out' : 'in'}
+          chosen={namedLine.serialNumbers}
+          quantity={Number(namedLine.quantity) || 0}
+          batchNumber={outgoing ? namedLine.batchNumber : ''}
+          oneBatch={outgoing}
+          onClose={() => setNaming(null)}
+          onDone={(serialNumbers, quantity, batchNumber) => {
+            update(namedLine.key, {
+              serialNumbers,
+              quantity: String(quantity),
+              // The units say which batch they are of, where it was not chosen first.
+              ...(outgoing && !namedLine.batchNumber && { batchNumber }),
+            });
+            setNaming(null);
+          }}
+        />
+      )}
     </section>
   );
 }

@@ -155,6 +155,7 @@ public sealed class BatchReader : IBatchReader
                 row.balance.WarehouseId,
                 row.balance.Quantity,
                 row.balance.UnitCost,
+                row.balance.Currency,
                 row.batch.PurchaseRate,
                 row.batch.SellingRate,
                 row.batch.ManufacturedOn,
@@ -198,7 +199,9 @@ public sealed class BatchReader : IBatchReader
                     row.Quantity,
                     row.UnitCost,
                     decimal.Round(
-                        row.Quantity * row.UnitCost, 2, MidpointRounding.AwayFromZero),
+                        row.Quantity * row.UnitCost,
+                        row.Currency.DecimalPlaces,
+                        MidpointRounding.AwayFromZero),
                     row.PurchaseRate,
                     row.ManufacturedOn,
                     row.ExpiresOn,

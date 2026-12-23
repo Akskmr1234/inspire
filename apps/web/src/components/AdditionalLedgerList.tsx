@@ -6,6 +6,7 @@ import { SearchSelect } from '@/components/SearchSelect';
 import { IconClose } from '@/components/icons';
 import { chargeRows, offeredCharges, type ChargeSetup } from '@/lib/charges';
 import type { LedgerSummary } from '@/lib/ledgers';
+import { moneyAlways } from '@/lib/money';
 import { useSession } from '@/stores/session';
 
 /**
@@ -65,7 +66,7 @@ export function AdditionalLedgerList({
     return (
       <p className="py-1 text-xs text-ink-muted">
         {setup === undefined ? t('common.loading') : t('documents.noChargesSetUp')}{' '}
-        {setup !== undefined && can('platform:setting:view') && (
+        {setup !== undefined && can('accounting:additional-ledger:create') && (
           <Link to="/settings?tab=charges" className="font-medium underline">
             {t('documents.setUpCharges')}
           </Link>
@@ -78,7 +79,10 @@ export function AdditionalLedgerList({
     <div className="space-y-1.5">
       {rows.map((row) => (
         <div key={row.ledgerId} className="flex items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1 truncate text-ink" title={row.label}>
+          <span
+            className="min-w-0 flex-1 truncate text-ink @max-[18rem]/card:text-[13px]"
+            title={row.label}
+          >
             {row.label}
           </span>
           <span
@@ -99,7 +103,7 @@ export function AdditionalLedgerList({
             min="0"
             step="any"
             inputMode="decimal"
-            placeholder="0.00"
+            placeholder={moneyAlways(0)}
             aria-label={row.label}
             value={amountOf(row.ledgerId)}
             disabled={disabled}

@@ -2,6 +2,7 @@ using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Sales;
@@ -29,8 +30,8 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="ProductId">The product sold.</param>
 /// <param name="BatchId">The batch it came out of, where the product is batched.</param>
 /// <param name="UnitId">The unit the quantity was entered in.</param>
-/// <param name="Quantity">How many, in that unit.</param>
-/// <param name="StockQuantity">The same, in the product's stock unit.</param>
+/// <param name="Quantity">How many were charged for, in that unit.</param>
+/// <param name="StockQuantity">Everything that moved, free units and all, in the stock unit.</param>
 /// <param name="Rate">What one went for.</param>
 /// <param name="Discount">What came off before tax.</param>
 /// <param name="Taxable">What the line comes to before tax.</param>
@@ -38,6 +39,11 @@ public sealed record SalesInvoiceLineTaxDetail(
 /// <param name="Components">That tax, head by head, as the engine assessed it.</param>
 /// <param name="SerialNumberIds">The units sold, where the product is serialised.</param>
 /// <param name="SerialNumbers">The same units by their numbers, as a correction sends them back.</param>
+/// <param name="BatchNumber">The number of the batch it came out of, as the bill names it.</param>
+/// <param name="ExpiresOn">When that batch expires, where it does.</param>
+/// <param name="FreeQuantity">How many went with them for nothing, in the entered unit.</param>
+/// <param name="ReturnedQuantity">How many of all of those have come back, in the entered unit.</param>
+/// <param name="ReturnedSerialNumbers">The units among them that have.</param>
 public sealed record SalesInvoiceLineDetail(
     int LineNumber,
     Guid ProductId,
@@ -51,7 +57,12 @@ public sealed record SalesInvoiceLineDetail(
     decimal Tax,
     IReadOnlyList<SalesInvoiceLineTaxDetail> Components,
     IReadOnlyList<Guid> SerialNumberIds,
-    IReadOnlyList<string> SerialNumbers);
+    IReadOnlyList<string> SerialNumbers,
+    string? BatchNumber = null,
+    DateOnly? ExpiresOn = null,
+    decimal FreeQuantity = 0m,
+    decimal ReturnedQuantity = 0m,
+    IReadOnlyList<string>? ReturnedSerialNumbers = null);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to.</param>
@@ -93,6 +104,8 @@ public sealed record SalesInvoiceChargeDetail(Guid LedgerId, decimal Amount, boo
 /// <param name="RouteId">The route the sale was made on.</param>
 /// <param name="DriverLedgerId">The employee who drove the goods out.</param>
 /// <param name="AgentLedgerId">The agent who brought the sale in.</param>
+/// <param name="ReturnsInvoiceNumber">The number of the invoice a return is against.</param>
+/// <param name="ReturnsInvoiceDate">The date of the invoice a return is against.</param>
 public sealed record SalesInvoiceDetail(
     SalesInvoiceResponse Header,
     DateOnly Date,
@@ -126,7 +139,9 @@ public sealed record SalesInvoiceDetail(
     Guid? AreaId = null,
     Guid? RouteId = null,
     Guid? DriverLedgerId = null,
-    Guid? AgentLedgerId = null);
+    Guid? AgentLedgerId = null,
+    string? ReturnsInvoiceNumber = null,
+    DateOnly? ReturnsInvoiceDate = null);
 
 /// <summary>Handles <see cref="GetSalesInvoiceQuery"/>.</summary>
 /// <remarks>
@@ -139,22 +154,26 @@ public sealed class GetSalesInvoiceQueryHandler
 {
     private readonly ISalesInvoiceRepository _invoices;
     private readonly ISerialNumberRepository _serials;
+    private readonly IBatchRepository _batches;
     private readonly ITenantContext _tenantContext;
     private readonly IDocumentVisibility _visibility;
 
     /// <summary>Initialises a new instance of the <see cref="GetSalesInvoiceQueryHandler"/> class.</summary>
     /// <param name="invoices">The sales invoice repository.</param>
     /// <param name="serials">The serial-number repository.</param>
+    /// <param name="batches">The batch repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="visibility">Whose documents the user may see.</param>
     public GetSalesInvoiceQueryHandler(
         ISalesInvoiceRepository invoices,
         ISerialNumberRepository serials,
+        IBatchRepository batches,
         ITenantContext tenantContext,
         IDocumentVisibility visibility)
     {
         _invoices = invoices;
         _serials = serials;
+        _batches = batches;
         _tenantContext = tenantContext;
         _visibility = visibility;
     }
@@ -194,6 +213,24 @@ public sealed class GetSalesInvoiceQueryHandler
             ? new Dictionary<SerialNumberId, SerialNumber>()
             : await _serials.GetManyAsync(unitIds, cancellationToken);
 
+        List<BatchId> batchIds =
+            [.. invoice.Lines.Select(line => line.BatchId).OfType<BatchId>().Distinct()];
+
+        IReadOnlyDictionary<BatchId, Batch> batches = batchIds.Count == 0
+            ? new Dictionary<BatchId, Batch>()
+            : await _batches.GetManyAsync(batchIds, cancellationToken);
+
+        Batch? BatchOf(SalesInvoiceLine line) =>
+            line.BatchId is { } batchId ? batches.GetValueOrDefault(batchId) : null;
+
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned = await SaleReturns.ByLineAsync(
+            _invoices, invoice, cancellationToken);
+
+        // A credit note says which bill it takes from, by the number and date on it.
+        SalesInvoice? original = invoice.ReturnsInvoiceId is { } originalId
+            ? await _invoices.FindAsync(originalId, cancellationToken)
+            : null;
+
         return Result.Success(new SalesInvoiceDetail(
             CreateSalesInvoiceCommandHandler.Describe(invoice),
             invoice.Date,
@@ -226,6 +263,17 @@ public sealed class GetSalesInvoiceQueryHandler
                             .. line.Serials
                                 .Select(serial => units.GetValueOrDefault(serial.SerialNumberId)?.Number)
                                 .OfType<string>(),
+                        ],
+                        BatchOf(line)?.Number,
+                        BatchOf(line)?.ExpiresOn,
+                        line.FreeQuantity,
+                        ReturnedOf(line, returned),
+                        [
+                            .. line.Serials
+                                .Where(serial => returned.GetValueOrDefault(line.LineNumber)?.Units
+                                    .Contains(serial.SerialNumberId.ToString()) == true)
+                                .Select(serial => units.GetValueOrDefault(serial.SerialNumberId)?.Number)
+                                .OfType<string>(),
                         ])),
             ],
             [
@@ -255,6 +303,17 @@ public sealed class GetSalesInvoiceQueryHandler
             invoice.AreaId?.Value,
             invoice.RouteId?.Value,
             invoice.DriverLedgerId?.Value,
-            invoice.AgentLedgerId?.Value));
+            invoice.AgentLedgerId?.Value,
+            original?.Number,
+            original?.Date));
     }
+
+    /// <summary>How many of a line have come back, counted as the line counts them.</summary>
+    private static decimal ReturnedOf(
+        SalesInvoiceLine line,
+        IReadOnlyDictionary<int, ReturnedGoods.Taken> returned) =>
+        returned.GetValueOrDefault(line.LineNumber) is { Quantity: > 0m } taken
+            ? decimal.Round(
+                taken.Quantity * (line.Quantity + line.FreeQuantity) / line.StockQuantity, 6)
+            : 0m;
 }

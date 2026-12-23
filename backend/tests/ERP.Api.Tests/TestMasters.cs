@@ -58,7 +58,10 @@ internal sealed record TestMasters(
         }
 
         HttpResponseMessage supplier = await client.PostAsJsonAsync(
-            "/api/v1/purchase/suppliers", new { Code = $"TSP{suffix}", Name = $"Supplier {suffix}" });
+            "/api/v1/purchase/suppliers",
+            billWise
+                ? new { Code = $"TSP{suffix}", Name = $"Supplier {suffix}", Terms = (object?)new { IsBillWise = true } }
+                : new { Code = $"TSP{suffix}", Name = $"Supplier {suffix}", Terms = (object?)null });
         supplier.StatusCode.ShouldBe(HttpStatusCode.Created, await supplier.Content.ReadAsStringAsync());
         Guid supplierId = (await supplier.Content.ReadFromJsonAsync<SupplierResponse>())!.SupplierId;
 

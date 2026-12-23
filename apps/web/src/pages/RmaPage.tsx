@@ -1,32 +1,30 @@
 import { useMemo, useState } from 'react';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BatchPick } from '@/components/BatchPick';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { DocumentSelect } from '@/components/DocumentSelect';
 import { DateField, SelectField, TextAreaField, TextField } from '@/components/Form';
-import { Modal } from '@/components/Modal';
+import { ActionOutcome, Modal } from '@/components/Modal';
 import { Panel } from '@/components/Panel';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
-import type { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
-import { useGodownsOn } from '@/stores/settings';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  listPurchaseInvoices,
-  PurchaseDocumentKind,
-  PurchaseInvoiceStatus,
-  type PurchaseInvoiceSummary,
-} from '@/lib/purchase';
+import { invoiceChoice, postedPurchases, postedSales } from '@/lib/loadFrom';
 import {
   addRmaPhoto,
   createRma,
@@ -48,18 +46,13 @@ import {
   type RmaStep,
   type RmaSummary,
 } from '@/lib/rmas';
-import {
-  listSalesInvoices,
-  SalesDocumentKind,
-  SalesInvoiceStatus,
-  type PagedResult,
-  type SalesInvoiceSummary,
-} from '@/lib/sales';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import { useSession } from '@/stores/session';
-import { Alert, Labelled, trim } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
+import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { localMoment, today as todayIso } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 const STATUS_KEYS: Record<number, string> = {
   [RmaStatus.requested]: 'requested',
@@ -98,10 +91,6 @@ const CONDITION_KEYS: Record<number, string> = {
 interface Done {
   readonly message: string | null;
   readonly close: boolean;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function blank(value: string): string | null {
@@ -175,16 +164,18 @@ export function RmasPage(): React.JSX.Element {
     { key: 'party', header: t('rma.party'), value: (row) => row.partyName },
     {
       key: 'invoice',
+      yields: 4,
       header: t('rma.invoice'),
       value: (row) => row.invoiceReference ?? '',
     },
-    { key: 'reason', header: t('rma.reason'), value: (row) => row.reason },
+    { key: 'reason', yields: 3, header: t('rma.reason'), value: (row) => row.reason },
     {
       key: 'quantity',
+      yields: 5,
       header: t('rma.quantity'),
       value: (row) => row.quantity,
       numeric: true,
-      render: (row) => trim(row.quantity),
+      render: (row) => quantityText(row.quantity),
     },
     {
       key: 'status',
@@ -200,13 +191,19 @@ export function RmasPage(): React.JSX.Element {
     },
     {
       key: 'condition',
+      yields: 2,
       header: t('rma.condition'),
       value: (row) =>
         row.condition
           ? t(`rma.conditions.${CONDITION_KEYS[row.condition] ?? 'good'}`)
           : '',
     },
-    { key: 'outcome', header: t('rma.outcome'), value: (row) => row.outcomeNumber ?? '' },
+    {
+      key: 'outcome',
+      yields: 1,
+      header: t('rma.outcome'),
+      value: (row) => row.outcomeNumber ?? '',
+    },
   ];
 
   const controls = (
@@ -217,7 +214,7 @@ export function RmasPage(): React.JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t('rma.searchHint')}
-          className="field-input-sm min-w-56"
+          className="field-input min-w-56"
         />
       </Labelled>
       <Labelled label={t('rma.direction')}>
@@ -225,7 +222,6 @@ export function RmasPage(): React.JSX.Element {
           value={direction === '' ? '' : String(direction)}
           onChange={(next) => setDirection(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('rma.direction')}
           placeholder={t('rma.bothDirections')}
           options={[
@@ -239,7 +235,6 @@ export function RmasPage(): React.JSX.Element {
           value={status === '' ? '' : String(status)}
           onChange={(next) => setStatus(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('rma.statusLabel')}
           placeholder={t('rma.allStatuses')}
           options={Object.entries(STATUS_KEYS).map(([value, key]) => ({
@@ -253,7 +248,7 @@ export function RmasPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -261,7 +256,7 @@ export function RmasPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
     </div>
@@ -275,6 +270,8 @@ export function RmasPage(): React.JSX.Element {
             {notice && <Alert tone="ok">{notice}</Alert>}
             <DataGrid
               gridKey="rmas"
+              // The box above looks through every return, this one only at these.
+              hideSearch
               rows={rows}
               columns={columns}
               rowKey={(row) => row.id}
@@ -318,7 +315,7 @@ function RmaEditor({
       {id !== null && rma.isPending ? (
         <p className="text-sm text-ink-muted">{t('common.loading')}</p>
       ) : rma.error ? (
-        <Alert tone="error">{rma.error.detail || rma.error.code}</Alert>
+        <LoadFailed query={rma} />
       ) : rma.data && rma.data.summary.status !== RmaStatus.requested ? (
         <RmaView rma={rma.data} onClose={onClose} />
       ) : (
@@ -418,49 +415,9 @@ function RmaForm({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const godown = warehouseId || startingGodown(godowns, '', godownsOn)?.id || '';
+  const startingId = useStartingGodown(godowns);
+  const godown = warehouseId || startingId;
   const fromCustomer = direction === RmaDirection.fromCustomer;
-
-  // The party's posted invoices, for the return to name the one the goods came on.
-  const invoices = useQuery<
-    readonly { value: string; label: string; detail: string }[],
-    ApiError
-  >({
-    queryKey: ['rma-invoices', direction, partyId],
-    queryFn: async () => {
-      if (fromCustomer) {
-        const page: PagedResult<SalesInvoiceSummary> = await listSalesInvoices(
-          {
-            customerLedgerId: partyId,
-            kind: SalesDocumentKind.invoice,
-            status: SalesInvoiceStatus.posted,
-          },
-          1,
-          100,
-        );
-        return page.items.map((invoice) => ({
-          value: invoice.salesInvoiceId,
-          label: invoice.number,
-          detail: `${invoice.date} · ${invoice.total.toFixed(2)}`,
-        }));
-      }
-      const page: PagedResult<PurchaseInvoiceSummary> = await listPurchaseInvoices(
-        {
-          supplierLedgerId: partyId,
-          kind: PurchaseDocumentKind.invoice,
-          status: PurchaseInvoiceStatus.posted,
-        },
-        1,
-        100,
-      );
-      return page.items.map((invoice) => ({
-        value: invoice.purchaseInvoiceId,
-        label: invoice.number,
-        detail: `${invoice.date}${invoice.supplierInvoiceNumber ? ` · ${invoice.supplierInvoiceNumber}` : ''}`,
-      }));
-    },
-    enabled: partyId !== '',
-  });
 
   const partyOption = usePartyOption();
   const parties = fromCustomer
@@ -489,11 +446,33 @@ function RmaForm({
     () => new Map(stocked.map((product) => [product.id, product])),
     [stocked],
   );
+  const anyBatched = lines.some((line) => productById.get(line.productId)?.tracksBatches);
 
   const updateLine = (key: string, patch: Partial<LineDraft>): void =>
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
+
+  /** Makes one line into several, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchId: share.batchId,
+              // One unit's number, so it stays on one of the lines.
+              serialNumber: part === 0 ? line.serialNumber : '',
+            }))
+          : [line],
+      ),
+    );
+
+  /** Lets go of the batches chosen, which were of another shelf. */
+  const forgetBatches = (): void =>
+    setLines((current) => current.map((line) => ({ ...line, batchId: '' })));
 
   const input = (): RmaInput => ({
     date,
@@ -542,6 +521,13 @@ function RmaForm({
   });
 
   const submit = (then: RmaStep | null): void => {
+    const unfilled = lines[lineWithoutQuantity(lines)];
+    if (unfilled) {
+      setError(
+        t('stock.quantityMissing', { product: codeOf(stocked, unfilled.productId) }),
+      );
+      return;
+    }
     const entered = input();
     if (!partyId || !godown || !entered.reason || entered.lines.length === 0) {
       setError(t('rma.incomplete'));
@@ -582,6 +568,7 @@ function RmaForm({
               setDirection(value);
               setPartyId('');
               setInvoiceId('');
+              forgetBatches();
             }}
             options={[
               { value: RmaDirection.fromCustomer, label: t('rma.fromCustomer') },
@@ -624,7 +611,11 @@ function RmaForm({
               label={t('rma.godown')}
               value={godown}
               disabled={rma !== null}
-              onChange={setWarehouseId}
+              onChange={(id) => {
+                setWarehouseId(id);
+                // What a customer brings back is of its own batch wherever it is put.
+                if (!fromCustomer && id !== godown) forgetBatches();
+              }}
               hint={t('rma.godownHint')}
               options={godowns.map((warehouse) => ({
                 value: warehouse.id,
@@ -639,13 +630,28 @@ function RmaForm({
             <span className="field-label">
               {fromCustomer ? t('rma.sale') : t('rma.purchase')}
             </span>
-            <SearchSelect
+            <DocumentSelect
+              name={['rma-invoices', String(direction), partyId]}
               value={invoiceId}
               onChange={setInvoiceId}
               clearable
+              disabled={partyId === ''}
               label={fromCustomer ? t('rma.sale') : t('rma.purchase')}
               placeholder={partyId ? t('rma.pickInvoice') : t('rma.pickPartyFirst')}
-              options={invoices.data ?? []}
+              list={async (search) =>
+                (fromCustomer
+                  ? await postedSales(search, partyId)
+                  : await postedPurchases(search, partyId)
+                ).map(invoiceChoice)
+              }
+              chosen={
+                rma?.linkedInvoiceNumber
+                  ? {
+                      value: rma.salesInvoiceId ?? rma.purchaseInvoiceId ?? '',
+                      label: rma.linkedInvoiceNumber,
+                    }
+                  : undefined
+              }
             />
           </label>
           <TextField
@@ -669,6 +675,7 @@ function RmaForm({
         />
 
         <BarcodeScan
+          goodsOnly
           products={products.data ?? []}
           onScan={(product) => {
             const next = addScanned(lines, product, () => ({
@@ -680,12 +687,23 @@ function RmaForm({
           }}
         />
 
-        <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
+        <LinesHeading
+          title={t('invoice.items')}
+          count={lines.filter((line) => line.productId).length}
+          onAdd={() => setLines((current) => [...current, blankLine()])}
+        />
+        <div className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
           <table className="line-table">
             <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
-                <th className="px-3 py-2 text-start font-semibold">{t('rma.product')}</th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
+                <th className="line-product px-3 py-2 text-start font-semibold">
+                  {t('rma.product')}
+                </th>
+                {anyBatched && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
@@ -702,7 +720,7 @@ function RmaForm({
 
                 return (
                   <tr key={line.key} className="border-t border-line">
-                    <td data-label={t('rma.product')} className="min-w-64 px-2 py-1">
+                    <td data-label={t('rma.product')} className="line-product px-2 py-1">
                       <SearchSelect
                         value={line.productId}
                         onChange={(productId) =>
@@ -714,18 +732,37 @@ function RmaForm({
                         options={productOptions}
                       />
                     </td>
-                    <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
-                      {product?.tracksBatches ? (
-                        <BatchPick
-                          productId={line.productId}
-                          warehouseId={godown}
-                          value={line.batchId}
-                          onChange={(batchId) => updateLine(line.key, { batchId })}
-                        />
-                      ) : null}
-                    </td>
-                    <td data-label={t('stock.quantity')} className="px-2 py-1">
+                    {anyBatched && (
+                      <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
+                        {product?.tracksBatches ? (
+                          <BatchPick
+                            productId={line.productId}
+                            warehouseId={godown}
+                            value={line.batchId}
+                            // What a customer brings back may be the last of its batch,
+                            // or come to a warehouse that never held any of it.
+                            includeEmpty={fromCustomer}
+                            pickOnly
+                            take={
+                              fromCustomer
+                                ? undefined
+                                : {
+                                    quantity: Number(line.quantity) || 0,
+                                    taken: lines
+                                      .filter((other) => other.key !== line.key)
+                                      .map((other) => other.batchId),
+                                    expiredToo: true,
+                                    onSplit: (shares) => splitLine(line.key, shares),
+                                  }
+                            }
+                            onChange={(batchId) => updateLine(line.key, { batchId })}
+                          />
+                        ) : null}
+                      </td>
+                    )}
+                    <td data-label={t('stock.quantity')} className="px-2 py-1 text-end">
                       <input
+                        aria-label={t('stock.quantity')}
                         type="number"
                         step="any"
                         min="0"
@@ -733,11 +770,12 @@ function RmaForm({
                         onChange={(event) =>
                           updateLine(line.key, { quantity: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-count ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
                     <td data-label={t('rma.serial')} className="px-2 py-1">
                       <input
+                        aria-label={t('rma.serial')}
                         value={line.serialNumber}
                         onChange={(event) =>
                           updateLine(line.key, { serialNumber: event.target.value })
@@ -747,6 +785,7 @@ function RmaForm({
                     </td>
                     <td data-label={t('rma.lineReason')} className="px-2 py-1">
                       <input
+                        aria-label={t('rma.lineReason')}
                         value={line.reason}
                         onChange={(event) =>
                           updateLine(line.key, { reason: event.target.value })
@@ -771,14 +810,6 @@ function RmaForm({
             </tbody>
           </table>
         </div>
-        <button
-          {...shortcutProps('add-line')}
-          type="button"
-          onClick={() => setLines((current) => [...current, blankLine()])}
-          className="btn-secondary"
-        >
-          {t('stock.addLine')}
-        </button>
       </fieldset>
 
       {rma && (
@@ -790,9 +821,8 @@ function RmaForm({
         />
       )}
 
-      {error && <Alert tone="error">{error}</Alert>}
-
       <div className="form-actions">
+        <ActionOutcome error={error} notice={null} />
         {rma && can('service:rma:approve') && (
           <>
             <button
@@ -871,9 +901,9 @@ function RmaView({
   );
   const [inspection, setInspection] = useState(rma.inspectionNotes ?? '');
   const [note, setNote] = useState('');
-  const [shelf, setShelf] = useState(
-    godowns.find((warehouse) => warehouse.isDefault)?.id ?? '',
-  );
+  const startingId = useStartingGodown(godowns);
+  const [chosenShelf, setShelf] = useState('');
+  const shelf = chosenShelf || startingId;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -885,8 +915,11 @@ function RmaView({
   // Steps that lead on to more work keep the return open; closing or withdrawing it ends here.
   const act = useMutation<Done, ApiError, () => Promise<Done>>({
     mutationFn: (action) => action(),
-    onSuccess: async ({ message, close }) => {
+    onMutate: () => {
       setError(null);
+      setNotice(null);
+    },
+    onSuccess: async ({ message, close }) => {
       setNote('');
       await refresh();
       if (close && message) {
@@ -931,6 +964,12 @@ function RmaView({
     return null;
   };
   const outcome = outcomeLink();
+  // Only the columns the goods on this return have something to say in.
+  const filled = {
+    serial: rma.lines.some((line) => line.serialNumber),
+    batch: rma.lines.some((line) => line.batchNumber),
+    reason: rma.lines.some((line) => line.reason),
+  };
 
   return (
     <div className="space-y-4">
@@ -1003,19 +1042,21 @@ function RmaView({
                 value={inspection}
                 onChange={setInspection}
               />
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() =>
-                  act.mutate(async () => {
-                    await inspectRma(rma.summary.id, condition, blank(inspection));
-                    return { message: t('rma.notices.inspected'), close: false };
-                  })
-                }
-                className="btn-secondary"
-              >
-                {t('rma.saveInspection')}
-              </button>
+              <div>
+                <button
+                  type="button"
+                  disabled={act.isPending}
+                  onClick={() =>
+                    act.mutate(async () => {
+                      await inspectRma(rma.summary.id, condition, blank(inspection));
+                      return { message: t('rma.notices.inspected'), close: false };
+                    })
+                  }
+                  className="btn-secondary"
+                >
+                  {t('rma.saveInspection')}
+                </button>
+              </div>
             </div>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -1051,11 +1092,21 @@ function RmaView({
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
-                <th className="px-3 py-2 text-start font-semibold">{t('rma.serial')}</th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
-                <th className="px-3 py-2 text-start font-semibold">
-                  {t('rma.lineReason')}
-                </th>
+                {filled.serial && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('rma.serial')}
+                  </th>
+                )}
+                {filled.batch && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
+                {filled.reason && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('rma.lineReason')}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -1075,20 +1126,26 @@ function RmaView({
                     </ProductPictureLabel>
                   </td>
                   <td data-label={t('stock.quantity')} className="cell-numeric">
-                    {trim(line.quantity)} {line.stockUnitCode}
+                    {quantityText(line.quantity)} {line.stockUnitCode}
                   </td>
-                  <td
-                    data-label={t('rma.serial')}
-                    className="px-3 py-2 font-mono text-xs"
-                  >
-                    {line.serialNumber ?? ''}
-                  </td>
-                  <td data-label={t('stock.batch')} className="px-3 py-2">
-                    {line.batchNumber ?? ''}
-                  </td>
-                  <td data-label={t('rma.lineReason')} className="px-3 py-2">
-                    {line.reason ?? ''}
-                  </td>
+                  {filled.serial && (
+                    <td
+                      data-label={t('rma.serial')}
+                      className="px-3 py-2 font-mono text-xs"
+                    >
+                      {line.serialNumber ?? ''}
+                    </td>
+                  )}
+                  {filled.batch && (
+                    <td data-label={t('stock.batch')} className="px-3 py-2">
+                      {line.batchNumber ?? ''}
+                    </td>
+                  )}
+                  {filled.reason && (
+                    <td data-label={t('rma.lineReason')} className="px-3 py-2">
+                      {line.reason ?? ''}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1110,9 +1167,7 @@ function RmaView({
             <div className={godownsOn ? 'min-w-56' : 'hidden'}>
               <SelectField<string>
                 label={t('rma.stockGodown')}
-                value={
-                  shelf || (godowns.find((warehouse) => warehouse.isDefault)?.id ?? '')
-                }
+                value={shelf}
                 onChange={setShelf}
                 size="sm"
                 options={godowns.map((warehouse) => ({
@@ -1126,9 +1181,7 @@ function RmaView({
               disabled={act.isPending}
               onClick={() =>
                 act.mutate(async () => {
-                  const chosen =
-                    shelf || (godowns.find((warehouse) => warehouse.isDefault)?.id ?? '');
-                  const done = await replaceRma(rma.summary.id, chosen, blank(note));
+                  const done = await replaceRma(rma.summary.id, shelf, blank(note));
                   return {
                     message: done.number
                       ? t('rma.notices.replacedWith', { number: done.number })
@@ -1175,10 +1228,23 @@ function RmaView({
         />
       )}
 
-      {notice && <Alert tone="ok">{notice}</Alert>}
-      {error && <Alert tone="error">{error}</Alert>}
+      <Panel title={t('rma.history')}>
+        <ol className="space-y-2 text-sm">
+          {rma.history.map((entry) => (
+            <li key={`${entry.at}-${entry.status}`} className="flex flex-wrap gap-x-3">
+              <span className="font-mono text-xs text-ink-muted">
+                {localMoment(entry.at)}
+              </span>
+              <span className="font-medium">{statusLabel(t, entry.status)}</span>
+              <span className="text-ink-muted">{entry.userName}</span>
+              {entry.note && <span>— {entry.note}</span>}
+            </li>
+          ))}
+        </ol>
+      </Panel>
 
       <div className="form-actions">
+        <ActionOutcome error={error} notice={notice} />
         {status === RmaStatus.approved && can('service:rma:edit') && (
           <button
             type="button"
@@ -1217,21 +1283,6 @@ function RmaView({
           {t('common.close')}
         </button>
       </div>
-
-      <Panel title={t('rma.history')}>
-        <ol className="space-y-2 text-sm">
-          {rma.history.map((entry) => (
-            <li key={`${entry.at}-${entry.status}`} className="flex flex-wrap gap-x-3">
-              <span className="font-mono text-xs text-ink-muted">
-                {new Date(entry.at).toLocaleString()}
-              </span>
-              <span className="font-medium">{statusLabel(t, entry.status)}</span>
-              <span className="text-ink-muted">{entry.userName}</span>
-              {entry.note && <span>— {entry.note}</span>}
-            </li>
-          ))}
-        </ol>
-      </Panel>
     </div>
   );
 }
@@ -1268,6 +1319,15 @@ function Photos({
     }
   };
 
+  const remove = async (photoId: string): Promise<void> => {
+    try {
+      await removeRmaPhoto(rma.summary.id, photoId);
+      await queryClient.invalidateQueries({ queryKey: ['rma', rma.summary.id] });
+    } catch (failure) {
+      onError(failureText(failure));
+    }
+  };
+
   return (
     <div className="space-y-3">
       {rma.photos.length === 0 ? (
@@ -1281,16 +1341,7 @@ function Photos({
               photoId={photo.id}
               caption={photo.caption}
               onOpen={setLarge}
-              onRemove={
-                editable
-                  ? async () => {
-                      await removeRmaPhoto(rma.summary.id, photo.id);
-                      await queryClient.invalidateQueries({
-                        queryKey: ['rma', rma.summary.id],
-                      });
-                    }
-                  : null
-              }
+              onRemove={editable ? () => remove(photo.id) : null}
             />
           ))}
         </div>
@@ -1302,20 +1353,22 @@ function Photos({
             value={caption}
             onChange={setCaption}
           />
-          <label className="btn-secondary inline-flex cursor-pointer">
-            {busy ? t('common.saving') : t('rma.addPhoto')}
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              disabled={busy}
-              onChange={(event) => {
-                void add(event.target.files?.[0]);
-                event.target.value = '';
-              }}
-            />
-          </label>
+          <div>
+            <label className="btn-secondary inline-flex cursor-pointer">
+              {busy ? t('common.saving') : t('rma.addPhoto')}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                disabled={busy}
+                onChange={(event) => {
+                  void add(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         </div>
       )}
       {large && (
@@ -1363,7 +1416,11 @@ function Thumbnail({
       <figcaption className="flex items-center justify-between gap-1 text-xs text-ink-muted">
         <span className="truncate">{caption ?? ''}</span>
         {onRemove && (
-          <button type="button" onClick={() => void onRemove()} className="text-red-600">
+          <button
+            type="button"
+            onClick={() => void onRemove()}
+            className="text-red-600 dark:text-red-400"
+          >
             {t('rma.removePhoto')}
           </button>
         )}

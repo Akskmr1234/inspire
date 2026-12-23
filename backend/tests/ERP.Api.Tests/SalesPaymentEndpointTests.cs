@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using ERP.Application.Abstractions;
 using ERP.Application.Accounting.Ledgers;
+using ERP.Application.Accounting.Reports;
 using ERP.Application.Accounting.Vouchers;
+using ERP.Application.Platform.Dashboards;
 using ERP.Application.Purchase;
 using ERP.Application.Sales;
 using ERP.Domain.Accounting;
@@ -153,6 +155,40 @@ public sealed class SalesPaymentEndpointTests
     }
 
     [Fact]
+    public async Task A_statement_can_keep_to_what_moved_cash()
+    {
+        // Sold for fifteen and paid ten: the account has both, and the cash flow statement
+        // behind it only the ten.
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        await BuyAsync(client, masters);
+        Guid bank = await LedgerOfKindAsync(client, LedgerKind.Bank);
+
+        HttpResponseMessage sold = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            PaymentMode = SalesPaymentMode.Online,
+            AmountReceived = 10m,
+            ReceivedIntoLedgerId = bank,
+            Post = true,
+        }));
+        sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
+
+        string statement = $"/api/v1/accounting/reports/ledger-statement/{masters.CustomerId}"
+            + $"?from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}";
+
+        LedgerStatementResponse whole = (await client.GetFromJsonAsync<LedgerStatementResponse>(statement))!;
+        whole.TotalDebit.ShouldBe(15m);
+        whole.TotalCredit.ShouldBe(10m);
+        whole.ClosingBalance.ShouldBe(5m);
+
+        LedgerStatementResponse cash = (await client.GetFromJsonAsync<LedgerStatementResponse>(
+            $"{statement}&cashOnly=true"))!;
+        cash.Lines.ShouldHaveSingleItem().Credit.ShouldBe(10m);
+        cash.OpeningBalance.ShouldBe(0m);
+        cash.TotalDebit.ShouldBe(0m);
+    }
+
+    [Fact]
     public async Task A_card_payment_goes_to_the_bank_with_its_approval_code()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -273,6 +309,110 @@ public sealed class SalesPaymentEndpointTests
         (await AccountAsync(client, masters.CustomerId)).Outstanding.ShouldBe(0m);
     }
 
+    [Fact]
+    public async Task A_return_refunded_in_cash_pays_the_customer_out_of_the_cash_account()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        await BuyAsync(client, masters);
+        Guid cash = await LedgerOfKindAsync(client, LedgerKind.Cash);
+
+        // A return says where its refund came from, like a sale says where its money went.
+        HttpResponseMessage nowhere = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            Kind = 2,
+            PaymentMode = SalesPaymentMode.Cash,
+            PaidInFull = true,
+        }));
+        nowhere.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await nowhere.Content.ReadAsStringAsync());
+
+        HttpResponseMessage returned = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            Kind = 2,
+            PaymentMode = SalesPaymentMode.Cash,
+            PaidInFull = true,
+            ReceivedIntoLedgerId = cash,
+            Post = true,
+        }));
+        returned.StatusCode.ShouldBe(HttpStatusCode.Created, await returned.Content.ReadAsStringAsync());
+        Guid id = (await returned.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;
+
+        SalesInvoiceDetail detail = (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Invoices}/{id}"))!;
+        detail.AmountReceived.ShouldBe(15m);
+
+        // The money leaves the cash account: a payment to the customer, not a receipt.
+        VoucherDetailResponse refund = (await client.GetFromJsonAsync<VoucherDetailResponse>(
+            $"{Vouchers}/{detail.ReceiptVoucherId}"))!;
+        refund.Type.ShouldBe(VoucherType.CashPayment);
+        refund.Status.ShouldBe(VoucherStatus.Posted);
+        refund.TotalDebit.ShouldBe(15m);
+        refund.Lines.ShouldContain(line => line.LedgerId == cash && line.Side == EntrySide.Credit);
+        refund.Lines.ShouldContain(line =>
+            line.LedgerId == masters.CustomerId && line.Side == EntrySide.Debit);
+
+        // Credited for the goods and paid for them, the customer is owed nothing more.
+        (await AccountAsync(client, masters.CustomerId)).Balance.ShouldBe(0m);
+
+        // Cancelling the return takes its refund with it.
+        HttpResponseMessage cancelled = await client.PostAsJsonAsync(
+            $"{Invoices}/{id}/cancel", new { Reason = "The customer kept them" });
+        cancelled.StatusCode.ShouldBe(HttpStatusCode.NoContent, await cancelled.Content.ReadAsStringAsync());
+
+        (await client.GetFromJsonAsync<VoucherDetailResponse>($"{Vouchers}/{detail.ReceiptVoucherId}"))!
+            .Status.ShouldBe(VoucherStatus.Cancelled);
+        (await AccountAsync(client, masters.CustomerId)).Balance.ShouldBe(0m);
+    }
+
+    [Fact]
+    public async Task Only_the_part_of_a_return_that_was_not_refunded_settles_the_bill()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        await BuyAsync(client, masters);
+        Guid bank = await LedgerOfKindAsync(client, LedgerKind.Bank);
+
+        // Fifteen sold on account, then returned against that sale with ten handed back.
+        HttpResponseMessage sold = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            PaymentMode = SalesPaymentMode.Credit,
+            Post = true,
+        }));
+        sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
+        Guid sale = (await sold.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;
+
+        HttpResponseMessage returned = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            Kind = 2,
+            ReturnsInvoiceId = sale,
+            PaymentMode = SalesPaymentMode.Card,
+            AmountReceived = 10m,
+            ReceivedIntoLedgerId = bank,
+            Post = true,
+        }));
+        returned.StatusCode.ShouldBe(HttpStatusCode.Created, await returned.Content.ReadAsStringAsync());
+        Guid id = (await returned.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;
+
+        SalesInvoiceDetail detail = (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Invoices}/{id}"))!;
+        (await client.GetFromJsonAsync<VoucherDetailResponse>($"{Vouchers}/{detail.ReceiptVoucherId}"))!
+            .Type.ShouldBe(VoucherType.BankPayment);
+
+        // Five came off the bill; the ten paid back is still owed. The bills and the ledger agree.
+        CustomerAccount account = await AccountAsync(client, masters.CustomerId);
+        account.Outstanding.ShouldBe(10m);
+        account.Balance.ShouldBe(10m);
+
+        // More than the goods are worth cannot be handed back.
+        HttpResponseMessage tooMuch = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            Kind = 2,
+            PaymentMode = SalesPaymentMode.Card,
+            AmountReceived = 16m,
+            ReceivedIntoLedgerId = bank,
+            Post = true,
+        }));
+        tooMuch.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await tooMuch.Content.ReadAsStringAsync());
+    }
+
     private static Dictionary<string, object?> Sale(TestMasters masters, object extra)
     {
         Dictionary<string, object?> body = new(StringComparer.Ordinal)
@@ -291,6 +431,61 @@ public sealed class SalesPaymentEndpointTests
 
         return body;
     }
+
+    [Fact]
+    public async Task Money_taken_on_account_comes_off_what_every_report_says_the_customer_owes()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client, billWise: true);
+        await BuyAsync(client, masters);
+        Guid cash = await LedgerOfKindAsync(client, LedgerKind.Cash);
+        DashboardChartsResponse before = await ChartsAsync(client);
+
+        // Fifteen sold on credit, then four paid without saying which bill it is for.
+        HttpResponseMessage sold = await client.PostAsJsonAsync(Invoices, Sale(masters, new
+        {
+            PaymentMode = SalesPaymentMode.Credit,
+            Post = true,
+        }));
+        sold.StatusCode.ShouldBe(HttpStatusCode.Created, await sold.Content.ReadAsStringAsync());
+
+        HttpResponseMessage paid = await client.PostAsJsonAsync(Vouchers, new
+        {
+            Type = VoucherType.CashReceipt,
+            Date = Today,
+            PaymentMode = "Cash",
+            PostImmediately = true,
+            Lines = new object[]
+            {
+                new { LedgerId = cash, Side = EntrySide.Debit, Amount = 4m },
+                new { LedgerId = masters.CustomerId, Side = EntrySide.Credit, Amount = 4m },
+            },
+        });
+        paid.StatusCode.ShouldBe(HttpStatusCode.Created, await paid.Content.ReadAsStringAsync());
+        (await AccountAsync(client, masters.CustomerId)).Balance.ShouldBe(11m);
+
+        string one = $"asAt={Today:yyyy-MM-dd}&ledgerId={masters.CustomerId}";
+        OutstandingBillsResponse outstanding = (await client.GetFromJsonAsync<OutstandingBillsResponse>(
+            $"/api/v1/accounting/reports/debtors?{one}"))!;
+        OutstandingParty party = outstanding.Parties.ShouldHaveSingleItem();
+        party.Bills.ShouldHaveSingleItem().OutstandingAmount.ShouldBe(15m);
+        party.OnAccount.ShouldBe(-4m);
+        party.TotalOutstanding.ShouldBe(11m);
+        outstanding.TotalOutstanding.ShouldBe(11m);
+
+        AgingAnalysisResponse aging = (await client.GetFromJsonAsync<AgingAnalysisResponse>(
+            $"/api/v1/accounting/reports/debtors-aging?{one}"))!;
+        aging.TotalOnAccount.ShouldBe(-4m);
+        aging.Total.ShouldBe(11m);
+
+        DashboardChartsResponse after = await ChartsAsync(client);
+        (after.ReceivablesOnAccount - before.ReceivablesOnAccount).ShouldBe(-4m);
+        (after.Receivables!.Sum(age => age.Amount) - before.Receivables!.Sum(age => age.Amount)).ShouldBe(15m);
+    }
+
+    private static async Task<DashboardChartsResponse> ChartsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<DashboardChartsResponse>(
+            $"/api/v1/dashboards/charts?from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}"))!;
 
     private static async Task<Guid> LedgerOfKindAsync(HttpClient client, LedgerKind kind) =>
         (await client.GetFromJsonAsync<List<LedgerSummary>>("/api/v1/accounting/ledgers"))!

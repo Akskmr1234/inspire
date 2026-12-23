@@ -7,10 +7,12 @@ using Microsoft.Extensions.Options;
 namespace ERP.Identity.Authorization;
 
 /// <summary>
-/// Requires the caller to hold a named permission.
+/// Requires the caller to hold a named permission, or any one of several.
 /// </summary>
-/// <param name="PermissionCode">The canonical <c>module:resource:verb</c> code.</param>
-public sealed record PermissionRequirement(string PermissionCode) : IAuthorizationRequirement;
+/// <param name="PermissionCodes">
+/// The canonical <c>module:resource:verb</c> codes, any one of which is enough.
+/// </param>
+public sealed record PermissionRequirement(IReadOnlyList<string> PermissionCodes) : IAuthorizationRequirement;
 
 /// <summary>
 /// Declares that an endpoint requires a permission.
@@ -60,6 +62,46 @@ public sealed class RequiresPermissionAttribute : AuthorizeAttribute
 }
 
 /// <summary>
+/// Declares that an endpoint is open to a caller holding any one of several permissions.
+/// </summary>
+/// <remarks>
+/// <para>
+/// For what more than one job reads. The product list is the product master's, and it is
+/// also what a sale is keyed from and what a stock report is filtered by; asking for the
+/// product master's own permission alone would leave an accountant with reports whose filters
+/// are empty. And for an endpoint serving two kinds of document, a bill and a return, which
+/// each have a permission of their own: this lets either through, and the action then asks
+/// for the one the document at hand is under.
+/// </para>
+/// <para>
+/// Several <see cref="RequiresPermissionAttribute"/>s on one endpoint mean all of them; this
+/// means any.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
+public sealed class RequiresAnyPermissionAttribute : AuthorizeAttribute
+{
+    /// <summary>What separates one permission from the next in a policy's name.</summary>
+    public const char Separator = '|';
+
+    /// <summary>
+    /// Initialises a new instance of the <see cref="RequiresAnyPermissionAttribute"/> class.
+    /// </summary>
+    /// <param name="permissions">
+    /// The canonical <c>module:resource:verb</c> codes; one entry may itself be several, joined
+    /// by <see cref="Separator"/>, so that a set used by many endpoints is named once.
+    /// </param>
+    public RequiresAnyPermissionAttribute(params string[] permissions)
+        : base(RequiresPermissionAttribute.PolicyPrefix + string.Join(Separator, permissions))
+    {
+        Permissions = [.. permissions.SelectMany(entry => entry.Split(Separator))];
+    }
+
+    /// <summary>Gets the permissions, any one of which is enough.</summary>
+    public IReadOnlyList<string> Permissions { get; }
+}
+
+/// <summary>
 /// Manufactures an authorization policy for any permission code encountered.
 /// </summary>
 /// <remarks>
@@ -95,11 +137,12 @@ public sealed class PermissionPolicyProvider : IAuthorizationPolicyProvider
             return _fallback.GetPolicyAsync(policyName!);
         }
 
-        string code = policyName[RequiresPermissionAttribute.PolicyPrefix.Length..];
+        string[] codes = policyName[RequiresPermissionAttribute.PolicyPrefix.Length..]
+            .Split(RequiresAnyPermissionAttribute.Separator);
 
         AuthorizationPolicy policy = new AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser()
-            .AddRequirements(new PermissionRequirement(code))
+            .AddRequirements(new PermissionRequirement(codes))
             .Build();
 
         return Task.FromResult<AuthorizationPolicy?>(policy);
@@ -137,12 +180,14 @@ public sealed class PermissionAuthorizationHandler
             return;
         }
 
-        bool granted = await _permissionChecker.HasPermissionAsync(
-            UserId.From(userId), requirement.PermissionCode);
-
-        if (granted)
+        foreach (string code in requirement.PermissionCodes)
         {
-            context.Succeed(requirement);
+            if (await _permissionChecker.HasPermissionAsync(UserId.From(userId), code))
+            {
+                context.Succeed(requirement);
+
+                return;
+            }
         }
     }
 }

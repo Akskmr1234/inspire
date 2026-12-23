@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { IconChevron } from '@/components/icons';
+import { LoadFailed } from '@/components/LoadFailed';
 import { PageHeading } from '@/components/PageHeading';
 import type { ApiError } from '@/lib/api';
 import { useMoney } from '@/lib/money';
+import { useMayTakeAway } from '@/lib/rights';
 import { useSession } from '@/stores/session';
+import { Dated } from '@/components/Dated';
+import { PrintedScope } from '@/components/PrintedScope';
+import { localMoment } from '@/lib/dates';
+import { readFilters, type PrintedFilter } from '@/lib/printedFilters';
+import { usePrinting } from '@/lib/usePrinting';
 
 /**
  * A screen's filters: open on a wide screen, folded behind a button on a phone.
@@ -18,15 +26,17 @@ import { useSession } from '@/stores/session';
  * their default so nothing is hidden silently.
  */
 function FilterBar({
+  ref,
   children,
 }: {
+  readonly ref?: React.Ref<HTMLDivElement>;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="filter-bar">
+    <div ref={ref} className="filter-bar">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -50,9 +60,12 @@ function FilterBar({
           </svg>
           {t('reports.filters')}
         </span>
-        <span aria-hidden="true" className="text-xs text-ink-muted">
-          {open ? '▲' : '▼'}
-        </span>
+        <IconChevron
+          className={clsx(
+            'size-4 text-ink-muted transition-transform duration-150',
+            open ? '-rotate-90' : 'rotate-90',
+          )}
+        />
       </button>
 
       <div
@@ -92,7 +105,7 @@ export function ReportFrame<TData>({
   readonly actions?: React.ReactNode;
   /** A line under the heading, for a period or a scope the title cannot carry. */
   readonly subtitle?: string;
-  readonly controls: React.ReactNode;
+  readonly controls?: React.ReactNode;
   /**
    * A notice above the filters, for something that happened before the screen opened.
    *
@@ -112,7 +125,8 @@ export function ReportFrame<TData>({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const filters = useRef<HTMLDivElement>(null);
-  const period = useReportPeriod(filters, query.dataUpdatedAt);
+  const mayTakeAway = useMayTakeAway();
+  const { period, applied } = useReportScope(filters, query.dataUpdatedAt);
 
   // Subscribed to, not read. The report body below is a function this calls, and the
   // `money` it uses inside reads the setting at call time — so this subscription is
@@ -141,28 +155,30 @@ export function ReportFrame<TData>({
         actions={
           <>
             {actions}
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-icon shrink-0"
-              title={t('reports.print')}
-              aria-label={t('reports.print')}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.75}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-[18px]"
-                aria-hidden="true"
+            {mayTakeAway('print') && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="btn-icon shrink-0"
+                title={t('reports.print')}
+                aria-label={t('reports.print')}
               >
-                <path d="M6 9V3h12v6" />
-                <path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
-                <path d="M6 14h12v7H6z" />
-              </svg>
-            </button>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-[18px]"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9V3h12v6" />
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+                  <path d="M6 14h12v7H6z" />
+                </svg>
+              </button>
+            )}
           </>
         }
       />
@@ -175,11 +191,8 @@ export function ReportFrame<TData>({
       */}
       {banner}
 
-      {controls && (
-        <div ref={filters} className="contents">
-          <FilterBar>{controls}</FilterBar>
-        </div>
-      )}
+      {controls && <FilterBar ref={filters}>{controls}</FilterBar>}
+      <PrintedScope filters={applied} said={subtitle} />
 
       {/*
         A refetch of a report that is already on screen shows a hairline rather than
@@ -188,19 +201,7 @@ export function ReportFrame<TData>({
       */}
       {query.isFetching && !query.isPending && <div className="progress-sweep" />}
 
-      {query.isError && (
-        <div role="alert" className="alert-error">
-          <p className="font-semibold">{query.error.code}</p>
-          <p className="mt-0.5 opacity-90">{query.error.detail}</p>
-          <button
-            type="button"
-            onClick={() => void query.refetch()}
-            className="mt-2 rounded-md px-2 py-1 text-sm font-semibold underline underline-offset-2 transition hover:bg-red-500/10"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      )}
+      <LoadFailed query={query} />
 
       {query.isPending && <ReportSkeleton />}
 
@@ -475,20 +476,27 @@ export function BalanceBadge({
 */
 export { money, moneyAlways } from '@/lib/money';
 
+/** The days a report covers: a range, or the one it is as at. */
+interface ReportPeriod {
+  readonly from?: string;
+  readonly to?: string;
+  readonly asAt?: string;
+}
+
 /**
- * The period a report's figures are for, read from its own date filters at the moment
- * the figures arrived - so it names what was asked for, not what has since been typed
- * into the boxes and not yet applied. Two dates are a range, one is "as at".
+ * What a report's figures are for, read from its own filters at the moment the figures
+ * arrived - so it names what was asked for, not what has since been typed into the boxes
+ * and not yet applied. Of its dates, two are a range and one is "as at".
  */
-function useReportPeriod(
+function useReportScope(
   filters: React.RefObject<HTMLDivElement | null>,
   dataUpdatedAt: number,
-): { readonly from?: string; readonly to?: string; readonly asAt?: string } | null {
-  const [period, setPeriod] = useState<{
-    readonly from?: string;
-    readonly to?: string;
-    readonly asAt?: string;
-  } | null>(null);
+): {
+  readonly period: ReportPeriod | null;
+  readonly applied: readonly PrintedFilter[];
+} {
+  const [period, setPeriod] = useState<ReportPeriod | null>(null);
+  const [applied, setApplied] = useState<readonly PrintedFilter[]>([]);
 
   useEffect(() => {
     const dates = Array.from(
@@ -501,15 +509,10 @@ function useReportPeriod(
     setPeriod(
       first && second ? { from: first, to: second } : first ? { asAt: first } : null,
     );
+    setApplied(readFilters(filters.current));
   }, [filters, dataUpdatedAt]);
 
-  return period;
-}
-
-/** A date as the reader writes it, from the ISO form a date box holds. */
-function readableDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
+  return { period, applied };
 }
 
 /**
@@ -521,34 +524,33 @@ function ReportFooter({
   period,
 }: {
   readonly title: string;
-  readonly period: {
-    readonly from?: string;
-    readonly to?: string;
-    readonly asAt?: string;
-  } | null;
+  readonly period: ReportPeriod | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const who = useSession((state) => state.displayName);
-  const [printedAt] = useState(() => new Date());
+  // The time it is printed, not the time the screen was opened.
+  const printing = usePrinting();
+  const when = useMemo(() => localMoment(new Date()), [printing]);
 
   return (
     <footer className="report-footer">
       <span className="font-semibold text-ink">{title}</span>
       {period?.from && period.to && (
         <span>
-          {t('reports.footerPeriod', {
-            from: readableDate(period.from),
-            to: readableDate(period.to),
-          })}
+          <Dated>{t('reports.footerPeriod', { from: period.from, to: period.to })}</Dated>
         </span>
       )}
       {period?.asAt && (
-        <span>{t('reports.footerAsAt', { date: readableDate(period.asAt) })}</span>
+        <span>
+          <Dated>{t('reports.footerAsAt', { date: period.asAt })}</Dated>
+        </span>
       )}
       <span className="ms-auto">
-        {who
-          ? t('reports.footerPrintedBy', { when: printedAt.toLocaleString(), who })
-          : t('reports.footerPrinted', { when: printedAt.toLocaleString() })}
+        <Dated>
+          {who
+            ? t('reports.footerPrintedBy', { when, who })
+            : t('reports.footerPrinted', { when })}
+        </Dated>
       </span>
     </footer>
   );

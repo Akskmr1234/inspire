@@ -1,4 +1,5 @@
 import { request, requestBlob } from '@/lib/api';
+import { roundMoney } from '@/lib/money';
 
 /** A ledger in an EasyRetail export, with its balance as at the export date (debit positive). */
 export interface ErLedger {
@@ -171,7 +172,7 @@ export interface ExportSummary {
   readonly credit: number;
 }
 
-export function summarise(data: EasyRetailExport): ExportSummary {
+export function summarise(data: EasyRetailExport, places = 2): ExportSummary {
   let debit = 0;
   let credit = 0;
   for (const ledger of data.ledgers) {
@@ -205,10 +206,10 @@ export function summarise(data: EasyRetailExport): ExportSummary {
       ['barcodes', data.barcodes.length],
     ],
     stockLines,
-    stockValue: Math.round(stockValue * 100) / 100,
+    stockValue: roundMoney(stockValue, places),
     negativeStock,
-    debit: Math.round(debit * 100) / 100,
-    credit: Math.round(credit * 100) / 100,
+    debit: roundMoney(debit, places),
+    credit: roundMoney(credit, places),
   };
 }
 

@@ -26,12 +26,40 @@ internal static class PurchaseReceipt
     /// <summary>The places a product's cost is held to.</summary>
     private const int ProductCostScale = 4;
 
+    /// <summary>The lines whose goods go onto the shelf, in the document's own order.</summary>
+    /// <param name="invoice">The document being posted.</param>
+    /// <param name="products">What its lines are for.</param>
+    /// <returns>Every line but those for a service or a consumable, which is never held.</returns>
+    internal static IReadOnlyList<PurchaseInvoiceLine> Received(
+        PurchaseInvoice invoice,
+        IReadOnlyDictionary<ProductId, Product> products) =>
+        [
+            .. invoice.Lines
+                .Where(line => !WrittenOff(line, products))
+                .OrderBy(line => line.LineNumber),
+        ];
+
+    /// <summary>What the document charges for things that are used up rather than kept.</summary>
+    /// <param name="invoice">The document being posted.</param>
+    /// <param name="products">What its lines are for.</param>
+    /// <returns>Their taxable value, which is an expense of the day and not stock.</returns>
+    internal static decimal Expensed(
+        PurchaseInvoice invoice,
+        IReadOnlyDictionary<ProductId, Product> products) =>
+        invoice.Lines
+            .Where(line => WrittenOff(line, products))
+            .Sum(line => line.TaxableAmount.Amount);
+
     /// <summary>Describes the stock movement a posted purchase document makes.</summary>
     /// <param name="invoice">The document being posted.</param>
+    /// <param name="products">What its lines are for.</param>
     /// <returns>The stock command, ready for the ordinary loader to build.</returns>
-    internal static CreateStockDocumentCommand Describe(PurchaseInvoice invoice)
+    internal static CreateStockDocumentCommand Describe(
+        PurchaseInvoice invoice,
+        IReadOnlyDictionary<ProductId, Product> products)
     {
         ArgumentNullException.ThrowIfNull(invoice);
+        ArgumentNullException.ThrowIfNull(products);
 
         return new CreateStockDocumentCommand(
             invoice.IsReturn
@@ -40,7 +68,7 @@ internal static class PurchaseReceipt
             invoice.Date,
             invoice.WarehouseId.Value,
             [
-                .. invoice.Lines.OrderBy(line => line.LineNumber)
+                .. Received(invoice, products)
                     .Select(line => Describe(line, carriesRate: !invoice.IsReturn)),
             ],
             DestinationWarehouseId: null,
@@ -50,6 +78,12 @@ internal static class PurchaseReceipt
                 : $"Purchase invoice {invoice.Number}",
             PostImmediately: true);
     }
+
+    /// <summary>Whether a line is for something the firm does not keep in stock.</summary>
+    private static bool WrittenOff(
+        PurchaseInvoiceLine line,
+        IReadOnlyDictionary<ProductId, Product> products) =>
+        products.TryGetValue(line.ProductId, out Product? product) && !product.IsStocked;
 
     /// <summary>Describes one line of it.</summary>
     /// <remarks>

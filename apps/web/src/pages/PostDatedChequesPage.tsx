@@ -10,10 +10,7 @@ import {
   type PostDatedCheques,
 } from '@/lib/cheques';
 import { SearchSelect } from '@/components/SearchSelect';
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { today } from '@/lib/dates';
 
 /**
  * The post-dated cheque report: what is still in hand and has not yet fallen due.
@@ -48,7 +45,7 @@ export function PostDatedChequesPage(): React.JSX.Element {
           type="date"
           value={asAt}
           onChange={(event) => setAsAt(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -58,7 +55,6 @@ export function PostDatedChequesPage(): React.JSX.Element {
           value={direction}
           onChange={setDirection}
           clearable
-          size="sm"
           label={t('cheques.direction.label')}
           placeholder={t('cheques.allDirections')}
           options={CHEQUE_DIRECTIONS.map((option) => ({
@@ -68,7 +64,7 @@ export function PostDatedChequesPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>

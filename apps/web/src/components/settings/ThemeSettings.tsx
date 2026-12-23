@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -13,6 +13,7 @@ import {
   IconUpload,
 } from '@/components/icons';
 import { CheckField } from '@/components/Form';
+import { LoadFailed } from '@/components/LoadFailed';
 import { SettingsCard } from '@/components/settings/SettingsSections';
 import { currentFirmId, type ApiError } from '@/lib/api';
 import {
@@ -69,6 +70,8 @@ export function ThemeSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const can = useSession((state) => state.can);
   const editable = can('platform:setting:edit');
+  const seesBranches = can('platform:branch:view') || can('platform:user:view');
+  const seesRoles = can('platform:role:view') || can('platform:user:view');
 
   const stored = useQuery<FirmThemes, ApiError>({
     queryKey: ['firm-themes'],
@@ -77,15 +80,19 @@ export function ThemeSettings(): React.JSX.Element {
   const branches = useQuery<readonly BranchSummary[], ApiError>({
     queryKey: ['theme-branches'],
     queryFn: listBranches,
+    enabled: seesBranches,
   });
   const roles = useQuery<readonly RoleSummary[], ApiError>({
     queryKey: ['theme-roles'],
     queryFn: listRoles,
+    enabled: seesRoles,
   });
 
   const [draft, setDraft] = useState<FirmThemes | null>(null);
   const [level, setLevel] = useState<Level>({ kind: 'firm' });
   const timer = useRef<number | undefined>(undefined);
+  /** What was chosen last, until it is sent. */
+  const waiting = useRef<FirmThemes | null>(null);
 
   // The firm's light or dark from before there were themes stands as the firm's mode
   // until somebody chooses here, so the screen shows what everybody actually sees.
@@ -102,8 +109,6 @@ export function ThemeSettings(): React.JSX.Element {
       logo: stored.data.logo ?? null,
     });
   }, [draft, stored.data, legacyMode]);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const queryClient = useQueryClient();
   const save = useMutation<void, ApiError, FirmThemes>({
@@ -126,12 +131,23 @@ export function ThemeSettings(): React.JSX.Element {
     },
   });
 
+  const { mutate } = save;
+  const send = useCallback((): void => {
+    window.clearTimeout(timer.current);
+    if (waiting.current) mutate(waiting.current);
+    waiting.current = null;
+  }, [mutate]);
+
+  // A choice made just before leaving the tab is sent on the way out.
+  useEffect(() => send, [send]);
+
   const themes = draft ?? NO_THEMES;
 
   const change = (next: FirmThemes): void => {
     setDraft(next);
+    waiting.current = next;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => save.mutate(next), SAVE_AFTER_MS);
+    timer.current = window.setTimeout(send, SAVE_AFTER_MS);
   };
 
   const choiceOf = (target: Level): ThemeChoice => {
@@ -187,7 +203,7 @@ export function ThemeSettings(): React.JSX.Element {
       <p className="text-sm text-ink-muted">{t('themes.intro')}</p>
 
       {!editable && <p className="alert-warn text-sm">{t('themes.readOnly')}</p>}
-      {stored.isError && <p className="alert-error text-sm">{stored.error.message}</p>}
+      {stored.isError && <LoadFailed query={stored} />}
 
       <LogoAndSignIn
         logo={themes.logo ?? null}
@@ -197,7 +213,7 @@ export function ThemeSettings(): React.JSX.Element {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <SettingsCard title={t('themes.levels')}>
+        <SettingsCard title={t('themes.levels')} right={null}>
           <nav aria-label={t('themes.levels')} className="-mx-1 space-y-4">
             <LevelButton
               name={t('themes.firm')}
@@ -210,7 +226,7 @@ export function ThemeSettings(): React.JSX.Element {
 
             <LevelGroup
               title={t('themes.branches')}
-              failed={branches.isError ? t('themes.noBranches') : null}
+              failed={!seesBranches || branches.isError ? t('themes.noBranches') : null}
             >
               {branches.data?.map((branch) => (
                 <LevelButton
@@ -227,7 +243,7 @@ export function ThemeSettings(): React.JSX.Element {
 
             <LevelGroup
               title={t('themes.roles')}
-              failed={roles.isError ? t('themes.noRoles') : null}
+              failed={!seesRoles || roles.isError ? t('themes.noRoles') : null}
             >
               {roles.data?.map((role) => (
                 <LevelButton
@@ -243,7 +259,10 @@ export function ThemeSettings(): React.JSX.Element {
           </nav>
         </SettingsCard>
 
-        <SettingsCard title={t('themes.editing', { name: levelName(level) })}>
+        <SettingsCard
+          title={t('themes.editing', { name: levelName(level) })}
+          right={null}
+        >
           <ThemeEditor
             choice={choice}
             isFirm={level.kind === 'firm'}
@@ -370,7 +389,7 @@ function LogoAndSignIn({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <SettingsCard title={t('themes.logo')}>
+      <SettingsCard title={t('themes.logo')} right={null}>
         <div className="flex flex-wrap items-center gap-4">
           <div
             className="inline-grid h-20 min-w-20 max-w-56 shrink-0 place-items-center overflow-hidden rounded-2xl border border-line bg-white px-3"
@@ -441,7 +460,7 @@ function LogoAndSignIn({
       </SettingsCard>
 
       {link && (
-        <SettingsCard title={t('themes.signInPage')}>
+        <SettingsCard title={t('themes.signInPage')} right={null}>
           <p className="text-xs text-ink-muted">
             {firmLink ? t('themes.signInFirm') : t('themes.signInCompany')}
           </p>

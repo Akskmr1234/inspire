@@ -279,7 +279,7 @@ public sealed class Voucher : AggregateRoot<VoucherId>, IBranchScoped, IAuditabl
         {
             return Result.Failure<Voucher>(Error.Validation(
                 "Voucher.ExchangeRateInvalid",
-                $"An exchange rate must be greater than zero, but {exchangeRate} was supplied."));
+                $"An exchange rate must be greater than zero, but {exchangeRate:0.######} was supplied."));
         }
 
         // A rate other than 1 between identical currencies would silently restate
@@ -290,7 +290,7 @@ public sealed class Voucher : AggregateRoot<VoucherId>, IBranchScoped, IAuditabl
             return Result.Failure<Voucher>(Error.Validation(
                 "Voucher.ExchangeRateMustBeOne",
                 $"The entry currency and base currency are both {currency}, so the " +
-                $"exchange rate must be 1, not {exchangeRate}."));
+                $"exchange rate must be 1, not {exchangeRate:0.######}."));
         }
 
         // The single gate covering both the date range and whether the year is
@@ -333,7 +333,7 @@ public sealed class Voucher : AggregateRoot<VoucherId>, IBranchScoped, IAuditabl
         {
             return Result.Failure<VoucherLine>(Error.Validation(
                 "Voucher.LineAmountNotPositive",
-                $"A line amount must be greater than zero, but {amount} was supplied. " +
+                $"A line amount must be greater than zero, but {amount:0.00##} was supplied. " +
                 $"Use the opposite side rather than a negative amount."));
         }
 
@@ -456,8 +456,8 @@ public sealed class Voucher : AggregateRoot<VoucherId>, IBranchScoped, IAuditabl
             return Result.Failure(Error.BusinessRule(
                 "Voucher.NotBalanced",
                 $"Voucher '{Number}' does not balance: debits total " +
-                $"{TotalDebit.Amount} and credits total {TotalCredit.Amount}, a " +
-                $"difference of {Difference.Amount} {Currency}."));
+                $"{TotalDebit} and credits total {TotalCredit}, a " +
+                $"difference of {Difference}."));
         }
 
         AssignBaseAmounts();
@@ -515,7 +515,7 @@ public sealed class Voucher : AggregateRoot<VoucherId>, IBranchScoped, IAuditabl
         {
             return Result.Failure(Error.Validation(
                 "Voucher.ExchangeRateInvalid",
-                $"{exchangeRate} is not a usable rate from {currency} to {BaseCurrency}."));
+                $"{exchangeRate:0.######} is not a usable rate from {currency} to {BaseCurrency}."));
         }
 
         Result canPost = financialYear.CanPostOn(date);

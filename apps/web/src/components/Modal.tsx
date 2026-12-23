@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
 import { IconClose, IconDocument } from '@/components/icons';
+import { focusFirstField } from '@/lib/firstField';
 import { useMenuLeaveGuard } from '@/lib/leaveGuard';
 import { shortcutFor, shortcutProps, type EntryAction } from '@/lib/shortcuts';
 
@@ -61,7 +62,7 @@ export function useConfirmedSave(): (save: () => void) => void {
 }
 
 /** The buttons that save: what makes a window an editor, and what asks first. */
-const SAVE_SHORTCUTS = new Set<string>(['save', 'draft', 'print']);
+const SAVE_SHORTCUTS = new Set<string>(['save', 'draft']);
 
 /** A window is an editor when it holds a form or a button that saves. */
 function isEditor(content: HTMLElement | null): boolean {
@@ -192,11 +193,11 @@ export function Modal({
     <Dialog.Root open modal={!docked} onOpenChange={(open) => !open && requestClose()}>
       <Dialog.Portal>
         {!docked && (
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
+          <Dialog.Overlay className="no-print fixed inset-0 z-50 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity duration-200" />
         )}
         <div
           className={clsx(
-            'fixed overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
+            'modal-layer fixed overflow-y-auto overscroll-contain flex min-h-full items-center justify-center',
             docked
               ? 'inset-y-0 end-0 start-0 z-40 p-0 lg:start-[var(--app-sidebar-width,0px)]'
               : 'inset-0 z-50 p-2 sm:p-4 md:p-6',
@@ -211,6 +212,7 @@ export function Modal({
               Prevent outside clicks or interactions from closing the modal; it
               should only close via explicit user close actions or submission.
             */
+            onOpenAutoFocus={focusFirstField}
             onPointerDownOutside={(event) => event.preventDefault()}
             onInteractOutside={(event) => event.preventDefault()}
             className={clsx(
@@ -243,10 +245,12 @@ export function Modal({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
+                {/* Not on a phone, which a window all but fills as it is: the room this takes
+                    there is the end of the title, which is the document's number. */}
                 <button
                   type="button"
                   onClick={() => setIsFullscreen((prev) => !prev)}
-                  className="btn-icon size-9 rounded-full hover:bg-surface-3 text-ink-muted hover:text-ink transition-colors"
+                  className="btn-icon size-9 rounded-full hover:bg-surface-3 text-ink-muted hover:text-ink transition-colors max-sm:hidden"
                   aria-label={
                     isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')
                   }
@@ -368,6 +372,32 @@ export function Modal({
  */
 function ownsEvent(content: HTMLElement | null, element: Element): boolean {
   return content !== null && content.contains(element);
+}
+
+/**
+ * What came of a button in a window, refused and why or done, above the buttons it stands
+ * with. The page has its own line for this, which the window covers.
+ */
+export function ActionOutcome({
+  error,
+  notice,
+}: {
+  readonly error: string | null;
+  readonly notice: string | null;
+}): React.JSX.Element | null {
+  if (error) {
+    return (
+      <p role="alert" className="alert-error basis-full">
+        {error}
+      </p>
+    );
+  }
+
+  return notice ? (
+    <p role="status" className="alert-success basis-full">
+      {notice}
+    </p>
+  ) : null;
 }
 
 /** A button in a dialog's own row of actions. */

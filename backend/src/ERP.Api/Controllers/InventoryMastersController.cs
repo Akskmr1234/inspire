@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Inventory.Masters;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
@@ -31,10 +33,16 @@ namespace ERP.Api.Controllers;
 public sealed class InventoryMastersController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="InventoryMastersController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public InventoryMastersController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public InventoryMastersController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     // ------------------------------------------------------------------- units
 
@@ -49,7 +57,7 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The units.</response>
     [HttpGet("units")]
-    [RequiresPermission("inventory", "unit", "view")]
+    [RequiresAnyPermission(Readers.Units)]
     [ProducesResponseType(typeof(IReadOnlyList<UnitSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUnitsAsync(
         [FromQuery] bool includeInactive,
@@ -152,7 +160,7 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// </remarks>
     /// <response code="200">The categories.</response>
     [HttpGet("categories")]
-    [RequiresPermission("inventory", "category", "view")]
+    [RequiresAnyPermission(Readers.Categories)]
     [ProducesResponseType(typeof(IReadOnlyList<CategorySummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCategoriesAsync(
         [FromQuery] bool includeInactive,
@@ -199,7 +207,7 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// <returns>The brands, by code.</returns>
     /// <response code="200">The brands.</response>
     [HttpGet("brands")]
-    [RequiresPermission("inventory", "category", "view")]
+    [RequiresAnyPermission(Readers.Categories)]
     [ProducesResponseType(typeof(IReadOnlyList<BrandSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBrandsAsync(
         [FromQuery] bool includeInactive,
@@ -245,7 +253,7 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// <returns>The warehouses, the default first, then by code.</returns>
     /// <response code="200">The warehouses.</response>
     [HttpGet("warehouses")]
-    [RequiresPermission("inventory", "warehouse", "view")]
+    [RequiresAnyPermission(Readers.Warehouses)]
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetWarehousesAsync(
         [FromQuery] bool includeInactive,
@@ -330,7 +338,10 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// <response code="400">The name is missing, or the kind is not corrected here.</response>
     /// <response code="404">No such record in the selected firm.</response>
     [HttpPut("{kind}/{id:guid}")]
-    [RequiresPermission("inventory", "category", "edit")]
+    [RequiresAnyPermission(
+        "inventory:category:edit",
+        "inventory:unit:edit",
+        "inventory:warehouse:edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -341,6 +352,11 @@ public sealed class InventoryMastersController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, RightOver(kind), "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         Result result = await _sender.Send(
             new UpdateMasterCommand(
@@ -368,7 +384,11 @@ public sealed class InventoryMastersController : ApiControllerBase
     /// <response code="404">No such record in the selected firm.</response>
     /// <response code="422">It is the default warehouse.</response>
     [HttpPost("{kind}/{id:guid}/active")]
-    [RequiresPermission("inventory", "category", "edit")]
+    [RequiresAnyPermission(
+        "inventory:category:edit",
+        "inventory:unit:edit",
+        "inventory:warehouse:edit",
+        "inventory:product:edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -380,11 +400,28 @@ public sealed class InventoryMastersController : ApiControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (await RefusalAsync(_access, RightOver(kind), "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result result = await _sender.Send(
             new SetMasterActiveCommand(kind, id, request.IsActive), cancellationToken);
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
+
+    /// <summary>
+    /// What the right to change a kind of master is over: brands go with categories, and tax
+    /// rates with the products they are charged on.
+    /// </summary>
+    private static string RightOver(InventoryMasterKind kind) => kind switch
+    {
+        InventoryMasterKind.UnitOfMeasure => "inventory:unit",
+        InventoryMasterKind.Warehouse => "inventory:warehouse",
+        InventoryMasterKind.TaxSlab => "inventory:product",
+        _ => "inventory:category",
+    };
 }
 
 /// <summary>Adding a unit of measurement.</summary>

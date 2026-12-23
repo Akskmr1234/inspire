@@ -1,4 +1,5 @@
 using ERP.Application.Abstractions.Messaging;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Abstractions;
@@ -22,6 +23,8 @@ namespace ERP.Application.Inventory.Stock;
 /// <param name="IssuedOn">When it last left.</param>
 /// <param name="WarrantyUntil">The date its warranty runs to.</param>
 /// <param name="IsUnderWarranty">Whether that date is still ahead.</param>
+/// <param name="LastDocumentType">The kind of document that last moved it, which says whether it was sold.</param>
+/// <param name="LastDocumentNumber">That document's number.</param>
 public sealed record SerialNumberView(
     Guid SerialNumberId,
     string Number,
@@ -36,7 +39,9 @@ public sealed record SerialNumberView(
     DateOnly? ReceivedOn,
     DateOnly? IssuedOn,
     DateOnly? WarrantyUntil,
-    bool IsUnderWarranty);
+    bool IsUnderWarranty,
+    StockDocumentType? LastDocumentType = null,
+    string? LastDocumentNumber = null);
 
 /// <summary>The units of one product that can be picked from.</summary>
 /// <param name="ProductId">The product.</param>
@@ -105,16 +110,23 @@ public sealed class SerialQueryHandler
     private readonly ISerialReader _reader;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="SerialQueryHandler"/> class.</summary>
     /// <param name="reader">The serial reader.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock, for judging warranty cover.</param>
-    public SerialQueryHandler(ISerialReader reader, ITenantContext tenantContext, IClock clock)
+    /// <param name="costs">Whether the caller may see what a unit cost.</param>
+    public SerialQueryHandler(
+        ISerialReader reader,
+        ITenantContext tenantContext,
+        IClock clock,
+        ICostVisibility costs)
     {
         _reader = reader;
         _tenantContext = tenantContext;
         _clock = clock;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -129,13 +141,15 @@ public sealed class SerialQueryHandler
             return Result.Failure<IReadOnlyList<SerialNumberView>>(NoFirm);
         }
 
-        return Result.Success(await _reader.ForProductAsync(
-            firmId,
-            request.ProductId is { } pid && pid != Guid.Empty ? ProductId.From(pid) : null,
-            request.WarehouseId is { } warehouse && warehouse != Guid.Empty ? WarehouseId.From(warehouse) : null,
-            request.IncludeGone,
-            Today,
-            cancellationToken));
+        return await ShownAsync(
+            await _reader.ForProductAsync(
+                firmId,
+                request.ProductId is { } pid && pid != Guid.Empty ? ProductId.From(pid) : null,
+                request.WarehouseId is { } warehouse && warehouse != Guid.Empty ? WarehouseId.From(warehouse) : null,
+                request.IncludeGone,
+                Today,
+                cancellationToken),
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -156,9 +170,20 @@ public sealed class SerialQueryHandler
                 "Serial.NumberRequired", "A serial number is required to look one up."));
         }
 
-        return Result.Success(await _reader.FindAsync(
-            firmId, request.Number.Trim().ToUpperInvariant(), Today, cancellationToken));
+        return await ShownAsync(
+            await _reader.FindAsync(
+                firmId, request.Number.Trim().ToUpperInvariant(), Today, cancellationToken),
+            cancellationToken);
     }
+
+    /// <summary>The units, without what they cost for whoever may not see it.</summary>
+    private async Task<Result<IReadOnlyList<SerialNumberView>>> ShownAsync(
+        IReadOnlyList<SerialNumberView> units,
+        CancellationToken cancellationToken) =>
+        Result.Success<IReadOnlyList<SerialNumberView>>(
+            await _costs.SeesCostAsync(cancellationToken)
+                ? units
+                : [.. units.Select(unit => unit with { UnitCost = 0m })]);
 
     private DateOnly Today => DateOnly.FromDateTime(_clock.UtcNow.UtcDateTime);
 

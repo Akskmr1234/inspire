@@ -42,7 +42,7 @@ export function useCurrency(): {
             decimals: places,
             indian,
           })
-        : `${documentCode ?? ''} ${amountInWords(amount)}`.trim(),
+        : `${documentCode ?? ''} ${amountInWords(amount, { decimals: places })}`.trim(),
     wordsArabic: (amount, documentCode) =>
       configured(documentCode) && unitArabic.trim() !== ''
         ? amountInWordsArabic(amount, {
@@ -50,6 +50,10 @@ export function useCurrency(): {
             subunit: subunitArabic.trim(),
             decimals: places,
           })
-        : `${amountInWordsArabic(amount)} ${documentCode ?? ''}`.trim(),
+        : // The code stands where the name would: before "only", not after it.
+          amountInWordsArabic(amount, {
+            unit: documentCode ?? '',
+            decimals: places,
+          }),
   };
 }

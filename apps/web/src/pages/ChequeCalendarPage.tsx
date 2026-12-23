@@ -7,6 +7,7 @@ import { DirectionBadge } from '@/components/ChequeBadges';
 import { request, type ApiError } from '@/lib/api';
 import { CHEQUE_DIRECTIONS, type ChequeReportLine } from '@/lib/cheques';
 import { SearchSelect } from '@/components/SearchSelect';
+import { today } from '@/lib/dates';
 
 interface ChequeCalendarDay {
   readonly date: string;
@@ -24,10 +25,6 @@ interface ChequeCalendar {
   readonly totalReceivable: number;
   readonly totalPayable: number;
   readonly currencies: readonly string[];
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function startOfMonth(): string {
@@ -99,7 +96,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -109,7 +106,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -119,7 +116,6 @@ export function ChequeCalendarPage(): React.JSX.Element {
           value={direction}
           onChange={setDirection}
           clearable
-          size="sm"
           label={t('cheques.direction.label')}
           placeholder={t('cheques.allDirections')}
           options={CHEQUE_DIRECTIONS.map((option) => ({
@@ -129,7 +125,7 @@ export function ChequeCalendarPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>

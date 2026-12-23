@@ -87,20 +87,27 @@ describe('the driver and agent on a sale', () => {
 
   it('offer the employees as drivers and the agents as agents once switched on', async () => {
     useSettings.setState({ enableDriver: true, enableAgent: true });
+    const user = userEvent.setup();
     const sale = await openNewSale();
 
     const driver = await within(sale).findByRole('combobox', { name: 'Driver' });
     const agent = within(sale).getByRole('combobox', { name: 'Agent' });
 
-    const names = (select: HTMLElement): string[] =>
-      within(select)
-        .getAllByRole('option')
-        .map((option) => option.textContent ?? '');
+    const names = async (box: HTMLElement): Promise<string[]> => {
+      await user.click(box);
+      const offered = (await screen.findAllByRole('option')).map(
+        (option) => option.textContent ?? '',
+      );
+      await user.keyboard('{Escape}');
+      return offered;
+    };
 
-    expect(names(driver)).toContain('Rashid the driver');
-    expect(names(driver)).not.toContain('Noor Agencies');
-    expect(names(agent)).toContain('Noor Agencies');
-    expect(names(agent)).not.toContain('Rashid the driver');
+    const drivers = await names(driver);
+    expect(drivers).toContain('Rashid the driver');
+    expect(drivers).not.toContain('Noor Agencies');
+    const agencies = await names(agent);
+    expect(agencies).toContain('Noor Agencies');
+    expect(agencies).not.toContain('Rashid the driver');
   });
 
   it('starts with the driver of the route, until one is chosen by hand', async () => {
@@ -109,22 +116,26 @@ describe('the driver and agent on a sale', () => {
     const sale = await openNewSale();
 
     const route = await within(sale).findByRole('combobox', { name: 'Route' });
-    const driver = (await within(sale).findByRole('combobox', {
+    const driver = await within(sale).findByRole<HTMLInputElement>('combobox', {
       name: 'Driver',
-    })) as HTMLSelectElement;
+    });
+    const choose = async (box: HTMLElement, name: string): Promise<void> => {
+      await user.click(box);
+      await user.click(await screen.findByRole('option', { name }));
+    };
     expect(driver.value).toBe('');
 
     // Rashid drives the north van, and nobody the south.
-    await user.selectOptions(route, 'r1');
-    expect(driver.value).toBe('l3');
-    await user.selectOptions(route, 'r2');
+    await choose(route, 'North van');
+    expect(driver.value).toBe('Rashid the driver');
+    await choose(route, 'South van');
     expect(driver.value).toBe('');
 
     // Chosen by hand, the driver stays whichever route the sale goes on.
-    await user.selectOptions(driver, 'l3');
-    await user.selectOptions(route, 'r1');
-    await user.selectOptions(route, 'r2');
-    expect(driver.value).toBe('l3');
+    await choose(driver, 'Rashid the driver');
+    await choose(route, 'North van');
+    await choose(route, 'South van');
+    expect(driver.value).toBe('Rashid the driver');
   });
 
   it('shows only the one switched on', async () => {

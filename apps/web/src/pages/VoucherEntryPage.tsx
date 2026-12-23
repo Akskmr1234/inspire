@@ -15,8 +15,10 @@ import {
 } from '@/components/Form';
 import { SearchSelect, type SelectOption } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
+import { VoucherView } from '@/components/VoucherView';
 import { useIsNarrow } from '@/components/DataGrid';
 import { IconClose, IconPlus } from '@/components/icons';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { ApiError, request } from '@/lib/api';
 import { isHeldForApproval, type EditRequestSummary } from '@/lib/approvals';
 import {
@@ -30,6 +32,7 @@ import { moneyAlways as money } from '@/lib/money';
 import { isKnownPaymentMode, PAYMENT_MODES } from '@/lib/paymentModes';
 import {
   getVoucher,
+  isOpenToChange,
   KIND_PATH,
   TYPE_NAME,
   VoucherStatus,
@@ -41,6 +44,7 @@ import {
 import { useSettings } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
 import { ledgerLabel, type PartyDisplay } from '@/lib/partyLabel';
+import { today as currentDay } from '@/lib/dates';
 
 interface CreateVoucherResponse {
   readonly voucherId: string;
@@ -111,12 +115,38 @@ function EditGate({
     <section className="page">
       <PageHeading title={title} />
       {query.isError ? (
-        <p className="alert-error">{query.error.detail || query.error.code}</p>
+        <p role="alert" className="alert-error">
+          {query.error.detail || query.error.code}
+        </p>
       ) : (
         <p className="flex items-center gap-2 text-sm text-ink-muted">
           <Spinner /> {t('common.loading')}
         </p>
       )}
+    </section>
+  );
+}
+
+/**
+ * A voucher that is not to be changed here - cancelled, or an invoice's own entry in the
+ * books - opened by its address: shown to be read, with the list behind it.
+ */
+function ReadVoucher({
+  voucher,
+  kind,
+}: {
+  readonly voucher: VoucherDetail;
+  readonly kind: VoucherKind;
+}): React.JSX.Element {
+  const navigate = useNavigate();
+
+  return (
+    <section className="page">
+      <PageHeading title={voucher.number} />
+      <VoucherView
+        voucherId={voucher.voucherId}
+        onClose={() => void navigate(KIND_PATH[kind])}
+      />
     </section>
   );
 }
@@ -248,6 +278,10 @@ export function VoucherEntryPage(): React.JSX.Element {
     return <EditGate title={t('vouchers.entryTitle')} query={existing} />;
   }
 
+  if (existing.data && !isOpenToChange(existing.data)) {
+    return <ReadVoucher voucher={existing.data} kind="journal" />;
+  }
+
   return <JournalForm key={voucherId ?? 'new'} existing={existing.data ?? null} />;
 }
 
@@ -274,11 +308,10 @@ function JournalForm({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const narrow = useIsNarrow(CARDS_BELOW);
+  const { round: roundMoney } = useBookCurrency();
 
   const [type, setType] = useState<number>(existing?.type ?? VoucherType.journal);
-  const [date, setDate] = useState(
-    () => existing?.date ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = useState(() => existing?.date ?? currentDay());
   const [narration, setNarration] = useState(existing?.narration ?? '');
   const [referenceNumber, setReferenceNumber] = useState(existing?.referenceNumber ?? '');
   const [reason, setReason] = useState('');
@@ -303,10 +336,10 @@ function JournalForm({
       credit += parseAmount(line.credit);
     }
 
-    // Rounded to two places before comparing. Summing typed decimals in binary
+    // Rounded to the currency's places before comparing. Summing typed decimals in binary
     // floating point can leave a residue like 1e-13, which would report a
     // perfectly balanced voucher as unbalanced.
-    const difference = Math.round((debit - credit) * 100) / 100;
+    const difference = roundMoney(debit - credit);
 
     // Three states, not two: an untouched voucher has a difference of zero and is
     // not balanced, and saying "Difference 0.00" about it is neither true nor useful.
@@ -317,7 +350,7 @@ function JournalForm({
       isEmpty: debit === 0 && credit === 0,
       isBalanced: difference === 0 && debit > 0,
     };
-  }, [lines]);
+  }, [lines, roundMoney]);
 
   const entered = lines.filter(
     (line) => parseAmount(line.debit) > 0 || parseAmount(line.credit) > 0,
@@ -398,6 +431,7 @@ function JournalForm({
   const narrationControl = (line: JournalLine): React.JSX.Element => (
     <input
       aria-label={t('vouchers.lineNarration')}
+      placeholder={narrow ? t('vouchers.lineNarration') : undefined}
       className="field-input-sm w-full"
       value={line.narration}
       onChange={(e) => update(line.key, { narration: e.target.value })}
@@ -445,13 +479,11 @@ function JournalForm({
             required
             value={date}
             onChange={setDate}
-            size="sm"
           />
           <TextField
             label={t('vouchers.referenceNo')}
             value={referenceNumber}
             onChange={setReferenceNumber}
-            size="sm"
           />
           <SelectField
             label={t('vouchers.type')}
@@ -474,7 +506,6 @@ function JournalForm({
                     { value: VoucherType.contra, label: t('voucherTypes.Contra') },
                   ]
             }
-            size="sm"
           />
         </div>
 
@@ -722,9 +753,10 @@ function AmountInput({
       aria-label={label}
       type="number"
       inputMode="decimal"
-      step="0.01"
+      // Not hundredths: the browser would refuse the third decimal of a dinar.
+      step="any"
       min="0"
-      placeholder="0.00"
+      placeholder={money(0)}
       className="field-input-sm w-full text-end font-mono tabular-nums"
       value={value}
       disabled={disabled}
@@ -893,11 +925,12 @@ function PendingBills({
   readonly onChange: (allocations: Readonly<Record<string, string>>) => void;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
+  const narrow = useIsNarrow(CARDS_BELOW);
   const bills = useQuery<readonly OpenBill[], ApiError>({
     queryKey: ['open-bills', ledgerId, billType],
     queryFn: () =>
       request<readonly OpenBill[]>(
-        `/accounting/vouchers/open-bills?ledgerId=${ledgerId}&type=${billType}`,
+        `/accounting/vouchers/open-bills?ledgerId=${ledgerId}&type=${billType}&asAt=${currentDay()}`,
       ),
   });
 
@@ -919,11 +952,89 @@ function PendingBills({
     onChange(next);
   };
 
+  const tick = (bill: OpenBill): React.JSX.Element => (
+    <input
+      type="checkbox"
+      aria-label={t('vouchers.settleBill', { number: bill.billNumber })}
+      checked={allocations[bill.billId] !== undefined}
+      onChange={(event) =>
+        set(bill.billId, event.target.checked ? String(bill.outstandingAmount) : null)
+      }
+    />
+  );
+
+  const share = (bill: OpenBill, className: string): React.JSX.Element | null =>
+    allocations[bill.billId] === undefined ? null : (
+      <input
+        inputMode="decimal"
+        aria-label={t('vouchers.billAllocated')}
+        value={allocations[bill.billId]}
+        onChange={(event) => {
+          const value = event.target.value.replace(/[^\d.]/g, '');
+          set(
+            bill.billId,
+            parseAmount(value) > bill.outstandingAmount
+              ? String(bill.outstandingAmount)
+              : value,
+          );
+        }}
+        className={clsx('field-input-sm text-end font-mono tabular-nums', className)}
+      />
+    );
+
+  const due = (bill: OpenBill): React.JSX.Element => (
+    <span className={clsx(bill.daysOverdue > 0 && 'text-red-600 dark:text-red-400')}>
+      {bill.dueDate}
+      {bill.daysOverdue > 0 ? ` (${bill.daysOverdue}d)` : ''}
+    </span>
+  );
+
+  const heading = (
+    <p className="text-xs font-semibold text-ink-muted">
+      {t('vouchers.pendingBills', { count: rows.length, total: money(outstanding) })}
+    </p>
+  );
+
+  // Six columns do not fit a phone: what a bill is owed, and what goes to it, ended up
+  // out of sight past the dates. There each bill is a block with both in view.
+  if (narrow) {
+    return (
+      <div className="space-y-1 rounded-lg border border-line bg-surface-2/40 p-2">
+        {heading}
+        <ul className="divide-y divide-line/60 text-xs">
+          {rows.map((bill) => (
+            <li key={bill.billId} className="flex items-start gap-2 py-2">
+              {fillable && tick(bill)}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="font-mono text-sm">{bill.billNumber}</span>
+                  <span className="font-mono text-sm font-semibold tabular-nums">
+                    {money(bill.outstandingAmount)}
+                  </span>
+                </div>
+                <p className="flex flex-wrap gap-x-3 text-ink-muted">
+                  <span>{bill.billDate}</span>
+                  <span>
+                    {t('vouchers.billDue')} {due(bill)}
+                  </span>
+                </p>
+                {allocations[bill.billId] !== undefined && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-ink-muted">{t('vouchers.billAllocated')}</span>
+                    {share(bill, 'w-32')}
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1 rounded-lg border border-line bg-surface-2/40 p-2">
-      <p className="text-xs font-semibold text-ink-muted">
-        {t('vouchers.pendingBills', { count: rows.length, total: money(outstanding) })}
-      </p>
+      {heading}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="text-ink-muted">
@@ -949,60 +1060,20 @@ function PendingBills({
             </tr>
           </thead>
           <tbody>
-            {rows.map((bill) => {
-              const ticked = allocations[bill.billId] !== undefined;
-              return (
-                <tr key={bill.billId} className="border-t border-line/60">
-                  {fillable && (
-                    <td className="px-2 py-1">
-                      <input
-                        type="checkbox"
-                        aria-label={t('vouchers.settleBill', { number: bill.billNumber })}
-                        checked={ticked}
-                        onChange={(event) =>
-                          set(
-                            bill.billId,
-                            event.target.checked ? String(bill.outstandingAmount) : null,
-                          )
-                        }
-                      />
-                    </td>
-                  )}
-                  <td className="px-2 py-1 font-mono">{bill.billNumber}</td>
-                  <td className="px-2 py-1">{bill.billDate}</td>
-                  <td
-                    className={clsx('px-2 py-1', bill.daysOverdue > 0 && 'text-red-600')}
-                  >
-                    {bill.dueDate}
-                    {bill.daysOverdue > 0 ? ` (${bill.daysOverdue}d)` : ''}
-                  </td>
-                  <td className="px-2 py-1 text-end font-mono tabular-nums">
-                    {money(bill.outstandingAmount)}
-                  </td>
-                  {fillable && (
-                    <td className="px-2 py-1 text-end">
-                      {ticked && (
-                        <input
-                          inputMode="decimal"
-                          aria-label={t('vouchers.billAllocated')}
-                          value={allocations[bill.billId] ?? ''}
-                          onChange={(event) => {
-                            const value = event.target.value.replace(/[^\d.]/g, '');
-                            set(
-                              bill.billId,
-                              parseAmount(value) > bill.outstandingAmount
-                                ? String(bill.outstandingAmount)
-                                : value,
-                            );
-                          }}
-                          className="field-input-sm w-28 text-end font-mono tabular-nums"
-                        />
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
+            {rows.map((bill) => (
+              <tr key={bill.billId} className="border-t border-line/60">
+                {fillable && <td className="px-2 py-1">{tick(bill)}</td>}
+                <td className="px-2 py-1 font-mono">{bill.billNumber}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{bill.billDate}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{due(bill)}</td>
+                <td className="px-2 py-1 text-end font-mono tabular-nums">
+                  {money(bill.outstandingAmount)}
+                </td>
+                {fillable && (
+                  <td className="px-2 py-1 text-end">{share(bill, 'ms-auto w-28')}</td>
+                )}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -1087,6 +1158,10 @@ function MoneyEntry({
     return <EditGate title={title} query={existing} />;
   }
 
+  if (existing.data && !isOpenToChange(existing.data)) {
+    return <ReadVoucher voucher={existing.data} kind={direction} />;
+  }
+
   const voucher = existing.data ?? null;
   const draft = voucher ? moneyDraftOf(voucher, direction) : null;
 
@@ -1119,9 +1194,16 @@ function MoneyForm({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const narrow = useIsNarrow(CARDS_BELOW);
+  const { round: roundMoney } = useBookCurrency();
   const partyDisplay = useSettings((state) => state.partyDisplay);
   const defaultPaymentMode = useSettings((state) => state.defaultPaymentMode);
   const onlinePaymentTypes = useSettings((state) => state.onlinePaymentTypes);
+  const defaultCashId = useSettings((state) => state.defaultCashLedgerId);
+  const defaultBankId = useSettings((state) => state.defaultBankLedgerId);
+  // What this firm mostly pays, or receives from: where a new voucher's first line starts.
+  const usualAccountId = useSettings((state) =>
+    direction === 'receipt' ? state.defaultCreditAccountId : state.defaultDebitAccountId,
+  );
   const billWise = useSettings((state) =>
     direction === 'receipt' ? state.billWiseReceipts : state.billWisePayments,
   );
@@ -1131,17 +1213,20 @@ function MoneyForm({
   // A receipt settles what customers owe; a payment what is owed to suppliers.
   const billType = direction === 'receipt' ? 1 : 2;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const [date, setDate] = useState(existing?.date ?? today);
   const [reference, setReference] = useState(existing?.referenceNumber ?? '');
   const [narration, setNarration] = useState(existing?.narration ?? '');
   const [reason, setReason] = useState('');
   const [accountId, setAccountId] = useState(draft?.accountId ?? '');
+  // A voucher saved without one keeps none until somebody chooses: opening a bank payment
+  // to correct its amount used to save it as paid in cash.
   const [mode, setMode] = useState(
-    existing?.paymentMode ??
-      (defaultPaymentMode && defaultPaymentMode !== 'Credit'
+    existing
+      ? (existing.paymentMode ?? '')
+      : defaultPaymentMode && defaultPaymentMode !== 'Credit'
         ? defaultPaymentMode
-        : 'Cash'),
+        : 'Cash',
   );
   const [cheque, setCheque] = useState<ChequeDetails>(
     draft?.cheque ?? {
@@ -1174,17 +1259,24 @@ function MoneyForm({
   const isBank = account?.kind === LedgerKind.bank;
 
   // Cash for cash, a bank for everything else, until somebody chooses - or the
-  // voucher being corrected already says.
+  // voucher being corrected already says. The firm's own default of the two, or the bank
+  // an online method settles into, before the first there is.
   const [accountTouched, setAccountTouched] = useState(draft !== null);
+  const wantsBank = mode !== 'Cash';
+  const methodBankId =
+    mode === 'Online'
+      ? onlinePaymentTypes.find((method) => method.name === onlineMethod)?.ledgerId
+      : undefined;
+  const usualMoneyId = methodBankId || (wantsBank ? defaultBankId : defaultCashId);
   useEffect(() => {
     if (accountTouched || moneyAccounts.length === 0) return;
-    const wantsBank = mode !== 'Cash';
+    const kind = wantsBank ? LedgerKind.bank : LedgerKind.cash;
     const preferred =
-      moneyAccounts.find((ledger) =>
-        wantsBank ? ledger.kind === LedgerKind.bank : ledger.kind === LedgerKind.cash,
-      ) ?? moneyAccounts[0];
+      moneyAccounts.find((ledger) => ledger.ledgerId === usualMoneyId) ??
+      moneyAccounts.find((ledger) => ledger.kind === kind) ??
+      moneyAccounts[0];
     if (preferred && preferred.ledgerId !== accountId) setAccountId(preferred.ledgerId);
-  }, [moneyAccounts, mode, accountTouched, accountId]);
+  }, [moneyAccounts, wantsBank, usualMoneyId, accountTouched, accountId]);
 
   const accountOptions = useMemo(
     () =>
@@ -1209,6 +1301,22 @@ function MoneyForm({
     return [...parties, ...others];
   }, [all, partyDisplay]);
 
+  // Once the accounts are read, a new voucher starts on the firm's usual one, where that
+  // is still offered and nothing has been chosen yet.
+  const [started, setStarted] = useState(existing !== null);
+  useEffect(() => {
+    if (started || !ledgers.data) return;
+    setStarted(true);
+    if (!ledgerOptions.some((option) => option.value === usualAccountId)) return;
+    setLines((current) =>
+      current.map((line, index) =>
+        index === 0 && line.ledgerId === ''
+          ? { ...line, ledgerId: usualAccountId }
+          : line,
+      ),
+    );
+  }, [started, ledgers.data, ledgerOptions, usualAccountId]);
+
   const modeOptions = useMemo(
     (): readonly SelectOption[] => [
       ...PAYMENT_MODES.filter((option) => option.value !== 'Credit').map((option) => ({
@@ -1229,6 +1337,16 @@ function MoneyForm({
     ],
     [onlinePaymentTypes, onlineMethod],
   );
+
+  // With one way to pay online there is nothing to choose: it is that one, as on a sale.
+  // A voucher already saved as online without naming one is left as it was.
+  const savedOnline = existing?.paymentMode === 'Online';
+  useEffect(() => {
+    const only = methodOptions.length === 1 ? methodOptions[0] : undefined;
+
+    if (mode === 'Online' && !savedOnline && only && onlineMethod === '')
+      setOnlineMethod(only.value);
+  }, [mode, savedOnline, methodOptions, onlineMethod]);
 
   const entered = lines.filter((line) => parseAmount(line.amount) > 0);
   const total = entered.reduce((sum, line) => sum + parseAmount(line.amount), 0);
@@ -1286,16 +1404,21 @@ function MoneyForm({
 
       const partyLines = entered.map((line) => {
         const amount = parseAmount(line.amount);
-        const settled = Object.entries(line.allocations)
-          .map(([billId, value]) => ({ billId, amount: parseAmount(value) }))
-          .filter((allocation) => allocation.amount > 0);
+        // Where the bills are offered, what is ticked is all this settles, even if that is
+        // nothing. Where they are not, nothing is said, and a corrected voucher goes on
+        // settling what it had.
+        const settled = offersBills(line)
+          ? Object.entries(line.allocations)
+              .map(([billId, value]) => ({ billId, amount: parseAmount(value) }))
+              .filter((allocation) => allocation.amount > 0)
+          : null;
         return {
           ledgerId: line.ledgerId,
           side: partySide,
           amount,
           narration: line.narration.trim() || null,
           // The bills ticked against this line, settled by what was set against each.
-          ...(settled.length > 0
+          ...(settled !== null
             ? {
                 billReferences: settled.map((allocation) => ({
                   kind: 2,
@@ -1326,7 +1449,7 @@ function MoneyForm({
       const moneyLine = {
         ledgerId: accountId,
         side: moneySide,
-        amount: Math.round(total * 100) / 100,
+        amount: roundMoney(total),
         // A correction that leaves the card details blank keeps the ones it had.
         narration:
           cardNote() ??
@@ -1385,9 +1508,15 @@ function MoneyForm({
       label={t('vouchers.amount')}
       value={line.amount}
       onChange={(amount) => update(line.key, { amount })}
-      disabled={Object.keys(line.allocations).length > 0}
+      disabled={offersBills(line) && Object.keys(line.allocations).length > 0}
     />
   );
+
+  /** Whether the line's bills can be ticked: a bill-wise party, and the settings allow it. */
+  const offersBills = (line: MoneyLine): boolean =>
+    billWise &&
+    fillBills &&
+    all.some((ledger) => ledger.ledgerId === line.ledgerId && ledger.isBillWise);
 
   /** The party's open bills, where the party is kept bill-wise and the setting shows them. */
   const billsControl = (line: MoneyLine): React.JSX.Element | null => {
@@ -1408,7 +1537,7 @@ function MoneyForm({
           update(line.key, {
             allocations,
             ...(Object.keys(allocations).length > 0
-              ? { amount: sum > 0 ? String(Math.round(sum * 100) / 100) : '' }
+              ? { amount: sum > 0 ? String(roundMoney(sum)) : '' }
               : {}),
           });
         }}
@@ -1419,6 +1548,7 @@ function MoneyForm({
   const narrationControl = (line: MoneyLine): React.JSX.Element => (
     <input
       aria-label={t('vouchers.lineNarration')}
+      placeholder={narrow ? t('vouchers.lineNarration') : undefined}
       className="field-input-sm w-full"
       value={line.narration}
       onChange={(e) => update(line.key, { narration: e.target.value })}
@@ -1468,13 +1598,11 @@ function MoneyForm({
             required
             value={date}
             onChange={setDate}
-            size="sm"
           />
           <TextField
             label={t('vouchers.referenceNo')}
             value={reference}
             onChange={setReference}
-            size="sm"
           />
           <Field
             label={
@@ -1492,7 +1620,6 @@ function MoneyForm({
               }}
               options={accountOptions}
               disabled={ledgers.isPending}
-              size="sm"
               label={
                 direction === 'payment'
                   ? t('vouchers.paidFrom')
@@ -1506,8 +1633,8 @@ function MoneyForm({
               value={mode}
               onChange={(value) => setMode(value || 'Cash')}
               options={modeOptions}
-              size="sm"
               label={t('vouchers.paymentMode')}
+              placeholder={t('vouchers.paymentModeNone')}
             />
           </Field>
         </div>
@@ -1522,25 +1649,21 @@ function MoneyForm({
               required
               value={cheque.number}
               onChange={(value) => setCheque({ ...cheque, number: value })}
-              size="sm"
             />
             <TextField
               label={t('vouchers.chequeAccountNumber')}
               value={cheque.accountNumber}
               onChange={(value) => setCheque({ ...cheque, accountNumber: value })}
-              size="sm"
             />
             <DateField
               label={t('vouchers.chequeDate')}
               value={cheque.date || date}
               onChange={(value) => setCheque({ ...cheque, date: value })}
-              size="sm"
             />
             <TextField
               label={t('vouchers.inFavourOf')}
               value={cheque.inFavourOf}
               onChange={(value) => setCheque({ ...cheque, inFavourOf: value })}
-              size="sm"
             />
           </fieldset>
         )}
@@ -1552,7 +1675,6 @@ function MoneyForm({
                 value={onlineMethod}
                 onChange={(value) => setOnlineMethod(value)}
                 options={methodOptions}
-                size="sm"
                 label={t('vouchers.onlineMethod')}
                 placeholder={t('common.choose')}
               />
@@ -1569,8 +1691,7 @@ function MoneyForm({
               label={t('vouchers.cardType')}
               value={card.type}
               onChange={(value) => setCard({ ...card, type: value })}
-              placeholder="Visa, Mastercard…"
-              size="sm"
+              placeholder={t('vouchers.cardTypeHint')}
             />
             <TextField
               label={t('vouchers.cardLastDigits')}
@@ -1578,13 +1699,11 @@ function MoneyForm({
               onChange={(value) =>
                 setCard({ ...card, lastDigits: value.replace(/\D/g, '').slice(0, 4) })
               }
-              size="sm"
             />
             <TextField
               label={t('vouchers.cardApproval')}
               value={card.approval}
               onChange={(value) => setCard({ ...card, approval: value })}
-              size="sm"
             />
           </fieldset>
         )}

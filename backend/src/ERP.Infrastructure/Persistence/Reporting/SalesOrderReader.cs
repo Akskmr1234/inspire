@@ -45,6 +45,7 @@ public sealed class SalesOrderReader : ISalesOrderReader
 
         List<SalesOrderId> ids = await matching
             .OrderByDescending(order => order.Date)
+            .ThenByDescending(order => order.CreatedAtUtc)
             .ThenByDescending(order => order.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -72,7 +73,7 @@ public sealed class SalesOrderReader : ISalesOrderReader
         return new PagedResult<SalesOrderSummary>(rows, page, pageSize, total);
     }
 
-    private static IQueryable<SalesOrder> Narrow(
+    private IQueryable<SalesOrder> Narrow(
         IQueryable<SalesOrder> orders,
         SalesOrderFilter filter)
     {
@@ -103,14 +104,18 @@ public sealed class SalesOrderReader : ISalesOrderReader
             orders = orders.Where(order => order.CreatedBy == enteredBy);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        // Every word has to be somewhere on the document, as the pickers on the screens ask it.
+        foreach (string word in (filter.Search ?? string.Empty).Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            string term = filter.Search.Trim();
+            string term = $"%{word}%";
 
             orders = orders.Where(order =>
-                EF.Functions.ILike(order.Number, $"%{term}%")
-                || (order.ReferenceNumber != null
-                    && EF.Functions.ILike(order.ReferenceNumber, $"%{term}%")));
+                EF.Functions.ILike(order.Number, term)
+                || (order.ReferenceNumber != null && EF.Functions.ILike(order.ReferenceNumber, term))
+                || _context.Ledgers.Any(ledger =>
+                    ledger.Id == order.CustomerLedgerId
+                    && (EF.Functions.ILike(ledger.Name, term) || EF.Functions.ILike(ledger.Code, term))));
         }
 
         // What a warehouse asks for: confirmed orders with something still owed. Expressed

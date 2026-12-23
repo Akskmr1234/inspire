@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
 import { BalanceBadge, ReportFrame, Spinner } from '@/components/ReportFrame';
 import { useCurrency } from '@/lib/currency';
 import { request, type ApiError } from '@/lib/api';
 import { money } from '@/lib/money';
 import { SearchSelect } from '@/components/SearchSelect';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { VoucherLink } from '@/components/VoucherView';
+import { IconDocument, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
 } from '@/components/HierarchicalAccountsTable';
 import { buildDayBookHierarchy } from '@/lib/hierarchicalReports';
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { today } from '@/lib/dates';
 
 interface DayBookLine {
   readonly ledgerId: string;
@@ -28,7 +30,7 @@ interface DayBookEntry {
   readonly voucherId: string;
   readonly date: string;
   readonly voucherNumber: string;
-  readonly voucherType: string;
+  readonly voucherType: number | string;
   readonly referenceNumber: string | null;
   readonly narration: string | null;
   readonly amount: number;
@@ -54,10 +56,6 @@ const VOUCHER_TYPES = [
   'Contra',
 ] as const;
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function startOfMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
@@ -71,7 +69,6 @@ function startOfMonth(): string {
 export function DayBookPage(): React.JSX.Element {
   const { t } = useTranslation();
   const named = useCurrency();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(today());
   const [voucherType, setVoucherType] = useState('');
@@ -114,13 +111,13 @@ export function DayBookPage(): React.JSX.Element {
     () => [
       {
         key: 'debit',
-        header: t('reports.debit') || 'Debit',
+        header: t('reports.debit'),
         align: 'end',
         blankZero: true,
       },
       {
         key: 'credit',
-        header: t('reports.credit') || 'Credit',
+        header: t('reports.credit'),
         align: 'end',
         blankZero: true,
       },
@@ -142,7 +139,7 @@ export function DayBookPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -152,7 +149,7 @@ export function DayBookPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -162,7 +159,6 @@ export function DayBookPage(): React.JSX.Element {
           value={voucherType}
           onChange={setVoucherType}
           clearable
-          size="sm"
           label={t('reports.voucherType')}
           placeholder={t('reports.allTypes')}
           options={VOUCHER_TYPES.map((type) => ({
@@ -172,37 +168,28 @@ export function DayBookPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>
 
-      <div className="inline-flex rounded-lg bg-surface-2 p-1 border border-line ms-auto">
-        <button
-          type="button"
-          onClick={() => setViewMode('hierarchy')}
-          className={clsx(
-            'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-            viewMode === 'hierarchy'
-              ? 'bg-surface text-ink shadow-2xs'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          {t('reports.hierarchicalView') || 'Hierarchical (Head → Group → Ledger)'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('chronological')}
-          className={clsx(
-            'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-            viewMode === 'chronological'
-              ? 'bg-surface text-ink shadow-2xs'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          {t('reports.chronologicalView') || 'Chronological Register'}
-        </button>
-      </div>
+      <ViewSwitch
+        label={t('reports.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          {
+            value: 'hierarchy',
+            label: t('reports.hierarchicalView'),
+            icon: IconLayers,
+          },
+          {
+            value: 'chronological',
+            label: t('reports.chronologicalView'),
+            icon: IconDocument,
+          },
+        ]}
+      />
     </form>
   );
 
@@ -258,17 +245,10 @@ export function DayBookPage(): React.JSX.Element {
                           </td>
                           <td className="py-1 px-3">
                             {index === 0 ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  navigate(
-                                    `/accounting/voucher-report?posted=${encodeURIComponent(entry.voucherNumber)}`,
-                                  )
-                                }
-                                className="font-semibold text-primary-600 dark:text-primary-400 hover:underline whitespace-nowrap font-mono"
-                              >
-                                {entry.voucherNumber}
-                              </button>
+                              <VoucherLink
+                                voucherId={entry.voucherId}
+                                number={entry.voucherNumber}
+                              />
                             ) : (
                               ''
                             )}
@@ -326,9 +306,6 @@ export function DayBookPage(): React.JSX.Element {
             currency={named.label(data.currency)}
             isBalanced={data.totalDebit === data.totalCredit}
             grandTotals={grandTotals}
-            onVoucherClick={(vNum) => {
-              navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-            }}
           />
         );
       }}

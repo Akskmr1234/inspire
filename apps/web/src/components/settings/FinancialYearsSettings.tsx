@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import clsx from 'clsx';
+import { StatusBadge } from '@/components/StatusBadge';
 import type { ApiError } from '@/lib/api';
 import {
   createFinancialYear,
@@ -12,7 +12,7 @@ import {
   type FinancialYearInput,
   type FinancialYearSummary,
 } from '@/lib/financialYears';
-import { useSession } from '@/stores/session';
+import { useMay } from '@/lib/rights';
 
 /**
  * The firm's financial years: add one, move its dates, close it to postings.
@@ -24,7 +24,7 @@ import { useSession } from '@/stores/session';
 export function FinancialYearsSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const editable = useSession((state) => state.can)('platform:setting:edit');
+  const may = useMay('platform:financial-year');
 
   const [editing, setEditing] = useState<FinancialYearSummary | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,19 +73,15 @@ export function FinancialYearsSettings(): React.JSX.Element {
                 <td className="px-3 py-2 font-mono text-xs">{year.startDate}</td>
                 <td className="px-3 py-2 font-mono text-xs">{year.endDate}</td>
                 <td className="px-3 py-2">
-                  <span
-                    className={clsx(
-                      'rounded px-2 py-0.5 text-xs',
-                      year.status === FinancialYearStatus.open
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                        : 'bg-surface-3 text-ink-muted',
-                    )}
-                  >
-                    {statusLabel(year.status)}
-                  </span>
+                  <StatusBadge
+                    tone={
+                      year.status === FinancialYearStatus.open ? 'success' : 'neutral'
+                    }
+                    label={statusLabel(year.status)}
+                  />
                 </td>
                 <td className="px-3 py-2 text-end whitespace-nowrap">
-                  {editable && year.status !== FinancialYearStatus.locked && (
+                  {may('edit') && year.status !== FinancialYearStatus.locked && (
                     <span className="inline-flex gap-1">
                       <button
                         type="button"
@@ -138,7 +134,7 @@ export function FinancialYearsSettings(): React.JSX.Element {
         />
       )}
 
-      {editable && editing === null && (
+      {may('create') && editing === null && (
         <button
           type="button"
           onClick={() => setEditing('new')}
@@ -181,7 +177,7 @@ function YearForm({
           value={code}
           onChange={(event) => setCode(event.target.value)}
           placeholder="2027"
-          className="field-input-sm"
+          className="field-input"
           required
         />
       </label>
@@ -191,7 +187,7 @@ function YearForm({
           type="date"
           value={startDate}
           onChange={(event) => setStartDate(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
           required
         />
       </label>
@@ -201,15 +197,15 @@ function YearForm({
           type="date"
           value={endDate}
           onChange={(event) => setEndDate(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
           required
         />
       </label>
       <div className="flex items-end gap-2">
-        <button type="submit" disabled={busy} className="btn-primary btn-sm">
+        <button type="submit" disabled={busy} className="btn-primary">
           {t('years.save')}
         </button>
-        <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
+        <button type="button" onClick={onCancel} className="btn-secondary">
           {t('products.cancel')}
         </button>
       </div>

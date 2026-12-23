@@ -40,10 +40,16 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     const bounds = await dialog.boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
-    await dialog
-      .getByRole('button', { name: /maximise|maximize|full screen|fullscreen/i })
-      .click();
-    await expect(dialog).toHaveClass(/modal-fullscreen/);
+    // A window all but fills a phone as it is, so there the room goes to its title.
+    const fullScreen = dialog.getByRole('button', {
+      name: /maximise|maximize|full screen|fullscreen/i,
+    });
+    if (width < 640) {
+      await expect(fullScreen).toBeHidden();
+    } else {
+      await fullScreen.click();
+      await expect(dialog).toHaveClass(/modal-fullscreen/);
+    }
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: /^yes$/i }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);

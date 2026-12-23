@@ -74,6 +74,11 @@ public sealed record StockDocumentLineInput(
 /// <param name="PartyLedgerId">
 /// The customer a delivery note goes to, or the supplier a receipt note comes from.
 /// </param>
+/// <param name="AllowWithdrawn">
+/// Whether a product withdrawn from use may be on it. For goods that are on the shelf
+/// already - stock brought across from another system, an entry put back as it was - and
+/// are there, and worth money, whether or not the firm still sells them.
+/// </param>
 /// <remarks>
 /// Entering and posting are one command because that is how the screen behaves: the
 /// storekeeper presses Save and expects the stock to have moved. The flag exists for
@@ -88,7 +93,8 @@ public sealed record CreateStockDocumentCommand(
     string? ReferenceNumber = null,
     string? Narration = null,
     bool PostImmediately = true,
-    Guid? PartyLedgerId = null) : ICommand<CreateStockDocumentResponse>, ITransactional;
+    Guid? PartyLedgerId = null,
+    bool AllowWithdrawn = false) : ICommand<CreateStockDocumentResponse>, ITransactional;
 
 /// <summary>The document that was entered.</summary>
 /// <param name="StockDocumentId">The new document.</param>
@@ -187,12 +193,14 @@ public sealed class CancelStockDocumentCommandValidator
 /// <param name="Type">One kind of operation, or null for all.</param>
 /// <param name="WarehouseId">One warehouse, or null for all.</param>
 /// <param name="Status">One lifecycle state, or null for all.</param>
+/// <param name="AwaitingBill">Whether to list only posted notes that no standing invoice bills.</param>
 public sealed record ListStockDocumentsQuery(
     DateOnly From,
     DateOnly To,
     StockDocumentType? Type = null,
     Guid? WarehouseId = null,
-    StockDocumentStatus? Status = null) : IQuery<IReadOnlyList<StockDocumentSummary>>;
+    StockDocumentStatus? Status = null,
+    bool AwaitingBill = false) : IQuery<IReadOnlyList<StockDocumentSummary>>;
 
 /// <summary>A stock document as the list shows it.</summary>
 /// <param name="Id">The document.</param>
@@ -205,7 +213,7 @@ public sealed record ListStockDocumentsQuery(
 /// <param name="Narration">The narration.</param>
 /// <param name="Status">Where it stands.</param>
 /// <param name="LineCount">How many products it names.</param>
-/// <param name="TotalQuantity">The total quantity it moved, in stock units.</param>
+/// <param name="TotalQuantity">The total quantity it moved, in stock units; for a production run, what it made.</param>
 /// <param name="TotalValue">What those goods were valued at.</param>
 /// <param name="PartyName">The customer or supplier a delivery or receipt note names.</param>
 /// <param name="InvoiceId">The invoice raised against a delivery or receipt note.</param>
@@ -247,6 +255,7 @@ public sealed record GetStockDocumentQuery(Guid StockDocumentId) : IQuery<StockD
 /// <param name="BatchId">The batch that moved, on a product tracked in batches.</param>
 /// <param name="BatchNumber">That batch's number.</param>
 /// <param name="ExpiresOn">When the batch expires.</param>
+/// <param name="SerialNumbers">The units it names, on a product tracked by serial number.</param>
 public sealed record StockDocumentLineView(
     Guid Id,
     int LineNumber,
@@ -262,7 +271,8 @@ public sealed record StockDocumentLineView(
     string? Remarks,
     Guid? BatchId = null,
     string? BatchNumber = null,
-    DateOnly? ExpiresOn = null);
+    DateOnly? ExpiresOn = null,
+    IReadOnlyList<string>? SerialNumbers = null);
 
 /// <summary>One movement a document produced.</summary>
 /// <param name="ProductCode">The product.</param>
@@ -338,6 +348,8 @@ public interface IStockDocumentReader
     /// <param name="type">One kind, or null for all.</param>
     /// <param name="warehouseId">One warehouse, or null for all.</param>
     /// <param name="status">One state, or null for all.</param>
+    /// <param name="awaitingBill">Whether to list only posted notes that no standing invoice bills.</param>
+    /// <param name="deliveryNotesBy">Whose delivery notes to list, or null for everyone's.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The documents, newest first.</returns>
     Task<IReadOnlyList<StockDocumentSummary>> ListAsync(
@@ -347,15 +359,22 @@ public interface IStockDocumentReader
         StockDocumentType? type,
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
+        bool awaitingBill = false,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Reads one document with its lines and its movements.</summary>
     /// <param name="firmId">The firm.</param>
     /// <param name="documentId">The document.</param>
+    /// <param name="deliveryNotesBy">
+    /// Whose delivery notes may be read, or null for everyone's; somebody else's is as if it
+    /// were not there.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The document, or <see langword="null"/>.</returns>
     Task<StockDocumentDetail?> FindAsync(
         FirmId firmId,
         StockDocumentId documentId,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default);
 }

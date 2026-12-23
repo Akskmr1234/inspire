@@ -2,20 +2,20 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { DateRangeControls, ReportFrame } from '@/components/ReportFrame';
 import { RowAction } from '@/components/MasterFrame';
 import { GroupEditor, LedgerEditor, useAccountGroups } from '@/components/LedgerEditors';
 import { request, type ApiError } from '@/lib/api';
 import { groupPaths, isPlainKind, type AccountGroupSummary } from '@/lib/ledgers';
 import { useSession } from '@/stores/session';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconColumns, IconGrid, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
 } from '@/components/HierarchicalAccountsTable';
 import { buildChartOfAccountsHierarchy } from '@/lib/hierarchicalReports';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /** The ledger kinds, keyed by the wire value the API serialises them as. */
 const KIND_NAME: Record<number, string> = {
@@ -98,7 +98,12 @@ export function LedgersPage(): React.JSX.Element {
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
-  const [viewMode, setViewMode] = useState<ViewMode>('hierarchy');
+  // The tree is a report on every account's balance; without the right to read those,
+  // the accounts are listed.
+  const seesBalances = can('accounting:report:view');
+  const [viewMode, setViewMode] = useState<ViewMode>(seesBalances ? 'hierarchy' : 'grid');
+  // Everybody may read the accounts, to pick one; how they are grouped goes with the chart.
+  const seesGroups = can('accounting:ledger:view');
   // A ledger being edited: its id, 'new', or nothing.
   const [editing, setEditing] = useState<string | null>(null);
   const [groupEditing, setGroupEditing] = useState<AccountGroupSummary | 'new' | null>(
@@ -107,13 +112,15 @@ export function LedgersPage(): React.JSX.Element {
 
   const canCreate = can('accounting:ledger:create');
   const canEdit = can('accounting:ledger:edit');
+  const canAddGroups = can('accounting:account-group:create');
+  const canEditGroups = can('accounting:account-group:edit');
 
   const query = useQuery<readonly LedgerSummary[], ApiError>({
     queryKey: ['ledgers'],
     queryFn: () => request<readonly LedgerSummary[]>('/accounting/ledgers'),
   });
 
-  const groups = useAccountGroups();
+  const groups = useAccountGroups(seesGroups);
 
   const tbQuery = useQuery<TrialBalance, ApiError>({
     queryKey: ['trial-balance-for-ledgers', range.from, range.to],
@@ -122,6 +129,7 @@ export function LedgersPage(): React.JSX.Element {
         `/accounting/reports/trial-balance?from=${range.from}&to=${range.to}`,
       ),
     staleTime: 60 * 1000,
+    enabled: seesBalances,
   });
 
   const balancesMap = useMemo(() => {
@@ -152,15 +160,17 @@ export function LedgersPage(): React.JSX.Element {
   const ledgerActions = useCallback(
     (ledgerId: string): React.ReactNode => (
       <>
-        <RowAction
-          disabled={false}
-          label={t('ledgerMaster.statement')}
-          onClick={() =>
-            navigate(
-              `/accounting/ledger-statement?ledger=${ledgerId}&from=${range.from}&to=${range.to}`,
-            )
-          }
-        />
+        {seesBalances && (
+          <RowAction
+            disabled={false}
+            label={t('ledgerMaster.statement')}
+            onClick={() =>
+              navigate(
+                `/accounting/ledger-statement?ledger=${ledgerId}&from=${range.from}&to=${range.to}`,
+              )
+            }
+          />
+        )}
         {canEdit && isPlainKind(kindById.get(ledgerId) ?? 0) && (
           <RowAction
             disabled={false}
@@ -170,25 +180,25 @@ export function LedgersPage(): React.JSX.Element {
         )}
       </>
     ),
-    [t, navigate, range, canEdit, kindById],
+    [t, navigate, range, seesBalances, canEdit, kindById],
   );
 
   const hierarchyColumns = useMemo<readonly ReportColumn[]>(
     () => [
-      { key: 'opening', header: t('reports.openingBalance') || 'Opening', align: 'end' },
+      { key: 'opening', header: t('reports.openingBalance'), align: 'end' },
       {
         key: 'debit',
-        header: t('reports.debit') || 'Debit',
+        header: t('reports.debit'),
         align: 'end',
         blankZero: true,
       },
       {
         key: 'credit',
-        header: t('reports.credit') || 'Credit',
+        header: t('reports.credit'),
         align: 'end',
         blankZero: true,
       },
-      { key: 'closing', header: t('reports.closingBalance') || 'Closing', align: 'end' },
+      { key: 'closing', header: t('reports.closingBalance'), align: 'end' },
     ],
     [t],
   );
@@ -251,15 +261,9 @@ export function LedgersPage(): React.JSX.Element {
     [t, ledgerActions],
   );
 
-  const views: readonly [ViewMode, string][] = [
-    ['hierarchy', t('reports.hierarchicalTree')],
-    ['grid', t('reports.flatList')],
-    ['groups', t('ledgerMaster.groups')],
-  ];
-
-  const controls = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      {viewMode !== 'groups' ? (
+  const controls = (seesBalances || seesGroups) && (
+    <div className="filter-row">
+      {seesBalances && viewMode !== 'groups' ? (
         <DateRangeControls
           from={from}
           to={to}
@@ -272,48 +276,52 @@ export function LedgersPage(): React.JSX.Element {
         <span />
       )}
 
-      <div
-        role="group"
-        aria-label={t('ledgerMaster.view')}
-        className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs"
-      >
-        {views.map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={viewMode === mode}
-            onClick={() => setViewMode(mode)}
-            className={clsx(
-              'rounded-md px-2.5 py-1 font-medium transition',
-              viewMode === mode
-                ? 'bg-surface font-semibold text-ink shadow-2xs'
-                : 'text-ink-muted hover:text-ink',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewSwitch
+        label={t('ledgerMaster.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          ...(seesBalances
+            ? [
+                {
+                  value: 'hierarchy' as const,
+                  label: t('reports.hierarchicalTree'),
+                  icon: IconLayers,
+                },
+              ]
+            : []),
+          { value: 'grid', label: t('reports.flatList'), icon: IconColumns },
+          ...(seesGroups
+            ? [
+                {
+                  value: 'groups' as const,
+                  label: t('ledgerMaster.groups'),
+                  icon: IconGrid,
+                },
+              ]
+            : []),
+        ]}
+      />
     </div>
   );
 
-  const actions = canCreate && (
+  const actions = (canCreate || canAddGroups) && (
     <>
-      <button
-        type="button"
-        className="btn-secondary btn-sm hidden sm:inline-flex"
-        onClick={() => setGroupEditing('new')}
-      >
-        {t('ledgerMaster.newGroup')}
-      </button>
-      <button
-        {...shortcutProps('new')}
-        type="button"
-        className="btn-primary btn-sm"
-        onClick={() => setEditing('new')}
-      >
-        {t('ledgerMaster.newLedger')}
-      </button>
+      {canAddGroups && (
+        <button
+          type="button"
+          className="btn-secondary btn-sm hidden sm:inline-flex"
+          onClick={() => setGroupEditing('new')}
+        >
+          {t('ledgerMaster.newGroup')}
+        </button>
+      )}
+      {canCreate && (
+        <GridAction
+          label={t('ledgerMaster.newLedger')}
+          onClick={() => setEditing('new')}
+        />
+      )}
     </>
   );
 
@@ -331,8 +339,8 @@ export function LedgersPage(): React.JSX.Element {
               <GroupsTable
                 groups={groups.data ?? []}
                 ledgers={data}
-                canEdit={canEdit}
-                canCreate={canCreate}
+                canEdit={canEditGroups}
+                canCreate={canAddGroups}
                 onRename={setGroupEditing}
                 onNew={() => setGroupEditing('new')}
               />
@@ -367,12 +375,8 @@ export function LedgersPage(): React.JSX.Element {
               currency={data[0]?.currency}
               fromDate={range.from}
               toDate={range.to}
-              initialExpandLevel={2}
               grandTotals={grandTotals}
               ledgerActions={ledgerActions}
-              onVoucherClick={(vNum) => {
-                navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-              }}
             />
           );
         }}

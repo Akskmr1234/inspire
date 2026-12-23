@@ -4,6 +4,7 @@ using ERP.Application.Platform.Users;
 using ERP.Domain.Identity;
 using ERP.Domain.Tenancy;
 using ERP.Infrastructure.Persistence;
+using ERP.Infrastructure.Persistence.Seeding;
 using ERP.SharedKernel.Abstractions;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
@@ -534,19 +535,29 @@ public sealed class UserAdministration : IUserAdministration
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermissionDefinition>> ListPermissionsAsync(
-        CancellationToken cancellationToken = default) =>
-        await _context.Permissions
+        CancellationToken cancellationToken = default)
+    {
+        List<Permission> all = await _context.Permissions
             .AsNoTracking()
             .OrderBy(permission => permission.Module)
             .ThenBy(permission => permission.Resource)
             .ThenBy(permission => permission.Verb)
-            .Select(permission => new PermissionDefinition(
-                permission.Code,
-                permission.Module,
-                permission.Resource,
-                permission.Verb.ToString().ToLowerInvariant(),
-                permission.Description))
             .ToListAsync(cancellationToken);
+
+        // Only those something checks: a tick that does nothing is worse than none.
+        return
+        [
+            .. all
+                .Where(permission => PermissionCatalogue.Offers(
+                    permission.Module, permission.Resource, permission.Verb))
+                .Select(permission => new PermissionDefinition(
+                    permission.Code,
+                    permission.Module,
+                    permission.Resource,
+                    permission.Verb.ToString().ToLowerInvariant(),
+                    permission.Description)),
+        ];
+    }
 
     /// <summary>
     /// Gives a user exactly the chosen branches, across the tenant's firms, by difference:

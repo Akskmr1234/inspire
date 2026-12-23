@@ -47,6 +47,17 @@ public sealed record CreatePurchaseOrderCommand(
     string? ReferenceNumber = null,
     string? Narration = null) : ICommand<PurchaseOrderResponse>, ITransactional;
 
+/// <summary>Corrects a draft order, keeping its number.</summary>
+/// <param name="PurchaseOrderId">The order.</param>
+/// <param name="Changes">The order as it should be: header, lines and charges, in full.</param>
+/// <remarks>
+/// Only a draft. A confirmed order is one the supplier was sent, and purchases and receipt
+/// notes count against its lines: it is closed, and entered again.
+/// </remarks>
+public sealed record UpdatePurchaseOrderCommand(
+    Guid PurchaseOrderId, CreatePurchaseOrderCommand Changes)
+    : ICommand<PurchaseOrderResponse>, ITransactional;
+
 /// <summary>Confirms a draft order, so purchases may be raised from it.</summary>
 /// <param name="PurchaseOrderId">The order.</param>
 public sealed record ConfirmPurchaseOrderCommand(Guid PurchaseOrderId)
@@ -201,6 +212,9 @@ public sealed record PurchaseOrderSummary(
 /// <param name="Taxable">What the line comes to before tax.</param>
 /// <param name="Tax">The tax expected on it.</param>
 /// <param name="Components">That tax, head by head.</param>
+/// <param name="NotedQuantity">
+/// How much of what is still owed has come in on receipt notes waiting to be billed.
+/// </param>
 public sealed record PurchaseOrderLineDetail(
     Guid PurchaseOrderLineId,
     int LineNumber,
@@ -213,7 +227,8 @@ public sealed record PurchaseOrderLineDetail(
     decimal Discount,
     decimal Taxable,
     decimal Tax,
-    IReadOnlyList<PurchaseInvoiceLineTaxDetail> Components);
+    IReadOnlyList<PurchaseInvoiceLineTaxDetail> Components,
+    decimal NotedQuantity = 0m);
 
 /// <summary>An order in full.</summary>
 /// <param name="Header">Its number, status and figures.</param>
@@ -289,6 +304,18 @@ public sealed class CreatePurchaseOrderCommandValidator
                 .InclusiveBetween(0m, 100m)
                 .WithMessage("A tax rate runs from 0 to 100 per cent.");
         });
+    }
+}
+
+/// <summary>Validates <see cref="UpdatePurchaseOrderCommand"/>.</summary>
+public sealed class UpdatePurchaseOrderCommandValidator
+    : AbstractValidator<UpdatePurchaseOrderCommand>
+{
+    /// <summary>Initialises a new instance of the <see cref="UpdatePurchaseOrderCommandValidator"/> class.</summary>
+    public UpdatePurchaseOrderCommandValidator()
+    {
+        RuleFor(c => c.PurchaseOrderId).NotEqual(Guid.Empty);
+        RuleFor(c => c.Changes).NotNull().SetValidator(new CreatePurchaseOrderCommandValidator());
     }
 }
 

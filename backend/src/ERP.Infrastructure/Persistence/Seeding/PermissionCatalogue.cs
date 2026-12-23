@@ -21,131 +21,162 @@ namespace ERP.Infrastructure.Persistence.Seeding;
 /// </remarks>
 internal static class PermissionCatalogue
 {
-    /// <summary>Every verb, for resources where the full set applies.</summary>
-    private static readonly PermissionVerb[] AllVerbs =
-    [
-        PermissionVerb.View,
-        PermissionVerb.Create,
-        PermissionVerb.Edit,
-        PermissionVerb.Delete,
-        PermissionVerb.Approve,
-        PermissionVerb.Print,
-        PermissionVerb.Export,
-    ];
+    private const PermissionVerb View = PermissionVerb.View;
+    private const PermissionVerb Create = PermissionVerb.Create;
+    private const PermissionVerb Edit = PermissionVerb.Edit;
+    private const PermissionVerb Delete = PermissionVerb.Delete;
+    private const PermissionVerb Approve = PermissionVerb.Approve;
+    private const PermissionVerb Print = PermissionVerb.Print;
+    private const PermissionVerb Export = PermissionVerb.Export;
 
-    private static readonly PermissionVerb[] ReadOnly =
-    [
-        PermissionVerb.View,
-        PermissionVerb.Print,
-        PermissionVerb.Export,
-    ];
+    /// <summary>Every verb: what a role that works a module in full is granted.</summary>
+    private static readonly PermissionVerb[] AllVerbs = [View, Create, Edit, Delete, Approve, Print, Export];
 
-    private static readonly PermissionVerb[] MasterData =
-    [
-        PermissionVerb.View,
-        PermissionVerb.Create,
-        PermissionVerb.Edit,
-        PermissionVerb.Delete,
-        PermissionVerb.Export,
-    ];
+    private static readonly PermissionVerb[] ReadOnly = [View, Print, Export];
+
+    /// <summary>A master is withdrawn rather than deleted, which is an edit.</summary>
+    private static readonly PermissionVerb[] MasterData = [View, Create, Edit, Print, Export];
+
+    /// <summary>A document that is raised, corrected and cancelled: cancelling is its delete.</summary>
+    private static readonly PermissionVerb[] Document = [View, Create, Edit, Delete, Print, Export];
+
+    /// <summary>
+    /// A stock document: raised and cancelled, never corrected. Approve posts a draft
+    /// somebody else entered; whoever may raise one may post it.
+    /// </summary>
+    private static readonly PermissionVerb[] StockDocument = [View, Create, Delete, Approve, Print, Export];
 
     /// <summary>
     /// The resources the platform knows about, with the verbs each supports.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Every verb here is checked somewhere: by an endpoint, by a menu entry, or - for
+    /// Print and Export, which take away nothing the reader cannot already see - by the
+    /// screen that offers them. One that nothing checks is a tick in the role editor that
+    /// does nothing, which an administrator can only find out by trusting it. A test holds
+    /// the two together.
+    /// </para>
+    /// <para>
     /// Verb sets differ by resource on purpose. A report cannot be approved, and a
-    /// posted voucher cannot be edited in the way a master record can, so granting
-    /// every verb everywhere would create permissions that mean nothing and invite
-    /// an administrator to grant something the software will never check.
+    /// stock document is cancelled rather than corrected.
+    /// </para>
     /// </remarks>
     internal static IReadOnlyList<ResourceDefinition> Resources { get; } =
     [
         // ---------------------------------------------------------- platform
-        new("platform", "tenant", ReadOnly, "The tenant's own registration and subscription"),
-        new("platform", "firm", MasterData, "Firms"),
-        new("platform", "branch", MasterData, "Branches and stock locations"),
-        new("platform", "financial-year", MasterData, "Financial years"),
-        new("platform", "user", MasterData, "Users"),
-        new("platform", "role", MasterData, "Roles and their permissions"),
-        new("platform", "permission", ReadOnly, "The permission catalogue"),
-        new("platform", "menu", MasterData, "The dynamic menu tree"),
-        new("platform", "setting", [PermissionVerb.View, PermissionVerb.Edit], "System settings"),
+        new("platform", "firm", [View, Create, Edit, Delete], "Firms, importing into them (edit) and erasing their data (delete)"),
+        new("platform", "branch", [View, Create, Edit], "Branches"),
+        new("platform", "financial-year", [Create, Edit], "Financial years"),
+        new("platform", "user", [View, Create, Edit], "Users"),
+        new("platform", "role", [View, Create, Edit, Delete], "Roles and what they may do"),
+        new("platform", "menu", [View, Create, Edit, Delete], "The menu"),
+        new("platform", "setting", [Edit], "Settings, which everybody may read"),
         new("platform", "audit-log", ReadOnly, "The audit trail"),
-        new("platform", "numbering-series", MasterData, "Document numbering series"),
+        new("platform", "numbering-series", [Edit], "Document numbering"),
 
         // ---------------------------------------------------------- accounting
-        new("accounting", "account-group", MasterData, "Account groups"),
-        new("accounting", "ledger", MasterData, "Ledgers and the chart of accounts"),
-        new("accounting", "sub-ledger", MasterData, "Customers, suppliers, and employees as sub-ledgers"),
-        new("accounting", "additional-ledger", MasterData, "Additional charge ledgers"),
+        new("accounting", "account-group", [Create, Edit], "Account groups"),
+        new("accounting", "ledger", MasterData, "Ledgers, employees, agents and the chart of accounts"),
+        new("accounting", "additional-ledger", [Create], "Additional charges on documents: adding, changing and removing them"),
         new("accounting", "voucher", AllVerbs, "Receipts, payments, journals, and contras"),
-        new("accounting", "opening-balance", MasterData, "Opening balances"),
-        new("accounting", "cheque", AllVerbs, "Cheque and post-dated cheque management"),
-        new("accounting", "bill-allocation", [PermissionVerb.View, PermissionVerb.Edit], "Bill-wise settlement"),
-        new("accounting", "currency", MasterData, "Currencies and exchange rates"),
-        new("accounting", "report", ReadOnly, "Accounting reports"),
+        new("accounting", "cheque", [Edit], "Cheques: depositing, clearing, bouncing and stopping them"),
+        new("accounting", "report", ReadOnly, "Accounting reports, with cost and profit"),
 
         // ---------------------------------------------------------- inventory
-        new("inventory", "product", MasterData, "The product master"),
+        new("inventory", "product", MasterData, "Products and tax rates"),
         new("inventory", "category", MasterData, "Categories, sub-classes, and brands"),
         new("inventory", "unit", MasterData, "Units of measurement"),
-        new("inventory", "warehouse", MasterData, "Warehouses, racks, and bins"),
-        new("inventory", "batch", [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit, PermissionVerb.Export], "Batches and expiry"),
-        new("inventory", "serial-number", [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit, PermissionVerb.Export], "Serial numbers and warranties"),
-        new("inventory", "stock-adjustment", AllVerbs, "Stock adjustments and damaged stock"),
-        new("inventory", "stock-transfer", AllVerbs, "Stock transfers between locations"),
-        new("inventory", "physical-stock", AllVerbs, "Physical stock verification"),
-        new("inventory", "report", ReadOnly, "Inventory reports"),
+        new("inventory", "warehouse", MasterData, "Warehouses"),
+        new("inventory", "batch", [Edit], "Batches: correcting their dates and selling rates"),
+        new("inventory", "serial-number", ReadOnly, "The register of serial numbers"),
+        new("inventory", "stock-adjustment", StockDocument, "Opening stock, receipts, issues, adjustments, counts and damaged stock"),
+        new("inventory", "stock-transfer", AllVerbs, "Stock transfer requests between locations"),
+        new("inventory", "report", ReadOnly, "Inventory reports, with cost"),
 
         // ---------------------------------------------------------- sales
-        new("sales", "quotation", AllVerbs, "Sales quotations"),
-        new("sales", "order", AllVerbs, "Sales orders"),
-        new("sales", "delivery-note", AllVerbs, "Delivery notes"),
+        new("sales", "quotation", Document, "Sales quotations"),
+        new("sales", "order", Document, "Sales orders"),
+        new("sales", "delivery-note", StockDocument, "Delivery notes"),
         new("sales", "invoice", AllVerbs, "Sales invoices"),
-        new("sales", "return", AllVerbs, "Sales returns"),
-        new("sales", "customer", MasterData, "Customers"),
-        new("sales", "loyalty", [PermissionVerb.View, PermissionVerb.Edit], "Loyalty points and privilege cards"),
-        new("sales", "discount", [PermissionVerb.View, PermissionVerb.Edit], "Discounts on a document"),
-        new("sales", "report", ReadOnly, "Sales reports"),
+        new("sales", "return", Document, "Sales returns"),
+        new("sales", "customer", MasterData, "Customers, countries, areas and routes"),
+        new("sales", "report", ReadOnly, "The sales report"),
         new(
             "sales",
             "all-documents",
-            [PermissionVerb.View],
+            [View],
             "Sales documents other users entered; without it a user sees only their own"),
         new(
             "sales",
             "pos",
-            [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Approve],
+            [View, Create, Approve],
             "Point of sale: open the counter (view), open and close one's own shift (create), close the day (approve)"),
 
         // ---------------------------------------------------------- purchase
-        new("purchase", "requisition", AllVerbs, "Purchase requisitions"),
-        new("purchase", "order", AllVerbs, "Purchase orders"),
-        new("purchase", "goods-receipt", AllVerbs, "Goods receipts"),
+        new("purchase", "order", Document, "Purchase orders"),
+        new("purchase", "goods-receipt", StockDocument, "Receipt notes"),
         new("purchase", "invoice", AllVerbs, "Purchase invoices"),
-        new("purchase", "return", AllVerbs, "Purchase returns"),
+        new("purchase", "return", Document, "Purchase returns"),
         new("purchase", "supplier", MasterData, "Suppliers"),
-        new("purchase", "report", ReadOnly, "Purchase reports"),
+        new("purchase", "report", ReadOnly, "The purchase report"),
 
         // ---------------------------------------------------------- manufacturing
         new("manufacturing", "bom", MasterData, "Bills of materials"),
-        new("manufacturing", "production", AllVerbs, "Production entries"),
-        new("manufacturing", "report", ReadOnly, "Manufacturing reports"),
+        new("manufacturing", "production", StockDocument, "Production entries"),
 
         // ---------------------------------------------------------- service
-        new("service", "job-card", AllVerbs, "Service job cards"),
-        new("service", "estimate", AllVerbs, "Service estimates"),
-        new("service", "invoice", AllVerbs, "Service invoices"),
+        new("service", "job-card", Document, "Service job cards"),
         new("service", "rma", AllVerbs, "Return merchandise authorisations"),
-        new("service", "technician", MasterData, "Technicians and service centres"),
-        new("service", "report", ReadOnly, "Service reports"),
 
         // ---------------------------------------------------------- cross-cutting
-        new("reporting", "report-definition", MasterData, "The dynamic report builder"),
-        new("reporting", "dashboard", MasterData, "Dashboards and widgets"),
-        new("printing", "template", MasterData, "Print designer templates"),
-        new("workflow", "definition", MasterData, "Workflow definitions"),
+        new("reporting", "dashboard", [Create, Delete], "Dashboards everybody sees: arranging and removing them"),
+        new("printing", "template", [View, Edit], "Print layouts"),
     ];
+
+    /// <summary>
+    /// Resources earlier versions listed for work the system does not have, or that is done
+    /// under another right. A database that seeded them keeps the rows, and the role editor
+    /// leaves them out.
+    /// </summary>
+    internal static IReadOnlySet<string> RetiredResources { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "platform:tenant",
+        "platform:permission",
+        "accounting:sub-ledger",
+        "accounting:opening-balance",
+        "accounting:bill-allocation",
+        "accounting:currency",
+        "inventory:physical-stock",
+        "sales:loyalty",
+        "sales:discount",
+        "purchase:requisition",
+        "manufacturing:report",
+        "service:estimate",
+        "service:invoice",
+        "service:technician",
+        "service:report",
+        "reporting:report-definition",
+        "workflow:definition",
+    };
+
+    /// <summary>Whether a permission in the database is one to offer in the role editor.</summary>
+    /// <param name="module">Its module.</param>
+    /// <param name="resource">Its resource.</param>
+    /// <param name="verb">Its verb.</param>
+    /// <returns>
+    /// True for one something checks, and for one an administrator added for something of
+    /// their own; false for one an earlier version seeded that nothing ever checked.
+    /// </returns>
+    internal static bool Offers(string module, string resource, PermissionVerb verb)
+    {
+        ResourceDefinition? known = Resources.FirstOrDefault(
+            definition => definition.Module == module && definition.Resource == resource);
+
+        return known is null
+            ? !RetiredResources.Contains($"{module}:{resource}")
+            : known.Verbs.Contains(verb);
+    }
 
     /// <summary>
     /// The seeded roles from the specification, and what each may do.
@@ -176,7 +207,7 @@ internal static class PermissionCatalogue
             GrantsEverything: false,
             Grants:
             [
-                new("platform", ["firm", "branch", "financial-year", "user", "role", "menu", "setting", "numbering-series", "audit-log", "permission"], AllVerbs),
+                new("platform", ["firm", "branch", "financial-year", "user", "role", "menu", "setting", "numbering-series", "audit-log"], AllVerbs),
                 new("accounting", null, AllVerbs),
                 new("inventory", null, AllVerbs),
                 new("sales", null, AllVerbs),
@@ -185,7 +216,6 @@ internal static class PermissionCatalogue
                 new("service", null, AllVerbs),
                 new("reporting", null, AllVerbs),
                 new("printing", null, AllVerbs),
-                new("workflow", null, AllVerbs),
             ]),
 
         new(
@@ -198,14 +228,14 @@ internal static class PermissionCatalogue
 
                 // The people of their branches: added and changed, and given the staff's
                 // roles - Sales Executive, Store Keeper, Accountant - but never deleted.
-                new("platform", ["user"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit]),
-                new("accounting", ["voucher", "cheque", "bill-allocation", "report"], AllVerbs),
-                new("accounting", ["ledger", "sub-ledger"], ReadOnly),
+                new("platform", ["user"], [View, Create, Edit]),
+                new("accounting", ["voucher", "cheque", "report"], AllVerbs),
+                new("accounting", ["ledger"], ReadOnly),
                 new("inventory", null, AllVerbs),
                 new("sales", null, AllVerbs),
                 new("purchase", null, AllVerbs),
+                new("manufacturing", null, AllVerbs),
                 new("service", null, AllVerbs),
-                new("reporting", ["dashboard"], ReadOnly),
             ]),
 
         new(
@@ -217,9 +247,7 @@ internal static class PermissionCatalogue
                 new("accounting", null, AllVerbs),
                 new("sales", ["invoice", "return", "customer", "report", "all-documents"], ReadOnly),
                 new("purchase", ["invoice", "return", "supplier", "report"], ReadOnly),
-                new("service", ["invoice", "report"], ReadOnly),
-                new("inventory", ["report"], ReadOnly),
-                new("reporting", ["dashboard"], ReadOnly),
+                new("inventory", ["report", "serial-number"], ReadOnly),
             ]),
 
         new(
@@ -231,20 +259,22 @@ internal static class PermissionCatalogue
                 // No Approve and no Delete: a salesperson who can approve their own
                 // invoice defeats the point of an approval step, and one who can
                 // delete a document can erase the evidence of a mistake.
-                new("sales", ["quotation", "order", "delivery-note", "invoice", "customer", "loyalty"],
-                    [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit, PermissionVerb.Print]),
-                new("sales", ["report"], [PermissionVerb.View, PermissionVerb.Print]),
+                new("sales", ["quotation", "order", "delivery-note", "invoice", "return", "customer"],
+                    [View, Create, Edit, Print]),
+
+                // Their own sales, and nothing of what the goods cost.
+                new("sales", ["report"], [View, Print]),
 
                 // A cashier opens and closes their own shift; closing the day is a manager's.
-                new("sales", ["pos"], [PermissionVerb.View, PermissionVerb.Create]),
-                new("inventory", ["product", "batch", "serial-number"], [PermissionVerb.View]),
-                new("service", ["job-card"], [PermissionVerb.View, PermissionVerb.Create]),
+                new("sales", ["pos"], [View, Create]),
+                new("inventory", ["product", "serial-number"], [View]),
+                new("service", ["job-card"], [View, Create]),
 
                 // What a bill is raised against: the godown it leaves from, and the cash
                 // and bank accounts a payment is received into. Read only - and no
                 // stock valuation, which would show the cost.
-                new("inventory", ["warehouse"], [PermissionVerb.View]),
-                new("accounting", ["ledger"], [PermissionVerb.View]),
+                new("inventory", ["warehouse"], [View]),
+                new("accounting", ["ledger"], [View]),
             ]),
 
         new(
@@ -254,16 +284,16 @@ internal static class PermissionCatalogue
             Grants:
             [
                 // The counter itself, and their own shift; no Approve, which closes the day.
-                new("sales", ["pos"], [PermissionVerb.View, PermissionVerb.Create]),
+                new("sales", ["pos"], [View, Create]),
 
-                // The bill the counter raises, and reprinting it. Only their own bills: no
-                // all-documents, no edit and no delete.
-                new("sales", ["invoice"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Print]),
-                new("sales", ["customer"], [PermissionVerb.View]),
+                // The bill the counter raises and the refund it gives, and reprinting them.
+                // Only their own: no all-documents, no edit and no delete.
+                new("sales", ["invoice", "return"], [View, Create, Print]),
+                new("sales", ["customer"], [View]),
 
                 // What is sold, from where, and the cash and bank accounts it is paid into.
-                new("inventory", ["product", "batch", "serial-number", "warehouse"], [PermissionVerb.View]),
-                new("accounting", ["ledger"], [PermissionVerb.View]),
+                new("inventory", ["product", "serial-number", "warehouse"], [View]),
+                new("accounting", ["ledger"], [View]),
             ],
             Menus: [PosMenuCode]),
 
@@ -273,13 +303,17 @@ internal static class PermissionCatalogue
             GrantsEverything: false,
             Grants:
             [
-                new("inventory", ["stock-adjustment", "stock-transfer", "physical-stock"],
-                    [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Edit, PermissionVerb.Print]),
-                new("inventory", ["product", "category", "unit", "warehouse", "batch", "serial-number"],
-                    [PermissionVerb.View]),
+                new("inventory", ["stock-adjustment", "stock-transfer"], [View, Create, Edit, Print]),
+                new("inventory", ["product", "category", "unit", "warehouse", "serial-number"], [View]),
+                new("inventory", ["batch"], [Edit]),
                 new("inventory", ["report"], ReadOnly),
-                new("purchase", ["goods-receipt"], [PermissionVerb.View, PermissionVerb.Create, PermissionVerb.Print]),
-                new("sales", ["delivery-note", "all-documents"], [PermissionVerb.View, PermissionVerb.Print]),
+
+                // What comes in from suppliers, goes out to customers and is made in between.
+                new("purchase", ["goods-receipt"], [View, Create, Print]),
+                new("sales", ["delivery-note"], [View, Create, Print]),
+                new("sales", ["all-documents"], [View]),
+                new("manufacturing", ["production"], [View, Create, Print]),
+                new("manufacturing", ["bom"], [View]),
             ]),
     ];
 

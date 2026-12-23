@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Domain.Accounting;
 using FluentValidation;
 
 namespace ERP.Application.Sales;
@@ -75,6 +76,9 @@ public sealed record CustomerProfile(
 /// </param>
 /// <param name="OpeningBalance">What they already owed when the system was taken on.</param>
 /// <param name="Profile">Where they are, and their other numbers.</param>
+/// <param name="OpeningSide">
+/// Credit where they had paid in advance instead. Omit where they owed it.
+/// </param>
 /// <remarks>
 /// A customer is a sub-ledger, which is what section 7.1 calls it and what the rest of the
 /// system already assumes: an invoice is billed to a ledger, a receipt settles against one,
@@ -90,7 +94,8 @@ public sealed record CreateCustomerCommand(
     CustomerTaxDetails? TaxDetails = null,
     Guid? AccountGroupId = null,
     decimal OpeningBalance = 0m,
-    CustomerProfile? Profile = null) : ICommand<CustomerResponse>, ITransactional, INamesMaster
+    CustomerProfile? Profile = null,
+    EntrySide? OpeningSide = null) : ICommand<CustomerResponse>, ITransactional, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => NamedMaster.Ledger;
@@ -113,6 +118,7 @@ public sealed record CreateCustomerCommand(
 /// <param name="OpeningBalance">
 /// What they owed when the books were taken on, corrected. Omit to leave it as it is.
 /// </param>
+/// <param name="OpeningSide">Which side it is on, corrected. Omit to leave it as it is.</param>
 /// <remarks>
 /// The code is not among these. It is what a firm's own records and any imported history
 /// refer to a customer by, and renaming it silently would leave both pointing at nothing.
@@ -125,7 +131,8 @@ public sealed record UpdateCustomerCommand(
     CustomerTerms? Terms = null,
     CustomerTaxDetails? TaxDetails = null,
     CustomerProfile? Profile = null,
-    decimal? OpeningBalance = null) : ICommand<CustomerResponse>, ITransactional, INamesMaster
+    decimal? OpeningBalance = null,
+    EntrySide? OpeningSide = null) : ICommand<CustomerResponse>, ITransactional, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => NamedMaster.Ledger;
@@ -171,6 +178,7 @@ public sealed record GetCustomerQuery(Guid CustomerId) : IQuery<CustomerResponse
 /// <param name="IsActive">Whether they may be billed.</param>
 /// <param name="Profile">Where they are, and their other numbers.</param>
 /// <param name="IsPrimary">Whether this is the firm's Primary customer.</param>
+/// <param name="OpeningSide">Debit where they owed it, credit where they had paid in advance.</param>
 public sealed record CustomerResponse(
     Guid CustomerId,
     string Code,
@@ -183,7 +191,8 @@ public sealed record CustomerResponse(
     decimal OpeningBalance,
     bool IsActive,
     CustomerProfile Profile,
-    bool IsPrimary = false);
+    bool IsPrimary = false,
+    EntrySide OpeningSide = EntrySide.Debit);
 
 /// <summary>Validates <see cref="CreateCustomerCommand"/>.</summary>
 public sealed class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCommand>
@@ -202,8 +211,10 @@ public sealed class CreateCustomerCommandValidator : AbstractValidator<CreateCus
         RuleFor(c => c.OpeningBalance)
             .GreaterThanOrEqualTo(0m)
             .WithMessage(
-                "An opening balance is entered as a positive amount. A customer in credit "
-                + "is a payable, not a negative receivable.");
+                "An opening balance is entered as a positive amount. One a customer had paid "
+                + "in advance is entered on the credit side.");
+
+        RuleFor(c => c.OpeningSide).IsInEnum();
 
         Include(new CustomerDetailsValidator<CreateCustomerCommand>(
             c => c.Contact, c => c.Terms, c => c.TaxDetails));
@@ -229,6 +240,8 @@ public sealed class UpdateCustomerCommandValidator : AbstractValidator<UpdateCus
             .GreaterThanOrEqualTo(0m)
             .When(c => c.OpeningBalance is not null)
             .WithMessage("An opening balance is entered as a positive amount.");
+
+        RuleFor(c => c.OpeningSide).IsInEnum();
     }
 }
 

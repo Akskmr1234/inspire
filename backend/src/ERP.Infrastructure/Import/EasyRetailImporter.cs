@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using ERP.Application;
+using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Accounting.Ledgers;
 using ERP.Application.Inventory.Stock;
@@ -44,6 +46,27 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
 
     // The name EasyRetail gives a "nothing chosen" category, brand or lookup value.
     private const string Placeholder = "primary";
+
+    // The batch goods with no batch in EasyRetail are kept in, on a product tracked in batches.
+    private const string UnnamedBatch = "PRIMARY";
+
+    // How finely a unit that is measured rather than counted is measured: grams of a kilo.
+    private const int MeasuredDecimalPlaces = 3;
+
+    /// <summary>Units that are measured rather than counted, by the names shops give them.</summary>
+    /// <remarks>
+    /// EasyRetail takes any quantity in any unit, so its export does not say which: a metre
+    /// brought across as whole numbers only could not be sold by the half.
+    /// </remarks>
+    private static readonly HashSet<string> MeasuredUnits = new(StringComparer.Ordinal)
+    {
+        "kg", "kgs", "kilo", "kilos", "kilogram", "kilograms", "g", "gm", "gms", "gram", "grams",
+        "ton", "tons", "tonne", "tonnes", "lb", "lbs", "pound", "pounds",
+        "m", "mtr", "mtrs", "meter", "meters", "metre", "metres", "cm", "centimeter", "centimetre",
+        "ft", "foot", "feet", "inch", "inches", "yard", "yards", "yd", "yds",
+        "sqm", "sqmtr", "sqft", "sqfeet", "squaremeter", "squaremetre", "squarefeet",
+        "l", "ltr", "ltrs", "liter", "liters", "litre", "litres", "ml",
+    };
 
     /// <summary>EasyRetail's group names, read as Inspire's seeded group codes.</summary>
     private static readonly Dictionary<string, string> KnownGroups = new(StringComparer.Ordinal)
@@ -105,22 +128,26 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly ISender _sender;
+    private readonly IUnitOfWork _unitOfWork;
 
     /// <summary>Initialises a new instance of the <see cref="EasyRetailImporter"/> class.</summary>
     /// <param name="db">The database context.</param>
     /// <param name="tenantContext">The ambient tenant and firm.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="sender">The request dispatcher, for posting opening stock.</param>
+    /// <param name="unitOfWork">The unit of work, for the transaction a batch of stock goes in under.</param>
     public EasyRetailImporter(
         ErpDbContext db,
         ITenantContext tenantContext,
         IClock clock,
-        ISender sender)
+        ISender sender,
+        IUnitOfWork unitOfWork)
     {
         _db = db;
         _tenantContext = tenantContext;
         _clock = clock;
         _sender = sender;
+        _unitOfWork = unitOfWork;
     }
 
     /// <inheritdoc />
@@ -616,9 +643,13 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
                 ? units.Find(u => u.Id.Value == baseId)
                 : null;
 
+            int decimalPlaces = MeasuredUnits.Contains(Normalise(name)) || MeasuredUnits.Contains(Normalise(shortName))
+                ? MeasuredDecimalPlaces
+                : 0;
+
             Result<UnitOfMeasure> created = baseUnit is { IsBaseUnit: true } && source.Factor > 0m
-                ? UnitOfMeasure.CreateDerived(baseUnit, code, name, source.Factor, shortName)
-                : UnitOfMeasure.CreateBase(firm.TenantId, firm.Id, code, name, shortName);
+                ? UnitOfMeasure.CreateDerived(baseUnit, code, name, source.Factor, shortName, decimalPlaces)
+                : UnitOfMeasure.CreateBase(firm.TenantId, firm.Id, code, name, shortName, decimalPlaces);
 
             if (created.IsFailure)
             {
@@ -1034,7 +1065,9 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
 
         foreach (ErLedger source in request.Ledgers)
         {
-            decimal balance = Math.Round(source.Balance, 2, MidpointRounding.AwayFromZero);
+            // To the firm's own smallest unit: a dinar has a thousand fils, not a hundred.
+            decimal balance = Math.Round(
+                source.Balance, firm.BaseCurrency.DecimalPlaces, MidpointRounding.AwayFromZero);
 
             if (links.Find("ledger", Key(source.Id)) is { } ledgerId && ledgers.ContainsKey(ledgerId))
             {
@@ -1043,7 +1076,7 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
             else if (balance != 0m)
             {
                 unlinked += balance;
-                tally.Warn($"Ledger '{source.Name}' has a balance of {balance.ToString("N2", CultureInfo.InvariantCulture)} but was not imported; it is included in the difference.");
+                tally.Warn($"Ledger '{source.Name}' has a balance of {balance.ToString($"N{firm.BaseCurrency.DecimalPlaces}", CultureInfo.InvariantCulture)} but was not imported; it is included in the difference.");
             }
         }
 
@@ -1092,7 +1125,7 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
         if (difference != 0m)
         {
             tally.Warn(
-                $"EasyRetail's opening balances were out by {Math.Abs(difference).ToString("N2", CultureInfo.InvariantCulture)} "
+                $"EasyRetail's opening balances were out by {Math.Abs(difference).ToString($"N{firm.BaseCurrency.DecimalPlaces}", CultureInfo.InvariantCulture)} "
                 + $"{(difference > 0m ? "on the credit side" : "on the debit side")}{(unlinked != 0m ? ", with the ledgers not imported" : string.Empty)}. "
                 + "The difference is on the ledger 'Opening balance difference' for an accountant to clear.");
         }
@@ -1161,6 +1194,25 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // One warehouse posted and the next refused would leave the first one's stock here
+        // with nothing to say where it came from, and running the step again would bring it
+        // in twice. A batch goes in whole, links and all, or not at all.
+        return await _unitOfWork.ExecuteInTransactionAsync(
+            async token =>
+            {
+                Result<ImportStepResult> entered = await EnterStockAsync(request, token);
+
+                return entered.IsSuccess
+                    ? entered
+                    : throw new TransactionRollbackException(entered, entered.Error.Code);
+            },
+            cancellationToken);
+    }
+
+    private async Task<Result<ImportStepResult>> EnterStockAsync(
+        ImportStockRequest request,
+        CancellationToken cancellationToken)
+    {
         Result<Firm> found = await FirmAsync(cancellationToken);
 
         if (found.IsFailure)
@@ -1176,12 +1228,17 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
             .AsNoTracking()
             .Where(product => product.FirmId == firm.Id)
             .ToDictionaryAsync(product => product.Id.Value, cancellationToken);
+        Dictionary<UnitOfMeasureId, UnitOfMeasure> units = await _db.UnitsOfMeasure
+            .Where(unit => unit.FirmId == firm.Id)
+            .ToDictionaryAsync(unit => unit.Id, cancellationToken);
         Guid? defaultWarehouse = await _db.Warehouses
             .Where(warehouse => warehouse.FirmId == firm.Id && warehouse.IsDefault)
             .Select(warehouse => (Guid?)warehouse.Id.Value)
             .FirstOrDefaultAsync(cancellationToken);
 
         int negative = 0;
+        int unplaced = 0;
+        Dictionary<UnitOfMeasure, decimal> refined = [];
         Dictionary<Guid, List<(string Key, StockDocumentLineInput Line)>> byWarehouse = [];
 
         foreach (ErStock row in request.Rows)
@@ -1205,6 +1262,7 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
                 || !products.TryGetValue(productId, out Product? product)
                 || !product.IsStocked)
             {
+                unplaced++;
                 tally.Skipped++;
                 continue;
             }
@@ -1223,10 +1281,25 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
                 byWarehouse[warehouseId.Value] = lines;
             }
 
+            if (units.TryGetValue(product.StockUnitId, out UnitOfMeasure? unit)
+                && unit.EnsurePrecision(row.Quantity).IsFailure)
+            {
+                Refine(unit, row.Quantity);
+                refined[unit] = row.Quantity;
+            }
+
+            // Its own batch, on a product this firm tracks in batches. "Primary", or no name
+            // at all, is EasyRetail's way of saying none, and those goods are kept as one.
+            string? batch = product.TracksBatches
+                ? Value(row.Batch, Batch.MaximumNumberLength)?.ToUpperInvariant() ?? UnnamedBatch
+                : null;
+
             // EasyRetail can hold one product twice in a warehouse - under its "Primary"
-            // batch and under none - and a document takes a product once, so the two
-            // quantities become one line.
-            int same = lines.FindIndex(line => line.Line.ProductId == productId);
+            // batch and under none - and goods not told apart here are one line, so the two
+            // quantities become one.
+            int same = lines.FindIndex(line =>
+                line.Line.ProductId == productId
+                && string.Equals(line.Line.BatchNumber, batch, StringComparison.Ordinal));
 
             if (same >= 0)
             {
@@ -1239,7 +1312,8 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
             lines.Add((key, new StockDocumentLineInput(
                 productId,
                 row.Quantity,
-                Rate: Positive(row.Cost) > 0m ? Positive(row.Cost) : product.Rates.Cost)));
+                Rate: Positive(row.Cost) > 0m ? Positive(row.Cost) : product.Rates.Cost,
+                BatchNumber: batch)));
         }
 
         if (negative > 0)
@@ -1247,9 +1321,25 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
             tally.Warn($"{negative} stock quantities were zero or below in EasyRetail - more was sold than was recorded in - and were left out.");
         }
 
+        if (unplaced > 0)
+        {
+            tally.Warn($"{unplaced} stock quantities were left out because their product was not imported, or is not kept in stock here.");
+        }
+
+        foreach ((UnitOfMeasure unit, decimal quantity) in refined)
+        {
+            tally.Warn(
+                $"Unit '{unit.Name}' now takes {unit.DecimalPlaces.ToString(CultureInfo.InvariantCulture)} "
+                + $"decimal {(unit.DecimalPlaces == 1 ? "place" : "places")}: "
+                + $"EasyRetail holds stock such as {quantity.ToString("0.####", CultureInfo.InvariantCulture)} of it.");
+        }
+
+        // Before the documents are entered, which read how finely their units measure.
+        await _db.SaveChangesAsync(cancellationToken);
+
         foreach ((Guid warehouseId, List<(string Key, StockDocumentLineInput Line)> lines) in byWarehouse)
         {
-            Result<CreateStockDocumentResponse> posted = await _sender.Send(
+            Result<CreateStockDocumentResponse> posted = await SendAsync(
                 new CreateStockDocumentCommand(
                     StockDocumentType.OpeningStock,
                     request.AsAt,
@@ -1257,7 +1347,9 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
                     [.. lines.Where(line => line.Line.Quantity > 0m).Select(line => line.Line)],
                     ReferenceNumber: "EASYRETAIL",
                     Narration: "Opening stock imported from EasyRetail",
-                    PostImmediately: true),
+                    PostImmediately: true,
+                    // A product no longer sold still has what is left of it on the shelf.
+                    AllowWithdrawn: true),
                 cancellationToken);
 
             if (posted.IsFailure)
@@ -1277,6 +1369,35 @@ public sealed class EasyRetailImporter : IEasyRetailImporter
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result.Success(tally.Result());
+    }
+
+    /// <summary>Sends a stock document into this step's transaction, and hands back its refusal.</summary>
+    private async Task<Result<CreateStockDocumentResponse>> SendAsync(
+        CreateStockDocumentCommand command,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _sender.Send(command, cancellationToken);
+        }
+        catch (TransactionRollbackException rollback)
+            when (rollback.Response is Result<CreateStockDocumentResponse> refused)
+        {
+            return refused;
+        }
+    }
+
+    /// <summary>Has a unit measured as finely as a quantity already held in it.</summary>
+    private static void Refine(UnitOfMeasure unit, decimal quantity)
+    {
+        int places = unit.DecimalPlaces;
+
+        while (places < UnitOfMeasure.MaximumDecimalPlaces && decimal.Round(quantity, places) != quantity)
+        {
+            places++;
+        }
+
+        unit.Revise(unit.Name, unit.Symbol, places, unit.ConversionFactor);
     }
 
     private async Task<Result<Firm>> FirmAsync(CancellationToken cancellationToken)

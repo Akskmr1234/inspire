@@ -2,6 +2,7 @@ import { useState } from 'react';
 export { PageTabs } from '@/components/PageTabs';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataGrid, type GridColumn } from '@/components/DataGrid';
 import { ReportFrame } from '@/components/ReportFrame';
@@ -16,6 +17,8 @@ import {
   StockDocumentType,
   type StockHistoryRow,
 } from '@/lib/stock';
+import { today as currentDay } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The history of stock corrections, line by line: what the system held before, what
@@ -34,7 +37,7 @@ export function StockHistoryTable({
   const { t } = useTranslation();
   const godownsOn = useGodownsOn();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
   const [warehouseId, setWarehouseId] = useState('');
@@ -49,24 +52,23 @@ export function StockHistoryTable({
     queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
   });
 
-  const quantity = (value: number): string =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-
   const columns: readonly GridColumn<StockHistoryRow>[] = [
     { key: 'date', header: t('stock.date'), value: (row) => row.date },
     {
       key: 'number',
       header: t('stock.number'),
       value: (row) => row.number,
+      // The document behind the line: who entered it, the units it names, and Cancel.
       render: (row) => (
-        <span
+        <Link
+          to={`/inventory/stock?open=${row.documentId}`}
           className={clsx(
-            row.status === StockDocumentStatus.cancelled &&
-              'text-ink-subtle line-through',
+            'cell-link',
+            row.status === StockDocumentStatus.cancelled && 'line-through',
           )}
         >
           {row.number}
-        </span>
+        </Link>
       ),
     },
     {
@@ -94,14 +96,14 @@ export function StockHistoryTable({
       header: t('history.previous'),
       value: (row) => row.previousQuantity,
       numeric: true,
-      render: (row) => quantity(row.previousQuantity),
+      render: (row) => quantityText(row.previousQuantity),
     },
     {
       key: 'actual',
       header: t('history.actual'),
       value: (row) => row.actualQuantity,
       numeric: true,
-      render: (row) => quantity(row.actualQuantity),
+      render: (row) => quantityText(row.actualQuantity),
     },
     {
       key: 'adjusted',
@@ -116,7 +118,7 @@ export function StockHistoryTable({
           )}
         >
           {row.adjustedQuantity > 0 ? '+' : ''}
-          {quantity(row.adjustedQuantity)} {row.stockUnitCode}
+          {quantityText(row.adjustedQuantity)} {row.stockUnitCode}
         </span>
       ),
     },
@@ -149,7 +151,7 @@ export function StockHistoryTable({
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
       <label className="field">
@@ -158,7 +160,7 @@ export function StockHistoryTable({
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
       <label className={godownsOn ? 'field' : 'hidden'}>
@@ -167,7 +169,6 @@ export function StockHistoryTable({
           value={warehouseId}
           onChange={setWarehouseId}
           clearable
-          size="sm"
           label={t('stock.warehouse')}
           placeholder={t('stock.allWarehouses')}
           options={(warehouses.data ?? [])

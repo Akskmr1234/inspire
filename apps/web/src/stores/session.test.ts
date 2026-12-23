@@ -1,4 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/i18n';
 import { useSession } from './session';
 import * as api from '@/lib/api';
 
@@ -14,7 +15,8 @@ vi.mock('@/lib/api', async () => {
 
 beforeEach(() => {
   api.clearSession();
-  useSession.setState({ status: 'unknown', mustChangePassword: false });
+  sessionStorage.clear();
+  useSession.setState({ status: 'unknown', lapsed: false, mustChangePassword: false });
   vi.mocked(api.restoreSession).mockResolvedValue(true);
 });
 
@@ -108,7 +110,12 @@ it('takes the theme off when the person signs out, for whoever signs in next', a
 /** A token naming the firms and branches it lets its holder work in. */
 function tokenFor(firms: readonly string[], branches: readonly string[]): string {
   const payload = btoa(
-    JSON.stringify({ sub: 'user', firm_id: firms, branch_id: branches }),
+    JSON.stringify({
+      sub: 'user',
+      unique_name: 'user-name',
+      firm_id: firms,
+      branch_id: branches,
+    }),
   )
     .replace(/=+$/, '')
     .replace(/\+/g, '-')
@@ -155,4 +162,112 @@ it('opens the firm whose code the person signed in with, in a branch they may wo
   expect(useSession.getState().status).toBe('signedIn');
   expect(api.currentFirmId()).toBe('firm-strt');
   expect(api.currentBranchId()).toBe('branch-strt');
+});
+
+describe('while the server is out of reach', () => {
+  const away = new api.ApiError(0, 'Http.Unreachable', 'Could not reach the server.');
+
+  afterEach(() => {
+    vi.mocked(api.restoreSession).mockReset().mockResolvedValue(true);
+    vi.mocked(api.fetchPermissions).mockReset().mockResolvedValue(['*']);
+  });
+
+  it('nobody is signed out, and the session is there once it is back', async () => {
+    vi.mocked(api.restoreSession).mockRejectedValueOnce(away);
+    await useSession.getState().restore();
+    expect(useSession.getState().status).toBe('unreachable');
+
+    await useSession.getState().restore();
+    expect(useSession.getState().status).toBe('signedIn');
+  });
+
+  it('nobody is let in with no rights for want of knowing them', async () => {
+    vi.mocked(api.fetchPermissions).mockRejectedValueOnce(away);
+    await useSession.getState().restore();
+    expect(useSession.getState().status).toBe('unreachable');
+  });
+
+  it('a refusal to say what they may do is still an answer', async () => {
+    vi.mocked(api.fetchPermissions).mockRejectedValueOnce(
+      new api.ApiError(403, 'Auth.PasswordChangeRequired', 'Change it first.'),
+    );
+    await useSession.getState().restore();
+
+    expect(useSession.getState().status).toBe('signedIn');
+    expect(useSession.getState().can('sales:invoice:create')).toBe(false);
+  });
+});
+
+describe('a session that ends under a screen that is open', () => {
+  /** What the server answers a sign-in with. */
+  const signsIn = (firms: readonly string[]): api.AuthenticationResponse => ({
+    accessToken: tokenFor(firms, ['branch-1', 'branch-2']),
+    refreshToken: 'test',
+    displayName: 'Test user',
+    expiresAtUtc: '2099-01-01T00:00:00Z',
+    mustChangePassword: false,
+  });
+
+  /** Has the server refuse the session, as it would whatever is asked for next. */
+  async function refused(): Promise<void> {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
+    await api.request('/inventory/brands').catch(() => undefined);
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(api.fetchPermissions).mockResolvedValue(['*']);
+    api.setSession(signsIn(['firm-1', 'firm-2']), 'CO');
+    useSession.setState({ status: 'signedIn', tenantCode: 'CO' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks the person to sign in again, and keeps them where they were', async () => {
+    api.chooseFirm('firm-2', 'branch-2');
+    await refused();
+    expect(useSession.getState()).toMatchObject({ status: 'signedIn', lapsed: true });
+
+    // Their default is firm 1; what is on the screen is firm 2's all the same.
+    localStorage.setItem(
+      'erp.default.user',
+      JSON.stringify({ firmId: 'firm-1', branchId: 'branch-1' }),
+    );
+    const login = vi.spyOn(api, 'login').mockImplementation(async () => {
+      const auth = signsIn(['firm-1', 'firm-2']);
+      api.setSession(auth, 'CO');
+      return auth;
+    });
+    await useSession.getState().signInAgain('secret');
+
+    expect(login).toHaveBeenCalledWith('user-name', 'secret', 'CO');
+    expect(useSession.getState()).toMatchObject({ status: 'signedIn', lapsed: false });
+    expect([api.currentFirmId(), api.currentBranchId()]).toEqual(['firm-2', 'branch-2']);
+  });
+
+  it('asks again at the next refusal where the question was put away', async () => {
+    await refused();
+    useSession.getState().dismissLapse();
+    expect(useSession.getState().lapsed).toBe(false);
+
+    await refused();
+    expect(useSession.getState().lapsed).toBe(true);
+  });
+
+  it('asks nobody who is not signed in', async () => {
+    useSession.setState({ status: 'signedOut' });
+    await refused();
+    expect(useSession.getState().lapsed).toBe(false);
+  });
+
+  it('is over for good once they sign out instead', async () => {
+    await refused();
+    await useSession.getState().signOut();
+    expect(useSession.getState()).toMatchObject({ status: 'signedOut', lapsed: false });
+  });
 });

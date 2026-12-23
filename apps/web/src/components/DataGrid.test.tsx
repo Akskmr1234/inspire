@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import { blobText, setMatchingMedia, objectUrls } from '@/test/setup';
 import { DataGrid, pageWindow, type GridColumn } from '@/components/DataGrid';
+import { ApiError } from '@/lib/api';
+import { saveGridLayout } from '@/lib/grid';
 import { useSession } from '@/stores/session';
 
 /*
@@ -439,6 +441,63 @@ describe('the footer', () => {
   });
 });
 
+describe('on its way to a printer', () => {
+  const many: readonly Row[] = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index),
+    code: `C-${String(index).padStart(3, '0')}`,
+    name: `Party ${String(index)}`,
+    amount: index,
+  }));
+  const goes = (moment: 'beforeprint' | 'afterprint'): void => {
+    act(() => {
+      window.dispatchEvent(new Event(moment));
+    });
+  };
+
+  it('has every row of the list, not the page of it on screen', () => {
+    render(
+      <DataGrid
+        gridKey="test"
+        rows={many}
+        columns={columns}
+        rowKey={(row) => row.id}
+        pageSize={25}
+      />,
+    );
+    expect(screen.queryByText('C-059')).toBeNull();
+
+    goes('beforeprint');
+    expect(screen.getByText('C-059')).toBeTruthy();
+    expect(screen.getByText('60 records')).toBeTruthy();
+
+    goes('afterprint');
+    expect(screen.queryByText('C-059')).toBeNull();
+    expect(screen.getByText(/1–25 of 60/)).toBeTruthy();
+  });
+
+  it('says what the list was narrowed by, which its boxes do not', () => {
+    render(
+      <DataGrid
+        gridKey="test"
+        rows={many}
+        columns={columns}
+        rowKey={(row) => row.id}
+        filters={
+          <label>
+            <input type="checkbox" checked readOnly /> Include withdrawn
+          </label>
+        }
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Search…'), { target: { value: 'Party 5' } });
+
+    goes('beforeprint');
+    expect(document.querySelector('.print-scope')?.textContent).toBe(
+      'Search: Party 5 · Include withdrawn',
+    );
+  });
+});
+
 describe('the page window', () => {
   it('draws every page while they fit', () => {
     expect(pageWindow(1, 5)).toEqual([1, 2, 3, 4, 5]);
@@ -562,6 +621,26 @@ describe('keeping an arrangement', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'Save layout' })).toBeNull();
+  });
+
+  it('says so when the arrangement could not be kept, and leaves it open', async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveGridLayout).mockRejectedValueOnce(
+      new ApiError(0, 'Http.Unreachable', 'You are offline.'),
+    );
+    render(grid());
+
+    await openOptions(user);
+    await user.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The list layout was not saved: You are offline.',
+    );
+    expect(screen.queryByText('Layout saved')).toBeNull();
+
+    await openOptions(user);
+    await user.click(await screen.findByRole('button', { name: 'Save layout' }));
+    expect(await screen.findByText('Layout saved')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   /*

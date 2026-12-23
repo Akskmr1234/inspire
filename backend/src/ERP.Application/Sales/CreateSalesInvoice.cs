@@ -7,7 +7,7 @@ namespace ERP.Application.Sales;
 
 /// <summary>One product on an invoice being entered.</summary>
 /// <param name="ProductId">The product sold.</param>
-/// <param name="Quantity">How many, in the unit named.</param>
+/// <param name="Quantity">How many are charged for, in the unit named.</param>
 /// <param name="Rate">What one of them goes for.</param>
 /// <param name="TaxPercentage">
 /// The rate tax is charged at. Supplied per line rather than read from the product master,
@@ -18,6 +18,10 @@ namespace ERP.Application.Sales;
 /// <param name="BatchId">The batch sold, where the product is batched.</param>
 /// <param name="BatchNumber">The same batch by its number, for a caller that has not got its id.</param>
 /// <param name="SerialNumbers">The units sold, where the product is serialised.</param>
+/// <param name="FreeQuantity">
+/// How many go with them for nothing, in the same unit. They leave stock with the rest,
+/// and a line may be free altogether.
+/// </param>
 public sealed record SalesInvoiceLineInput(
     Guid ProductId,
     decimal Quantity,
@@ -27,7 +31,8 @@ public sealed record SalesInvoiceLineInput(
     decimal Discount = 0m,
     Guid? BatchId = null,
     string? BatchNumber = null,
-    IReadOnlyList<string>? SerialNumbers = null);
+    IReadOnlyList<string>? SerialNumbers = null,
+    decimal FreeQuantity = 0m);
 
 /// <summary>One charge carried beside the goods.</summary>
 /// <param name="LedgerId">The account it posts to, from the firm's charge matrix.</param>
@@ -59,10 +64,12 @@ public sealed record SalesInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// </param>
 /// <param name="AmountReceived">
 /// What the customer paid with the sale. Posting raises the receipt for it against the
-/// sale's own bill. Zero, the default, leaves the whole of it on account.
+/// sale's own bill. Zero, the default, leaves the whole of it on account. On a return it is
+/// what was handed back, and posting raises the payment for it.
 /// </param>
 /// <param name="ReceivedIntoLedgerId">
-/// The cash or bank account the payment went into. Required when anything was paid.
+/// The cash or bank account the payment went into, or a refund came out of. Required when
+/// anything was paid.
 /// </param>
 /// <param name="PaymentReference">The payment's own reference: an online transaction ID.</param>
 /// <param name="PaidInFull">
@@ -86,6 +93,14 @@ public sealed record SalesInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// <param name="RouteId">The route the sale was made on, for reports by route.</param>
 /// <param name="DriverLedgerId">The employee who drove the goods out, where the firm records it.</param>
 /// <param name="AgentLedgerId">The agent who brought the sale in, where the firm records it.</param>
+/// <param name="SalesOrderId">
+/// The order the sale was loaded from. What the sale carries comes off what the order still
+/// has outstanding. Ignored on a correction, which keeps the order the sale already names.
+/// </param>
+/// <param name="DeliveryNoteId">
+/// The delivery note the sale was loaded from. The goods went with the note, so posting bills
+/// them and moves nothing. Ignored on a correction, as the order is.
+/// </param>
 /// <remarks>
 /// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
 /// own - so an invoice can be corrected while it is being typed, and a mistake found at
@@ -118,7 +133,9 @@ public sealed record CreateSalesInvoiceCommand(
     Guid? AreaId = null,
     Guid? RouteId = null,
     Guid? DriverLedgerId = null,
-    Guid? AgentLedgerId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
+    Guid? AgentLedgerId = null,
+    Guid? SalesOrderId = null,
+    Guid? DeliveryNoteId = null) : ICommand<SalesInvoiceResponse>, ITransactional;
 
 /// <summary>An invoice as it now stands.</summary>
 /// <param name="SalesInvoiceId">The invoice.</param>
@@ -194,6 +211,16 @@ public sealed class CreateSalesInvoiceCommandValidator
             .InclusiveBetween(0m, SalesInvoice.MaximumRoundTo)
             .WithMessage($"A total is rounded to a unit from 0 to {SalesInvoice.MaximumRoundTo:0}.");
 
+        RuleFor(c => c.SalesOrderId)
+            .Null()
+            .When(c => c.Kind == SalesDocumentKind.Return)
+            .WithMessage("A return is not raised from an order.");
+
+        RuleFor(c => c.DeliveryNoteId)
+            .Null()
+            .When(c => c.Kind == SalesDocumentKind.Return)
+            .WithMessage("A return brings goods back; it cannot bill a delivery note.");
+
         RuleFor(c => c.Lines)
             .NotEmpty()
             .WithMessage("An invoice needs at least one line.");
@@ -205,8 +232,12 @@ public sealed class CreateSalesInvoiceCommandValidator
                 .WithMessage("Each line must name a product.");
 
             line.RuleFor(l => l.Quantity)
-                .GreaterThan(0m)
+                .Must((l, quantity) => quantity >= 0m && quantity + l.FreeQuantity > 0m)
                 .WithMessage("A sales line must be for a positive quantity.");
+
+            line.RuleFor(l => l.FreeQuantity)
+                .GreaterThanOrEqualTo(0m)
+                .WithMessage("A free quantity cannot be negative.");
 
             line.RuleFor(l => l.Rate)
                 .GreaterThanOrEqualTo(0m)

@@ -263,7 +263,9 @@ function QuickCreate({
         }}
       >
         {save.isError && (
-          <p className="alert-error">{save.error.detail || save.error.code}</p>
+          <p role="alert" className="alert-error">
+            {save.error.detail || save.error.code}
+          </p>
         )}
 
         <div className="form-grid">
@@ -350,7 +352,7 @@ function QuickCreate({
 
         <div className="form-actions">
           <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>
-          <button type="submit" disabled={!ready} className="btn-primary btn-sm">
+          <button type="submit" disabled={!ready} className="btn-primary">
             {save.isPending ? t('common.saving') : t('masters.add')}
           </button>
         </div>

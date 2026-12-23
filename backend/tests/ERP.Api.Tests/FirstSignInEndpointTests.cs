@@ -102,6 +102,42 @@ public sealed class FirstSignInEndpointTests
     }
 
     [Fact]
+    public async Task The_password_given_cannot_come_back_as_the_users_own()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        string given = $"G-{tag}!";
+
+        (await admin.PostAsJsonAsync(Users, new
+        {
+            UserName = $"same{tag}",
+            Password = given,
+            RoleIds = new[] { await RoleAsync(admin, tag) },
+        })).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        HttpClient user = await _factory.CreateAuthenticatedClientAsync($"same{tag}", given);
+
+        // At the first sign-in, whoever set the starting password still knows it.
+        HttpResponseMessage kept = await user.PostAsJsonAsync(
+            "/api/v1/auth/complete-profile",
+            new CompleteProfileRequest("Same", "Again", $"same{tag}@example.com", given, given));
+        kept.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await kept.Content.ReadAsStringAsync()).ShouldContain("different from the current one");
+
+        // And when changing it later.
+        HttpResponseMessage changed = await user.PostAsJsonAsync(
+            "/api/v1/auth/change-password",
+            new { currentPassword = given, newPassword = given });
+        changed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await changed.Content.ReadAsStringAsync()).ShouldContain("different from the current one");
+
+        // Another one is taken.
+        (await user.PostAsJsonAsync("/api/v1/auth/change-password", new { currentPassword = given, newPassword = $"M-{tag}!" }))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await ApiFactory.SignInAsync(_factory.CreateClient(), $"same{tag}", $"M-{tag}!");
+    }
+
+    [Fact]
     public async Task An_email_address_another_user_has_is_refused()
     {
         HttpClient admin = await _factory.CreateAuthenticatedClientAsync();

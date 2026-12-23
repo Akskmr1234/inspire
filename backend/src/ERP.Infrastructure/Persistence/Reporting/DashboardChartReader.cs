@@ -80,8 +80,10 @@ public sealed class DashboardChartReader : IDashboardChartReader
 
         if (access.Sales)
         {
-            (daily, modes) = await ReadRecentSalesAsync(firmId, dailyStart, periodStart, asAt, cancellationToken);
-            (products, categories) = await ReadBestSellersAsync(firmId, periodStart, asAt, cancellationToken);
+            (daily, modes) = await ReadRecentSalesAsync(
+                firmId, dailyStart, periodStart, asAt, access.SalesEnteredBy, cancellationToken);
+            (products, categories) = await ReadBestSellersAsync(
+                firmId, periodStart, asAt, access.SalesEnteredBy, cancellationToken);
         }
 
         if (access.Sales && access.Employees)
@@ -176,6 +178,7 @@ public sealed class DashboardChartReader : IDashboardChartReader
             DateOnly dailyStart,
             DateOnly periodStart,
             DateOnly asAt,
+            UserId? enteredBy,
             CancellationToken cancellationToken)
     {
         DateOnly from = Earlier(dailyStart, periodStart);
@@ -183,7 +186,10 @@ public sealed class DashboardChartReader : IDashboardChartReader
         TransactionReport report = await _reports.ReadAsync(
             firmId,
             new GetTransactionReportQuery(
-                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Bill),
+                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Bill)
+            {
+                EnteredBy = enteredBy,
+            },
             cancellationToken);
 
         List<SalesInvoiceId> ids =
@@ -196,21 +202,24 @@ public sealed class DashboardChartReader : IDashboardChartReader
             .Select(invoice => new { invoice.Id, invoice.Date, invoice.PaymentMode })
             .ToDictionaryAsync(invoice => invoice.Id.Value, cancellationToken);
 
-        List<(DateOnly Date, SalesPaymentMode Mode, decimal Total)> sold =
+        // A return's row counts no bill: what is counted is what was sold, as on the tiles.
+        List<(DateOnly Date, SalesPaymentMode Mode, decimal Total, int Bills)> sold =
         [
             .. report.Rows
-                .Select(row => (Bill: Guid.Parse(row.Key, CultureInfo.InvariantCulture), row.Total))
+                .Select(row => (Bill: Guid.Parse(row.Key, CultureInfo.InvariantCulture), row.Total, row.Bills))
                 .Where(row => bills.ContainsKey(row.Bill))
-                .Select(row => (bills[row.Bill].Date, bills[row.Bill].PaymentMode, row.Total)),
+                .Select(row => (bills[row.Bill].Date, bills[row.Bill].PaymentMode, row.Total, row.Bills)),
         ];
 
-        ILookup<DateOnly, decimal> byDay = sold.ToLookup(bill => bill.Date, bill => bill.Total);
+        ILookup<DateOnly, (decimal Total, int Bills)> byDay =
+            sold.ToLookup(bill => bill.Date, bill => (bill.Total, bill.Bills));
         List<DailySalesPoint> daily = [];
 
         // Every day, the quiet ones too, for the same reason a trend keeps its empty months.
         for (DateOnly day = dailyStart; day <= asAt; day = day.AddDays(1))
         {
-            daily.Add(new DailySalesPoint(day, byDay[day].Sum(), byDay[day].Count()));
+            daily.Add(new DailySalesPoint(
+                day, byDay[day].Sum(bill => bill.Total), byDay[day].Sum(bill => bill.Bills)));
         }
 
         // In the order the modes are declared rather than by size, so each keeps its place
@@ -222,7 +231,7 @@ public sealed class DashboardChartReader : IDashboardChartReader
                 .GroupBy(bill => bill.Mode)
                 .OrderBy(group => group.Key)
                 .Select(group => new PaymentModeShare(
-                    group.Key, group.Sum(bill => bill.Total), group.Count())),
+                    group.Key, group.Sum(bill => bill.Total), group.Sum(bill => bill.Bills))),
         ];
 
         return (daily, modes);
@@ -243,12 +252,16 @@ public sealed class DashboardChartReader : IDashboardChartReader
             FirmId firmId,
             DateOnly from,
             DateOnly asAt,
+            UserId? enteredBy,
             CancellationToken cancellationToken)
     {
         TransactionReport report = await _reports.ReadAsync(
             firmId,
             new GetTransactionReportQuery(
-                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Item),
+                TransactionReportDocument.Sales, from, asAt, TransactionReportGrouping.Item)
+            {
+                EnteredBy = enteredBy,
+            },
             cancellationToken);
 
         List<RankedSales> products =
@@ -339,9 +352,15 @@ public sealed class DashboardChartReader : IDashboardChartReader
                 select new { month.Key.Year, month.Key.Month, Goods = month.Sum(row => row.Goods) })
             .ToListAsync(cancellationToken);
 
+        var firm = await _context.Firms.AsNoTracking()
+            .Where(row => row.Id == firmId)
+            .Select(row => new { row.BaseCurrency })
+            .FirstOrDefaultAsync(cancellationToken);
+        int places = (firm?.BaseCurrency ?? default).DecimalPlaces;
+
         return months.ToDictionary(
             month => MonthKey(new DateOnly(month.Year, month.Month, 1)),
-            month => Math.Round(month.Goods, 2, MidpointRounding.AwayFromZero),
+            month => Math.Round(month.Goods, places, MidpointRounding.AwayFromZero),
             StringComparer.Ordinal);
     }
 

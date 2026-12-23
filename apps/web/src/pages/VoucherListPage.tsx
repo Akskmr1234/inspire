@@ -2,14 +2,17 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { VoucherCancelDialog, VoucherPrintDialog } from '@/components/VoucherEditDialog';
+import { VoucherLink, VoucherReference } from '@/components/VoucherView';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { moneyAlways as money } from '@/lib/money';
 import {
+  isOpenToChange,
   KIND_PATH,
   listVouchers,
   TYPE_NAME,
@@ -19,14 +22,11 @@ import {
   type VoucherListLine,
 } from '@/lib/vouchers';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
+import { today } from '@/lib/dates';
+import { noRowsWords } from '@/lib/unread';
 
 const STATUS_NAME: Record<number, string> = { 1: 'Draft', 2: 'Posted', 3: 'Cancelled' };
 const STATUS_TONES: Record<number, StatusTone> = { 1: 'warn', 2: 'success', 3: 'danger' };
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function startOfMonth(): string {
   const now = new Date();
@@ -96,6 +96,8 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
     (kind === 'receipt' ? row.creditLedgers : row.debitLedgers) ?? '';
   const accountOf = (row: VoucherListLine): string =>
     (kind === 'receipt' ? row.debitLedgers : row.creditLedgers) ?? '';
+  const changeable = (row: VoucherListLine): boolean =>
+    isOpenToChange(row) && can('accounting:voucher:edit');
 
   const columns: readonly GridColumn<VoucherListLine>[] = [
     { key: 'date', header: t('reports.date'), value: (row) => row.date },
@@ -103,23 +105,32 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
       key: 'number',
       header: t('reports.voucherNo'),
       value: (row) => row.voucherNumber,
-      render: (row) => (
-        <button
-          type="button"
-          className="font-medium text-brand-700 hover:underline dark:text-brand-300"
-          onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
-        >
-          {row.voucherNumber}
-        </button>
-      ),
+      render: (row) =>
+        // One that cannot be changed opens to be read, not as a form that would be refused.
+        changeable(row) ? (
+          <button
+            type="button"
+            className="print-text font-medium text-brand-700 hover:underline dark:text-brand-300"
+            onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
+          >
+            {row.voucherNumber}
+          </button>
+        ) : (
+          <VoucherLink
+            voucherId={row.voucherId}
+            number={row.voucherNumber}
+            className="font-sans font-medium"
+          />
+        ),
     },
     {
       key: 'type',
+      yields: 2,
       header: t('reports.voucherType'),
       value: (row) => t(`voucherTypes.${TYPE_NAME[row.type] ?? 'Journal'}`),
     },
     { key: 'party', header: t(words.party), value: partyOf, wide: true },
-    { key: 'account', header: t(words.account), value: accountOf },
+    { key: 'account', yields: 3, header: t(words.account), value: accountOf },
     {
       key: 'amount',
       header: t('reports.amount'),
@@ -141,9 +152,12 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
     },
     {
       key: 'reference',
+      yields: 1,
       header: t('reports.reference'),
-      value: (row) => row.referenceNumber ?? '',
-      hiddenByDefault: true,
+      value: (row) => row.referenceNumber ?? row.origin?.number ?? '',
+      render: (row) => (
+        <VoucherReference reference={row.referenceNumber} origin={row.origin} />
+      ),
     },
     {
       key: 'narration',
@@ -157,19 +171,21 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
       value: () => '',
       render: (row) => (
         <div className="flex flex-nowrap justify-end gap-1">
-          {row.status !== VoucherStatus.cancelled && can('accounting:voucher:edit') && (
+          {changeable(row) && (
             <RowAction
               label={t('common.edit')}
               disabled={false}
               onClick={() => void navigate(`${KIND_PATH[kind]}/${row.voucherId}`)}
             />
           )}
-          <RowAction
-            label={t('printing.print')}
-            disabled={false}
-            onClick={() => setPrintingId(row.voucherId)}
-          />
-          {row.status !== VoucherStatus.cancelled && can('accounting:voucher:delete') && (
+          {can('accounting:voucher:print') && (
+            <RowAction
+              label={t('printing.print')}
+              disabled={false}
+              onClick={() => setPrintingId(row.voucherId)}
+            />
+          )}
+          {isOpenToChange(row) && can('accounting:voucher:delete') && (
             <RowAction
               label={t('common.cancel')}
               disabled={false}
@@ -223,16 +239,14 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
         </p>
       )}
 
-      {list.isError && (
-        <p className="alert-error">{list.error.detail || list.error.code}</p>
-      )}
+      <LoadFailed query={list} />
 
       <DataGrid
         gridKey={`voucher-list-${kind}`}
         rows={list.data?.vouchers ?? []}
         columns={columns}
         rowKey={(row) => row.voucherId}
-        emptyMessage={list.isPending ? t('common.loading') : t(words.none)}
+        emptyMessage={noRowsWords(t, list, t(words.none))}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -267,14 +281,10 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
         }
         actions={
           can('accounting:voucher:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
+            <GridAction
+              label={t(words.add)}
               onClick={() => void navigate(`${KIND_PATH[kind]}/new`)}
-            >
-              {t(words.add)}
-            </button>
+            />
           )
         }
       />

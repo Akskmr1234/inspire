@@ -5,8 +5,8 @@ import { PageHeading } from '@/components/PageHeading';
 import { Modal, ModalButton } from '@/components/Modal';
 import { Spinner } from '@/components/ReportFrame';
 import { request, type ApiError } from '@/lib/api';
-import { applyPrimaryDefaults } from '@/lib/primaryDefaults';
-import { useSettings } from '@/stores/settings';
+import { discardHeldSales } from '@/lib/heldSales';
+import { forgetClearedDefaults } from '@/lib/primaryDefaults';
 
 const Scope = { transactions: 1, everything: 2 } as const;
 type ScopeValue = (typeof Scope)[keyof typeof Scope];
@@ -46,21 +46,12 @@ export function DataResetPage(): React.JSX.Element {
     setConfirming(null);
     setDone(result);
 
-    // The defaults named masters that no longer exist; a picker pointing at nothing would
-    // show an empty choice that looks chosen. The Primary records are still there, so
-    // they become the defaults again.
-    if (result.scope === Scope.everything) {
-      useSettings.getState().update({
-        defaultCustomerId: '',
-        defaultSupplierId: '',
-        preferredWarehouseId: '',
-        defaultCategoryId: '',
-        defaultStockUnitId: '',
-        defaultBrandId: '',
-        primaryDefaultsApplied: false,
-      });
-      void applyPrimaryDefaults();
-    }
+    // A bill on hold here is a sale of the old books, with goods and batches that are gone.
+    discardHeldSales();
+
+    // The defaults named masters that no longer exist, and a new document would start with
+    // one. The Primary records are still there, so they become the defaults again.
+    if (result.scope === Scope.everything) void forgetClearedDefaults();
 
     // Everything on screen was read before the reset.
     void queryClient.invalidateQueries();
@@ -81,7 +72,7 @@ export function DataResetPage(): React.JSX.Element {
           </p>
           <p className="text-xs">
             {Object.entries(done.removed)
-              .map(([table, count]) => `${table.replaceAll('_', ' ')}: ${count}`)
+              .map(([kind, count]) => `${t(`dataReset.kinds.${kind}`)}: ${count}`)
               .join(' · ') || t('dataReset.nothingRemoved')}
           </p>
         </div>
@@ -89,7 +80,9 @@ export function DataResetPage(): React.JSX.Element {
 
       {preview.isPending && <Spinner />}
       {preview.isError && (
-        <p className="alert-error">{preview.error.detail || preview.error.code}</p>
+        <p role="alert" className="alert-error">
+          {preview.error.detail || preview.error.code}
+        </p>
       )}
 
       {preview.data && (
@@ -142,11 +135,11 @@ function ResetCard({
     <div className="panel flex flex-col gap-3">
       <h3 className="text-base font-semibold text-ink">{title}</h3>
       <p className="text-sm text-ink-muted">{body}</p>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+      <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
         {Object.entries(counts).map(([kind, count]) => (
-          <div key={kind} className="contents">
+          <div key={kind} className="flex justify-between gap-4">
             <dt className="text-ink-muted">{t(`dataReset.kinds.${kind}`)}</dt>
-            <dd className="text-end font-mono tabular-nums">{count}</dd>
+            <dd className="font-mono tabular-nums">{count}</dd>
           </div>
         ))}
       </dl>
@@ -204,7 +197,9 @@ function ConfirmDialog({
         className="field-input"
       />
       {reset.isError && (
-        <p className="alert-error">{reset.error.detail || reset.error.code}</p>
+        <p role="alert" className="alert-error">
+          {reset.error.detail || reset.error.code}
+        </p>
       )}
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>

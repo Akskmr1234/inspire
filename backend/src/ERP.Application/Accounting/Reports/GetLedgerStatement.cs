@@ -12,7 +12,16 @@ namespace ERP.Application.Accounting.Reports;
 /// <param name="LedgerId">The ledger to report on.</param>
 /// <param name="From">The first date included, inclusive.</param>
 /// <param name="To">The last date included, inclusive.</param>
-public sealed record GetLedgerStatementQuery(Guid LedgerId, DateOnly From, DateOnly To)
+/// <param name="CashOnly">
+/// Whether to keep to the vouchers that moved cash or bank money, which is what the cash
+/// flow statement counts. The rest of the account's postings are left out, and so is its
+/// balance brought forward: the running balance is of the lines shown.
+/// </param>
+public sealed record GetLedgerStatementQuery(
+    Guid LedgerId,
+    DateOnly From,
+    DateOnly To,
+    bool CashOnly = false)
     : IQuery<LedgerStatementResponse>;
 
 /// <summary>One posting on a statement of account.</summary>
@@ -108,6 +117,23 @@ public interface ILedgerStatementReader
         DateOnly from,
         DateOnly to,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the ledger's postings within a period that belong to a voucher which moved
+    /// cash or bank money, with no balance brought forward.
+    /// </summary>
+    /// <param name="ledgerId">The ledger.</param>
+    /// <param name="firmId">The firm, so a ledger from another firm cannot be read.</param>
+    /// <param name="from">The first date of the period.</param>
+    /// <param name="to">The last date of the period.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The ledger's details and postings, or <see langword="null"/> if it does not exist.</returns>
+    Task<LedgerStatementData?> ReadCashAsync(
+        LedgerId ledgerId,
+        FirmId firmId,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Raw statement data, before the running balance is accumulated.</summary>
@@ -181,9 +207,13 @@ public sealed class GetLedgerStatementQueryHandler
             return Result.Failure<LedgerStatementResponse>(firm.Error);
         }
 
-        LedgerStatementData? data = await _reader.ReadAsync(
-            LedgerId.From(request.LedgerId), firm.Value.Id,
-            request.From, request.To, cancellationToken);
+        LedgerId ledgerId = LedgerId.From(request.LedgerId);
+
+        LedgerStatementData? data = request.CashOnly
+            ? await _reader.ReadCashAsync(
+                ledgerId, firm.Value.Id, request.From, request.To, cancellationToken)
+            : await _reader.ReadAsync(
+                ledgerId, firm.Value.Id, request.From, request.To, cancellationToken);
 
         if (data is null)
         {

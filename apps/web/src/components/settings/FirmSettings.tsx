@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { IconPlus } from '@/components/icons';
 import { Modal, ModalButton } from '@/components/Modal';
 import { CheckField, SelectField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
@@ -10,7 +11,7 @@ import {
   type MasterCopyChoice,
 } from '@/components/settings/CopyMastersFields';
 import { SettingsCard } from '@/components/settings/SettingsSections';
-import { ApiError, currentFirmId } from '@/lib/api';
+import { currentFirmId, failureText, type ApiError } from '@/lib/api';
 import {
   copyMasters,
   createFirm,
@@ -21,6 +22,7 @@ import {
   type CopyMastersResult,
   type FirmSummary,
 } from '@/lib/firms';
+import { currencyOptions } from '@/lib/currencies';
 import { useSession } from '@/stores/session';
 
 /**
@@ -55,7 +57,7 @@ export function FirmSettings(): React.JSX.Element {
 
   return (
     <div className="grid grid-cols-1 gap-4">
-      <SettingsCard title={t('firms.title')} wide>
+      <SettingsCard title={t('firms.title')} right={null} wide>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-muted">{t('firms.hint')}</p>
           {companyAdministrator && (
@@ -64,7 +66,8 @@ export function FirmSettings(): React.JSX.Element {
               className="btn-primary btn-sm"
               onClick={() => setEditing('new')}
             >
-              + {t('firms.add')}
+              <IconPlus className="size-3.5" />
+              {t('firms.add')}
             </button>
           )}
         </div>
@@ -72,7 +75,9 @@ export function FirmSettings(): React.JSX.Element {
         {notice && <p className="alert-success">{notice}</p>}
         {warning && <p className="alert-warn">{warning}</p>}
         {firms.isError && (
-          <p className="alert-error">{firms.error.detail || firms.error.code}</p>
+          <p role="alert" className="alert-error">
+            {firms.error.detail || firms.error.code}
+          </p>
         )}
 
         {firms.isPending ? (
@@ -200,11 +205,6 @@ interface FirmSaved {
   readonly copyError?: string;
 }
 
-function errorText(cause: unknown): string {
-  if (cause instanceof ApiError) return cause.detail || cause.code;
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 /** Copying masters into a firm already made: to try again, or to bring more over later. */
 function CopyMastersDialog({
   firm,
@@ -247,7 +247,11 @@ function CopyMastersDialog({
         disabled={copy.isPending}
       />
 
-      {copy.isError && <p className="alert-error">{errorText(copy.error)}</p>}
+      {copy.isError && (
+        <p role="alert" className="alert-error">
+          {failureText(copy.error)}
+        </p>
+      )}
 
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.cancel')}</ModalButton>
@@ -283,7 +287,7 @@ function FirmDialog({
   readonly onClose: () => void;
   readonly onSaved: (outcome: FirmSaved, created: boolean) => void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [code, setCode] = useState(firm?.code ?? '');
   const [name, setName] = useState(firm?.name ?? '');
   const [nameArabic, setNameArabic] = useState(firm?.nameArabic ?? '');
@@ -296,6 +300,10 @@ function FirmDialog({
     chosen: [],
   });
   const copying = copyChoice.fromFirmId !== '';
+  const currencies = useMemo(
+    () => currencyOptions(i18n.language, currency),
+    [i18n.language, currency],
+  );
 
   const save = useMutation<FirmSaved, ApiError>({
     mutationFn: async () => {
@@ -322,7 +330,7 @@ function FirmDialog({
         });
         return { saved, copy };
       } catch (cause) {
-        return { saved, copyError: errorText(cause) };
+        return { saved, copyError: failureText(cause) };
       }
     },
     onSuccess: (outcome) => onSaved(outcome, firm === null),
@@ -357,13 +365,13 @@ function FirmDialog({
           dir="rtl"
           maxLength={200}
         />
-        <TextField
+        <SelectField
           label={t('firms.currency')}
           value={currency}
           onChange={setCurrency}
+          options={currencies}
           disabled={firm !== null}
           required
-          maxLength={3}
           hint={t('firms.fixedHint')}
         />
         <TextField
@@ -389,7 +397,11 @@ function FirmDialog({
         )}
       </div>
 
-      {!firm && <p className="text-xs text-ink-muted">{t('firms.setUpHint')}</p>}
+      {!firm && (
+        <p className="text-xs text-ink-muted" role="status">
+          {save.isPending ? t('firms.settingUp') : t('firms.setUpHint')}
+        </p>
+      )}
 
       {!firm && firms.length > 0 && (
         <div className="rounded-xl border border-line p-3">
@@ -409,7 +421,9 @@ function FirmDialog({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">

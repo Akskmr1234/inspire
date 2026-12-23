@@ -114,6 +114,10 @@ public sealed class AccountingReportsController : ApiControllerBase
     /// <param name="ledgerId">The ledger to report on.</param>
     /// <param name="from">The first date included, inclusive.</param>
     /// <param name="to">The last date included, inclusive.</param>
+    /// <param name="cashOnly">
+    /// Keeps to the vouchers that moved cash or bank money: the postings behind an account's
+    /// line on the cash flow statement.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The postings with a running balance.</returns>
     /// <remarks>
@@ -133,10 +137,11 @@ public sealed class AccountingReportsController : ApiControllerBase
         Guid ledgerId,
         [FromQuery] DateOnly from,
         [FromQuery] DateOnly to,
+        [FromQuery] bool cashOnly,
         CancellationToken cancellationToken)
     {
         Result<LedgerStatementResponse> result = await _sender.Send(
-            new GetLedgerStatementQuery(ledgerId, from, to), cancellationToken);
+            new GetLedgerStatementQuery(ledgerId, from, to, cashOnly), cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }

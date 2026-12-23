@@ -1,3 +1,4 @@
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { isHeldForApproval, type EditRequestSummary } from '@/lib/approvals';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -94,7 +95,9 @@ export function VoucherEditDialog({
     >
       {(voucher.isPending || ledgers.isPending) && <Spinner />}
       {voucher.isError && (
-        <p className="alert-error">{voucher.error.detail || voucher.error.code}</p>
+        <p role="alert" className="alert-error">
+          {voucher.error.detail || voucher.error.code}
+        </p>
       )}
       {voucher.data && ledgers.data && (
         <VoucherForm
@@ -120,6 +123,7 @@ function VoucherForm({
   readonly onSaved: (message: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const { round: roundMoney } = useBookCurrency();
 
   const [date, setDate] = useState(voucher.date);
   const [reference, setReference] = useState(voucher.referenceNumber ?? '');
@@ -154,8 +158,8 @@ function VoucherForm({
       else credit += parse(line.amount);
     }
 
-    return { debit, credit, difference: Math.round((debit - credit) * 100) / 100 };
-  }, [lines]);
+    return { debit, credit, difference: roundMoney(debit - credit) };
+  }, [lines, roundMoney]);
 
   const usable = lines.filter((line) => line.ledgerId !== '' && parse(line.amount) > 0);
   const canSave = usable.length >= 2 && totals.difference === 0 && totals.debit > 0;
@@ -333,7 +337,7 @@ function VoucherForm({
               {t('vouchers.balanced')}
             </span>
           ) : (
-            <span className="font-semibold text-red-600">
+            <span className="font-semibold text-red-600 dark:text-red-400">
               {totals.difference > 0
                 ? t('vouchers.differenceDebit', {
                     amount: moneyAlways(totals.difference),
@@ -359,7 +363,9 @@ function VoucherForm({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">
@@ -422,7 +428,9 @@ export function VoucherCancelDialog({
         />
       </label>
       {cancel.isError && (
-        <p className="alert-error">{cancel.error.detail || cancel.error.code}</p>
+        <p role="alert" className="alert-error">
+          {cancel.error.detail || cancel.error.code}
+        </p>
       )}
       <div className="form-actions">
         <ModalButton onClick={onClose}>{t('common.close')}</ModalButton>
@@ -460,7 +468,9 @@ export function VoucherPrintDialog({
     <Modal title={voucher.data?.number ?? '…'} size="fullscreen" onClose={onClose}>
       {(voucher.isPending || ledgers.isPending) && <Spinner />}
       {voucher.isError && (
-        <p className="alert-error">{voucher.error.detail || voucher.error.code}</p>
+        <p role="alert" className="alert-error">
+          {voucher.error.detail || voucher.error.code}
+        </p>
       )}
       {voucher.data && ledgers.data && (
         <PrintCenter

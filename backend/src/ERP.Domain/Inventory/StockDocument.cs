@@ -306,7 +306,8 @@ public sealed class StockDocument
     /// Section 10's auto-generation, kept to the documents that bring goods in from
     /// outside. A physical verification is deliberately excluded: somebody counting a
     /// shelf is reading a number off a carton, and generating one for them would file
-    /// the count against a batch that exists nowhere but here.
+    /// the count against a batch that exists nowhere but here. A production run is
+    /// included, for what it makes: those goods have never had a lot before.
     /// </remarks>
     /// <remarks>
     /// Not simply the documents that carry a rate, though it was once the same list. A
@@ -317,7 +318,7 @@ public sealed class StockDocument
     public bool GeneratesBatchNumbers =>
         Type is StockDocumentType.OpeningStock or StockDocumentType.MaterialReceipt
             or StockDocumentType.StockAdjustment or StockDocumentType.PurchaseReceipt
-            or StockDocumentType.ReceiptNote;
+            or StockDocumentType.ReceiptNote or StockDocumentType.Production;
 
     /// <summary>
     /// Gets a value indicating whether a line quantity may be negative.
@@ -522,7 +523,7 @@ public sealed class StockDocument
         {
             return Result.Failure<StockDocumentLine>(Error.Validation(
                 "StockDocument.QuantityNegative",
-                $"A {Type} line must be for a positive quantity. Use the opposite " +
+                $"Every line of this {Type.InWords()} must be for a positive quantity. Use the opposite " +
                 $"document type rather than a negative quantity."));
         }
 
@@ -539,7 +540,7 @@ public sealed class StockDocument
         {
             return Result.Failure<StockDocumentLine>(Error.Validation(
                 "StockDocument.RateNotAllowed",
-                $"A {Type} is valued at what the goods already cost, so a rate " +
+                $"This {Type.InWords()} is valued at what the goods already cost, so a rate " +
                 $"cannot be given."));
         }
 
@@ -798,10 +799,21 @@ public sealed class StockDocument
                 $"Batch '{batch.Number}' is a batch of another product."));
         }
 
-        return batch.FirmId != FirmId
-            ? Result.Failure(Error.Validation(
+        if (batch.FirmId != FirmId)
+        {
+            return Result.Failure(Error.Validation(
                 "StockDocument.BatchNotInFirm",
-                $"Batch '{batch.Number}' belongs to another firm."))
+                $"Batch '{batch.Number}' belongs to another firm."));
+        }
+
+        // A delivery is a sale whose bill comes later, so what a sale may not draw on it
+        // may not either, and this is where the goods leave. Every other document may move
+        // expired goods: that is how they are written off, sent back or put aside.
+        return Type == StockDocumentType.DeliveryNote && batch.HasExpiredBy(Date)
+            ? Result.Failure(Error.BusinessRule(
+                "StockDocument.BatchExpired",
+                $"Batch '{batch.Number}' of '{product.Code}' expired on "
+                + $"{batch.ExpiresOn:yyyy-MM-dd} and cannot be delivered on {Date:yyyy-MM-dd}."))
             : Result.Success();
     }
 
@@ -844,7 +856,13 @@ public sealed class StockDocument
             return Result.Success();
         }
 
-        decimal units = Math.Abs(stockQuantity);
+        // A count says how many are on the shelf, and the units it names are the ones found
+        // or missing - which is the difference, not the count, and is only known when the
+        // count posts. Naming the one handset missing from a shelf counted at nothing is
+        // the ordinary case, so the quantity is not what limits the numbers here.
+        decimal units = Type == StockDocumentType.PhysicalVerification
+            ? decimal.MaxValue
+            : Math.Abs(stockQuantity);
 
         if (units != decimal.Truncate(units))
         {

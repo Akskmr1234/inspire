@@ -21,7 +21,8 @@ namespace ERP.Application.Accounting.Vouchers;
 /// <param name="BillReferences">
 /// The bills this line raises or settles, for a posting against a bill-wise ledger.
 /// Supplied, they must account for the whole line; omitted, the posting simply moves
-/// the party's balance without touching any bill.
+/// the party's balance without touching any bill - except that correcting a voucher goes on
+/// settling what it had, where an empty list says it settles nothing any more.
 /// </param>
 /// <param name="Cheques">
 /// The cheques changing hands on this line. Supplied, they must account for the
@@ -427,6 +428,9 @@ public sealed class CreateVoucherCommandHandler
 
         bool wasPosted = voucher.Status == VoucherStatus.Posted;
 
+        IReadOnlyList<VoucherBillReferencePoster.EarlierSettlement> earlier =
+            await _billReferences.ReadSettledAsync(voucher.Id, cancellationToken);
+
         if (wasPosted)
         {
             string reason = string.IsNullOrWhiteSpace(request.Reason)
@@ -510,6 +514,11 @@ public sealed class CreateVoucherCommandHandler
 
         Result settled = await _billReferences.ApplyAsync(
             voucher, changes.Lines, ledgers.Value, cancellationToken);
+
+        if (settled.IsSuccess)
+        {
+            settled = VoucherBillReferencePoster.SettleAgain(voucher, changes.Lines, earlier);
+        }
 
         if (settled.IsFailure)
         {

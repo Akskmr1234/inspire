@@ -106,8 +106,17 @@ internal static class AuditCatalogue
 /// </remarks>
 public sealed partial class AuditTrail
 {
+    /// <summary>What stands between a record's code and its name, as on every screen.</summary>
+    internal const string NameSeparator = "—";
+
     /// <summary>Strings longer than this are cut short: a photograph is evidence, not an audit value.</summary>
     private const int MaximumValueLength = 500;
+
+    /// <summary>The longest label an entry keeps.</summary>
+    private const int MaximumLabelLength = 300;
+
+    /// <summary>What says which line a changed line is, besides what changed on it.</summary>
+    private static readonly string[] LineIdentity = ["LineNumber", "ProductId", "LedgerId", "Barcode"];
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
@@ -265,6 +274,55 @@ public sealed partial class AuditTrail
         }
     }
 
+    /// <summary>
+    /// Writes down something done to the records without saving them one by one, which the
+    /// trail would otherwise never see.
+    /// </summary>
+    /// <param name="module">What it was done to, as the trail lists it.</param>
+    /// <param name="entityType">What did it.</param>
+    /// <param name="recordId">The record it was done to.</param>
+    /// <param name="label">What that record is called.</param>
+    /// <param name="action">Create, Update or Delete.</param>
+    /// <param name="before">What there was before.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task representing the operation.</returns>
+    /// <remarks>Called once it has happened, so nothing is written of what was refused.</remarks>
+    public async Task RecordAsync(
+        string module,
+        string entityType,
+        Guid recordId,
+        string label,
+        string action,
+        IReadOnlyList<KeyValuePair<string, object?>> before,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+
+        if (!_tenantContext.IsResolved || !_currentUser.IsAuthenticated)
+        {
+            return;
+        }
+
+        _pending.Add(new AuditEntry
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantContext.TenantId.Value,
+            FirmId = _tenantContext.FirmId?.Value,
+            OccurredAtUtc = _clock.UtcNow,
+            UserId = _currentUser.UserId.Value,
+            UserName = _currentUser.UserName ?? string.Empty,
+            Module = module,
+            EntityType = entityType,
+            RecordId = recordId.ToString(),
+            RecordLabel = label,
+            Action = action,
+            OldValues = Serialise(new Dictionary<string, object?>(before, StringComparer.Ordinal)),
+            BatchId = Guid.CreateVersion7(),
+        });
+
+        await FlushAsync(cancellationToken);
+    }
+
     private static Change ChangeFor(Dictionary<(Type Type, object Key), Change> changes, Type type, object key)
     {
         if (!changes.TryGetValue((type, key), out Change? change))
@@ -351,7 +409,13 @@ public sealed partial class AuditTrail
             object? old = Format(property.OriginalValue);
             object? now = Format(property.CurrentValue);
 
-            if (property.IsModified && !Equals(old, now))
+            // Texts by what they say, not by what is kept of them: two long ones can start
+            // the same and be as long as each other.
+            bool same = property.OriginalValue is string previous && property.CurrentValue is string current
+                ? string.Equals(previous, current, StringComparison.Ordinal)
+                : Equals(old, now);
+
+            if (property.IsModified && !same)
             {
                 before[name] = old;
                 after[name] = now;
@@ -359,6 +423,30 @@ public sealed partial class AuditTrail
         }
 
         return (before, after);
+    }
+
+    /// <summary>Puts the settings that changed in place of the document that holds them all.</summary>
+    private static void SpellOutSettings(
+        EntityEntry root,
+        Dictionary<string, object?> before,
+        Dictionary<string, object?> after)
+    {
+        PropertyEntry document = root.Property(nameof(FirmSetting.Value));
+        string? old = before.Remove(nameof(FirmSetting.Value)) ? document.OriginalValue as string : null;
+        string? now = after.Remove(nameof(FirmSetting.Value)) ? document.CurrentValue as string : null;
+
+        SettingDocument.Compare(old, now, before, after, Format);
+    }
+
+    /// <summary>Says which line a changed line is, for what changed on it to mean something.</summary>
+    private static void Identify(EntityEntry line, Dictionary<string, object?> values)
+    {
+        values["Id"] = Format(KeyOf(line));
+
+        foreach (string name in LineIdentity.Where(name => line.Metadata.FindProperty(name) is not null))
+        {
+            values.TryAdd(name, Format(line.Property(name).CurrentValue));
+        }
     }
 
     private static object? Format(object? value) => value switch
@@ -375,6 +463,8 @@ public sealed partial class AuditTrail
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
 
+    /// <summary>What a record is called: its number, its code with its name, or its name.</summary>
+    /// <remarks>Both, for a master: a code alone says little to whoever reads the trail later.</remarks>
     private static string? Label(EntityEntry? entry)
     {
         if (entry is null)
@@ -382,13 +472,28 @@ public sealed partial class AuditTrail
             return null;
         }
 
-        foreach (string name in new[] { "Number", "Code", "Name", "UserName", "Key", "ChequeNumber" })
+        string? label = FirstOf(entry, "Number", "Code", "Name", "UserName", "Key", "ChequeNumber");
+
+        if (label is not null
+            && FirstOf(entry, "Code") is not null
+            && FirstOf(entry, "Name", "Description") is { } name
+            && !string.Equals(label, name, StringComparison.OrdinalIgnoreCase))
+        {
+            label = $"{label} {NameSeparator} {name}";
+        }
+
+        return label is { Length: > MaximumLabelLength } ? label[..MaximumLabelLength] : label;
+    }
+
+    private static string? FirstOf(EntityEntry entry, params string[] names)
+    {
+        foreach (string name in names)
         {
             if (entry.Metadata.FindProperty(name) is not null
-                && Format(entry.Property(name).CurrentValue ?? entry.Property(name).OriginalValue) is string label
-                && label.Length > 0)
+                && Format(entry.Property(name).CurrentValue ?? entry.Property(name).OriginalValue) is string value
+                && value.Length > 0)
             {
-                return label.Length <= 300 ? label : label[..300];
+                return value;
             }
         }
 
@@ -428,6 +533,11 @@ public sealed partial class AuditTrail
             }
         }
 
+        if (root?.Entity is FirmSetting)
+        {
+            SpellOutSettings(root, before, after);
+        }
+
         foreach (IGrouping<string, EntityEntry> lines in change.Children.GroupBy(child => child.Metadata.GetRootType().ClrType.Name))
         {
             List<Dictionary<string, object?>> went = [];
@@ -448,8 +558,8 @@ public sealed partial class AuditTrail
 
                         if (old.Count > 0)
                         {
-                            old["Id"] = Format(KeyOf(line));
-                            now2["Id"] = Format(KeyOf(line));
+                            Identify(line, old);
+                            Identify(line, now2);
                             went.Add(old);
                             came.Add(now2);
                         }

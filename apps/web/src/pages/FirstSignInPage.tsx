@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TextField } from '@/components/Form';
+import { Field, TextField } from '@/components/Form';
 import { Spinner } from '@/components/ReportFrame';
 import { ApiError } from '@/lib/api';
 import { useSession } from '@/stores/session';
@@ -109,10 +109,11 @@ export function FirstSignInPage(): React.JSX.Element {
           <fieldset className="mt-5 space-y-3 border-t border-line pt-4">
             <legend className="sr-only">{t('changePassword.title')}</legend>
             <p className="text-sm text-ink-muted">{t('firstSignIn.passwordIntro')}</p>
-            <div>
-              <label htmlFor="firstSignInCurrent" className="field-label">
-                {t('firstSignIn.givenPassword')}
-              </label>
+            <Field
+              label={t('firstSignIn.givenPassword')}
+              required
+              htmlFor="firstSignInCurrent"
+            >
               <input
                 id="firstSignInCurrent"
                 type="password"
@@ -122,12 +123,9 @@ export function FirstSignInPage(): React.JSX.Element {
                 autoComplete="current-password"
                 required
               />
-            </div>
+            </Field>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="firstSignInNew" className="field-label">
-                  {t('changePassword.new')}
-                </label>
+              <Field label={t('changePassword.new')} required htmlFor="firstSignInNew">
                 <input
                   id="firstSignInNew"
                   type="password"
@@ -140,11 +138,12 @@ export function FirstSignInPage(): React.JSX.Element {
                   required
                 />
                 <p className="field-hint">{t('changePassword.policy')}</p>
-              </div>
-              <div>
-                <label htmlFor="firstSignInConfirm" className="field-label">
-                  {t('changePassword.confirm')}
-                </label>
+              </Field>
+              <Field
+                label={t('changePassword.confirm')}
+                required
+                htmlFor="firstSignInConfirm"
+              >
                 <input
                   id="firstSignInConfirm"
                   type="password"
@@ -156,7 +155,7 @@ export function FirstSignInPage(): React.JSX.Element {
                   maxLength={12}
                   required
                 />
-              </div>
+              </Field>
             </div>
           </fieldset>
         )}

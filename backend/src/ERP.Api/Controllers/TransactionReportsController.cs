@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Accounting.Reports;
 using ERP.Domain.Accounting;
 using ERP.Identity.Authorization;
@@ -18,10 +19,16 @@ namespace ERP.Api.Controllers;
 public sealed class TransactionReportsController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="TransactionReportsController"/> class.</summary>
     /// <param name="sender">The mediator.</param>
-    public TransactionReportsController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public TransactionReportsController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Reads a transaction report.</summary>
     /// <param name="document">Sales or purchases.</param>
@@ -45,7 +52,7 @@ public sealed class TransactionReportsController : ApiControllerBase
     /// <response code="400">The period or a filter is invalid.</response>
     /// <response code="403">No firm is selected, or permission is lacking.</response>
     [HttpGet]
-    [RequiresPermission("accounting", "report", "view")]
+    [RequiresAnyPermission("sales:report:view", "purchase:report:view", "accounting:report:view")]
     [ProducesResponseType(typeof(TransactionReport), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -67,6 +74,15 @@ public sealed class TransactionReportsController : ApiControllerBase
         [FromQuery] string? serialNumber = null,
         CancellationToken cancellationToken = default)
     {
+        string right = document == TransactionReportDocument.Purchase ? "purchase:report" : "sales:report";
+
+        // Whoever reads the books reads both sides of them.
+        if (!await _access.MayAsync("accounting:report", "view", cancellationToken)
+            && await RefusalAsync(_access, right, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<TransactionReport> result = await _sender.Send(
             new GetTransactionReportQuery(
                 document,

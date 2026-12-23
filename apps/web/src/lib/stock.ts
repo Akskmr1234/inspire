@@ -1,4 +1,5 @@
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
 
 /**
  * The stock operations of section 8.3.
@@ -109,6 +110,7 @@ export interface StockDocumentLineView {
   readonly batchId: string | null;
   readonly batchNumber: string | null;
   readonly expiresOn: string | null;
+  readonly serialNumbers?: readonly string[] | null;
 }
 
 /** One movement a document produced. */
@@ -262,6 +264,9 @@ export interface SerialNumberView {
   readonly issuedOn: string | null;
   readonly warrantyUntil: string | null;
   readonly isUnderWarranty: boolean;
+  /** The kind of document that last moved it, which says whether it was sold. */
+  readonly lastDocumentType?: number | null;
+  readonly lastDocumentNumber?: string | null;
 }
 
 /** What is held of one batch in one warehouse. */
@@ -327,6 +332,24 @@ export function listStockDocuments(
   );
 }
 
+/** Lists the posted delivery or receipt notes that no invoice bills yet. */
+export function listUnbilledNotes(
+  from: string,
+  to: string,
+  type: number,
+): Promise<readonly StockDocumentSummary[]> {
+  const query = new URLSearchParams({
+    from,
+    to,
+    type: String(type),
+    awaitingBill: 'true',
+  });
+
+  return request<readonly StockDocumentSummary[]>(
+    `${STOCK}/documents?${query.toString()}`,
+  );
+}
+
 /** Reads one document, with what it said and what it did. */
 export function getStockDocument(id: string): Promise<StockDocumentDetail> {
   return request<StockDocumentDetail>(`${STOCK}/documents/${id}`);
@@ -369,6 +392,30 @@ export function cancelStockDocument(id: string, reason: string): Promise<void> {
   return request<void>(`${STOCK}/documents/${id}/cancel`, {
     method: 'POST',
     body: { reason },
+  });
+}
+
+/**
+ * Puts one line of a posted opening stock entry right, or takes it out.
+ *
+ * The entry is cancelled and entered again with everything else on it unchanged, in one
+ * step: where the line as it should be is refused, the entry is still there as it was.
+ */
+export function correctOpeningStock(
+  documentId: string,
+  lineId: string,
+  body: {
+    readonly reason: string;
+    /** The entry's own where left out. */
+    readonly date?: string;
+    readonly warehouseId?: string;
+    /** The line as it should be; null takes it out. */
+    readonly line: StockLineInput | null;
+  },
+): Promise<void> {
+  return request<void>(`${STOCK}/documents/${documentId}/lines/${lineId}/correct`, {
+    method: 'POST',
+    body,
   });
 }
 
@@ -645,7 +692,10 @@ export function fetchStockHistory(
 export function invoiceDeliveryNote(
   id: string,
 ): Promise<{ readonly salesInvoiceId: string; readonly number: string }> {
-  return request(`${STOCK}/documents/${id}/sales-invoice`, { method: 'POST', body: {} });
+  return request(`${STOCK}/documents/${id}/sales-invoice`, {
+    method: 'POST',
+    body: { date: today() },
+  });
 }
 
 /** Raises a draft purchase paying for the goods of a receipt note. */
@@ -655,7 +705,7 @@ export function invoiceReceiptNote(
 ): Promise<{ readonly purchaseInvoiceId: string; readonly number: string }> {
   return request(`${STOCK}/documents/${id}/purchase-invoice`, {
     method: 'POST',
-    body: { supplierInvoiceNumber },
+    body: { supplierInvoiceNumber, date: today() },
   });
 }
 

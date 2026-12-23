@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
 using ERP.Application.Abstractions;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Sales;
 using ERP.Domain.Sales;
 using ERP.Identity.Authorization;
@@ -33,10 +34,16 @@ namespace ERP.Api.Controllers;
 public sealed class SalesOrdersController : ApiControllerBase
 {
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
 
     /// <summary>Initialises a new instance of the <see cref="SalesOrdersController"/> class.</summary>
     /// <param name="sender">The request dispatcher.</param>
-    public SalesOrdersController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    public SalesOrdersController(ISender sender, IDocumentAccess access)
+    {
+        _sender = sender;
+        _access = access;
+    }
 
     /// <summary>Lists orders, newest first.</summary>
     /// <param name="from">The earliest order date. Omit for no lower bound.</param>
@@ -53,7 +60,7 @@ public sealed class SalesOrdersController : ApiControllerBase
     /// <response code="200">The page.</response>
     /// <response code="400">The paging or the date range was refused.</response>
     [HttpGet]
-    [RequiresPermission("sales", "order", "view")]
+    [RequiresAnyPermission("sales:order:view", "sales:quotation:view")]
     [ProducesResponseType(typeof(PagedResult<SalesOrderSummary>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ListAsync(
@@ -68,6 +75,13 @@ public sealed class SalesOrdersController : ApiControllerBase
         [FromQuery] SalesOrderKind? kind,
         CancellationToken cancellationToken)
     {
+        string right = DocumentRights.Of(kind ?? SalesOrderKind.Order);
+
+        if (await RefusalAsync(_access, right, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<PagedResult<SalesOrderSummary>> result = await _sender.Send(
             new ListSalesOrdersQuery(
                 from,
@@ -91,11 +105,16 @@ public sealed class SalesOrdersController : ApiControllerBase
     /// <response code="200">The order, its lines and its charges.</response>
     /// <response code="404">No such order in the selected firm.</response>
     [HttpGet("{id:guid}")]
-    [RequiresPermission("sales", "order", "view")]
+    [RequiresAnyPermission("sales:order:view", "sales:quotation:view")]
     [ProducesResponseType(typeof(SalesOrderDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.SalesOrder, id, "view", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<SalesOrderDetail> result = await _sender.Send(
             new GetSalesOrderQuery(id), cancellationToken);
 
@@ -110,7 +129,7 @@ public sealed class SalesOrdersController : ApiControllerBase
     /// <response code="400">The order was refused, and the reason says why.</response>
     /// <response code="403">No firm and branch are selected, or the permission is missing.</response>
     [HttpPost]
-    [RequiresPermission("sales", "order", "create")]
+    [RequiresAnyPermission("sales:order:create", "sales:quotation:create")]
     [ProducesResponseType(typeof(SalesOrderResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -118,11 +137,49 @@ public sealed class SalesOrdersController : ApiControllerBase
         [FromBody] CreateSalesOrderCommand request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentRights.Of(request.Kind), "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<SalesOrderResponse> result = await _sender.Send(request, cancellationToken);
 
         return result.IsSuccess
             ? Created(Url.Action(nameof(GetAsync)) ?? string.Empty, result.Value)
             : Problem(result.Error);
+    }
+
+    /// <summary>Corrects a draft, keeping its number.</summary>
+    /// <param name="id">The order.</param>
+    /// <param name="request">The order as it should be, in full.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The draft as it now stands.</returns>
+    /// <response code="200">The corrected draft.</response>
+    /// <response code="400">The order was refused, and the reason says why.</response>
+    /// <response code="404">No such order in the selected firm.</response>
+    /// <response code="422">The order is confirmed or closed, and can no longer be changed.</response>
+    [HttpPut("{id:guid}")]
+    [RequiresAnyPermission("sales:order:edit", "sales:quotation:edit")]
+    [ProducesResponseType(typeof(SalesOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateAsync(
+        Guid id,
+        [FromBody] CreateSalesOrderCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (await RefusalAsync(_access, DocumentFamily.SalesOrder, id, "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
+        Result<SalesOrderResponse> result = await _sender.Send(
+            new UpdateSalesOrderCommand(id, request), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
 
     /// <summary>Confirms a draft, so invoices may be raised from it.</summary>
@@ -133,12 +190,17 @@ public sealed class SalesOrdersController : ApiControllerBase
     /// <response code="404">No such order in the selected firm.</response>
     /// <response code="422">The order was refused - nothing on it, or already confirmed.</response>
     [HttpPost("{id:guid}/confirm")]
-    [RequiresPermission("sales", "order", "create")]
+    [RequiresAnyPermission("sales:order:create", "sales:quotation:create")]
     [ProducesResponseType(typeof(SalesOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> ConfirmAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await RefusalAsync(_access, DocumentFamily.SalesOrder, id, "create", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result<SalesOrderResponse> result = await _sender.Send(
             new ConfirmSalesOrderCommand(id), cancellationToken);
 
@@ -194,7 +256,7 @@ public sealed class SalesOrdersController : ApiControllerBase
     /// needs to explain why a line stopped being owed.
     /// </remarks>
     [HttpPost("{id:guid}/close")]
-    [RequiresPermission("sales", "order", "delete")]
+    [RequiresAnyPermission("sales:order:delete", "sales:quotation:delete")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -204,6 +266,11 @@ public sealed class SalesOrdersController : ApiControllerBase
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (await RefusalAsync(_access, DocumentFamily.SalesOrder, id, "delete", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
 
         Result result = await _sender.Send(
             new CloseSalesOrderCommand(id, request.Reason), cancellationToken);

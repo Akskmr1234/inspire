@@ -1,4 +1,5 @@
 using ERP.Application.Accounting.Reports;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Domain.Accounting;
 using ERP.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -68,6 +69,7 @@ public sealed class VoucherReportReader : IVoucherReportReader
                 v.Narration,
                 v.Currency,
                 v.ExchangeRate,
+                v.CreatedAtUtc,
             })
             .ToListAsync(cancellationToken);
 
@@ -105,8 +107,24 @@ public sealed class VoucherReportReader : IVoucherReportReader
                 _context.Ledgers,
                 line => line.LedgerId,
                 ledger => ledger.Id,
-                (line, ledger) => new { line.VoucherId, line.Side, line.LineNumber, ledger.Name })
+                (line, ledger) => new
+                {
+                    line.VoucherId,
+                    line.Side,
+                    line.LineNumber,
+                    line.Narration,
+                    ledger.Name,
+                })
             .ToListAsync(cancellationToken);
+
+        // The journal behind an invoice keeps what it is for on its lines, not on itself.
+        Dictionary<VoucherId, string?> said = named
+            .Where(row => !string.IsNullOrWhiteSpace(row.Narration))
+            .GroupBy(row => row.VoucherId)
+            .ToDictionary(group => group.Key, group => group.MinBy(row => row.LineNumber)?.Narration);
+
+        IReadOnlyDictionary<VoucherId, VoucherOrigin> origins =
+            await VoucherOrigins.ReadAsync(_context, vouchers, cancellationToken);
 
         ILookup<(VoucherId, EntrySide), string> names = named
             .OrderBy(row => row.LineNumber)
@@ -128,13 +146,15 @@ public sealed class VoucherReportReader : IVoucherReportReader
                 header.Type,
                 header.Status,
                 header.ReferenceNumber,
-                header.Narration,
+                header.Narration ?? said.GetValueOrDefault(header.Id),
                 header.Currency.Code,
                 header.ExchangeRate,
                 document,
                 @base,
                 Join(names[(header.Id, EntrySide.Debit)]),
-                Join(names[(header.Id, EntrySide.Credit)])));
+                Join(names[(header.Id, EntrySide.Credit)]),
+                origins.GetValueOrDefault(header.Id),
+                header.CreatedAtUtc));
         }
 
         return rows;

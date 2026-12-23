@@ -75,6 +75,85 @@ public sealed class InvoiceEditEndpointTests
     }
 
     [Fact]
+    public async Task Units_given_free_leave_the_shelf_with_the_sale_and_are_never_charged()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        TestMasters masters = await TestMasters.ArrangeAsync(client);
+        await BuyAsync(client, masters, Guid.NewGuid().ToString("N")[..6], 20m, []);
+
+        object Sale(int kind, params object[] lines) => new
+        {
+            Date = Today,
+            CustomerLedgerId = masters.CustomerId,
+            WarehouseId = masters.WarehouseId,
+            Kind = kind,
+            Lines = lines,
+            Post = true,
+        };
+
+        async Task<Guid> SavedAsync(HttpResponseMessage response)
+        {
+            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<SalesInvoiceResponse>())!.SalesInvoiceId;
+        }
+
+        // Five sold and one given with them.
+        Guid saleId = await SavedAsync(await client.PostAsJsonAsync(
+            "/api/v1/sales/invoices",
+            Sale(1, new { masters.ProductId, Quantity = 5m, FreeQuantity = 1m, Rate = 50m, TaxPercentage = 0m })));
+
+        SalesInvoiceDetail sold = await GetAsync(client, saleId);
+        sold.Header.Total.ShouldBe(250m);
+        sold.Lines.Single().ShouldSatisfyAllConditions(
+            line => line.Quantity.ShouldBe(5m),
+            line => line.FreeQuantity.ShouldBe(1m),
+            line => line.StockQuantity.ShouldBe(6m));
+        (await OnHandAsync(client, masters)).ShouldBe(14m);
+
+        // Corrected to four and two: the same six gone, and less to pay.
+        await SavedAsync(await client.PutAsJsonAsync(
+            $"/api/v1/sales/invoices/{saleId}",
+            new
+            {
+                Date = Today,
+                CustomerLedgerId = masters.CustomerId,
+                WarehouseId = masters.WarehouseId,
+                Lines = new[] { new { masters.ProductId, Quantity = 4m, FreeQuantity = 2m, Rate = 50m } },
+                Reason = "Two were free",
+            }));
+
+        (await GetAsync(client, saleId)).Header.Total.ShouldBe(200m);
+        (await OnHandAsync(client, masters)).ShouldBe(14m);
+
+        // A line free altogether, beside one that is charged for.
+        Guid second = await SavedAsync(await client.PostAsJsonAsync(
+            "/api/v1/sales/invoices",
+            Sale(
+                1,
+                new { masters.ProductId, Quantity = 2m, FreeQuantity = 0m, Rate = 50m },
+                new { masters.ProductId, Quantity = 0m, FreeQuantity = 1m, Rate = 50m })));
+
+        (await GetAsync(client, second)).Header.Total.ShouldBe(100m);
+        (await OnHandAsync(client, masters)).ShouldBe(11m);
+
+        // They come back the same way.
+        Guid back = await SavedAsync(await client.PostAsJsonAsync(
+            "/api/v1/sales/invoices",
+            Sale(2, new { masters.ProductId, Quantity = 1m, FreeQuantity = 1m, Rate = 50m })));
+
+        (await GetAsync(client, back)).Header.Total.ShouldBe(50m);
+        (await OnHandAsync(client, masters)).ShouldBe(13m);
+
+        foreach ((decimal quantity, decimal free) in new[] { (0m, 0m), (1m, -1m), (-1m, 2m) })
+        {
+            HttpResponseMessage refused = await client.PostAsJsonAsync(
+                "/api/v1/sales/invoices",
+                Sale(1, new { masters.ProductId, Quantity = quantity, FreeQuantity = free, Rate = 50m }));
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+    }
+
+    [Fact]
     public async Task A_draft_is_rewritten_and_can_be_posted_in_the_same_step()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();

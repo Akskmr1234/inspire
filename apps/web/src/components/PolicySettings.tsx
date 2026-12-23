@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckField, SelectField } from '@/components/Form';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import {
+  changePolicies,
   CreditLimitPolicy,
   DEFAULT_POLICIES,
   getPolicies,
   NegativeStockPolicy,
-  savePolicies,
   type FirmPolicies,
 } from '@/lib/policies';
 import { useSession } from '@/stores/session';
@@ -35,27 +36,28 @@ export function PolicySettings({
     queryFn: getPolicies,
   });
 
-  const mutation = useMutation<void, ApiError, FirmPolicies>({
-    mutationFn: savePolicies,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['firm-policies'] });
-    },
+  const mutation = useMutation<FirmPolicies, ApiError, Partial<FirmPolicies>>({
+    // One after another: sent together, two changes would each leave the other's out.
+    scope: { id: 'firm-policies' },
+    mutationFn: changePolicies,
+    onSuccess: (saved) => queryClient.setQueryData(['firm-policies'], saved),
   });
 
-  const policies =
-    mutation.isPending && mutation.variables
-      ? mutation.variables
-      : (query.data ?? DEFAULT_POLICIES);
-  const disabled = !editable || query.isPending || mutation.isPending;
+  const policies: FirmPolicies = {
+    ...(query.data ?? DEFAULT_POLICIES),
+    ...(mutation.isPending ? mutation.variables : {}),
+  };
+  // Not while they are unread: what shows then is what a firm starts with, not its own.
+  const disabled = !editable || query.data === undefined || mutation.isPending;
 
-  const change = (patch: Partial<FirmPolicies>): void =>
-    mutation.mutate({ ...policies, ...patch });
+  const change = (patch: Partial<FirmPolicies>): void => mutation.mutate(patch);
   const shows = (rule: keyof FirmPolicies): boolean =>
     only === undefined || only.includes(rule);
 
   return (
     <div className="space-y-3">
       {!editable && <p className="text-xs text-ink-muted">{t('policies.readOnly')}</p>}
+      {query.isError && <LoadFailed query={query} />}
       {mutation.isError && (
         <p className="alert-warn text-sm">
           {mutation.error.detail || mutation.error.code}
@@ -132,6 +134,30 @@ export function PolicySettings({
           disabled={disabled}
           onChange={(allowZeroValueSales) => change({ allowZeroValueSales })}
         />
+      )}
+      {shows('batchManagement') && (
+        <>
+          <CheckField
+            label={t('policies.batchManagement')}
+            checked={policies.batchManagement}
+            disabled={disabled}
+            onChange={(batchManagement) => change({ batchManagement })}
+          />
+          <CheckField
+            label={t('policies.autoBatchNumbers')}
+            checked={policies.batchManagement && policies.autoBatchNumbers}
+            disabled={disabled || !policies.batchManagement}
+            onChange={(autoBatchNumbers) => change({ autoBatchNumbers })}
+            className="ps-6"
+          />
+          <CheckField
+            label={t('policies.batchExpiry')}
+            checked={policies.batchManagement && policies.batchExpiry}
+            disabled={disabled || !policies.batchManagement}
+            onChange={(batchExpiry) => change({ batchExpiry })}
+            className="ps-6"
+          />
+        </>
       )}
     </div>
   );

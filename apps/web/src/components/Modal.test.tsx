@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
-import { Modal } from '@/components/Modal';
+import { Modal, ModalButton } from '@/components/Modal';
 
 /*
   The focus handling is Radix's now rather than a hundred lines of our own, and these
@@ -182,5 +182,42 @@ describe('a dialog', () => {
     await waitFor(() => expect(closedInner).toHaveBeenCalledTimes(1));
     expect(closedOuter).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'New product' })).toBeTruthy();
+  });
+});
+
+describe('a window that shows a document', () => {
+  it('prints from its button without asking whether to save', async () => {
+    const user = userEvent.setup();
+    const print = vi.fn();
+    render(
+      <Modal title="SL/2026/0042" onClose={vi.fn()}>
+        <ModalButton onClick={print} shortcut="print">
+          Print
+        </ModalButton>
+      </Modal>,
+    );
+
+    const button = screen.getByRole('button', { name: /^Print/ });
+    // What Ctrl+P presses.
+    expect(button.getAttribute('data-shortcut')).toBe('print');
+
+    await user.click(button);
+    expect(print).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+  });
+
+  it('closes without asking, for there is nothing in it to lose', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Modal title="SL/2026/0042" onClose={onClose}>
+        <ModalButton onClick={vi.fn()} shortcut="print">
+          Print
+        </ModalButton>
+      </Modal>,
+    );
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

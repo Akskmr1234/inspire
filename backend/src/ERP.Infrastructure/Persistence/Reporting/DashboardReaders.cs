@@ -167,28 +167,21 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
 
         if (needsReceivables)
         {
-            IReadOnlyList<OutstandingBillRow> rows = await _bills.ReadAsync(
-                firmId, BillType.Receivable, asAt, null, cancellationToken);
+            IReadOnlyList<PartyPosition> customers = await ReadPartiesAsync(
+                firmId, BillType.Receivable, asAt, cancellationToken);
 
             if (metricCodes.Contains(DashboardMetrics.Receivables))
             {
-                results[DashboardMetrics.Receivables] = new DashboardMetric(
-                    Guid.Empty,
-                    DashboardMetrics.Receivables,
-                    rows.Sum(row => row.OutstandingAmount),
-                    rows.Count,
-                    [],
-                    IsPermitted: true);
+                results[DashboardMetrics.Receivables] = Owed(DashboardMetrics.Receivables, customers);
             }
 
             if (metricCodes.Contains(DashboardMetrics.TopDebtors))
             {
                 List<MetricPoint> ranked =
                 [
-                    .. rows
-                        .GroupBy(row => row.LedgerName)
-                        .Select(group => new MetricPoint(
-                            group.Key, group.Sum(row => row.OutstandingAmount)))
+                    .. customers
+                        .Where(customer => customer.Total > 0m)
+                        .Select(customer => new MetricPoint(customer.LedgerName, customer.Total))
                         .OrderByDescending(point => point.Value)
                         .Take(RankedListSize),
                 ];
@@ -205,16 +198,9 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
 
         if (metricCodes.Contains(DashboardMetrics.Payables))
         {
-            IReadOnlyList<OutstandingBillRow> rows = await _bills.ReadAsync(
-                firmId, BillType.Payable, asAt, null, cancellationToken);
-
-            results[DashboardMetrics.Payables] = new DashboardMetric(
-                Guid.Empty,
+            results[DashboardMetrics.Payables] = Owed(
                 DashboardMetrics.Payables,
-                rows.Sum(row => row.OutstandingAmount),
-                rows.Count,
-                [],
-                IsPermitted: true);
+                await ReadPartiesAsync(firmId, BillType.Payable, asAt, cancellationToken));
         }
 
         if (metricCodes.Contains(DashboardMetrics.CashAndBank))
@@ -489,6 +475,37 @@ public sealed class DashboardMetricReader : IDashboardMetricReader
                 IsPermitted: true);
         }
     }
+
+    /// <summary>
+    /// What each customer owes, or each supplier is owed, as the outstanding report has it.
+    /// </summary>
+    private async Task<IReadOnlyList<PartyPosition>> ReadPartiesAsync(
+        FirmId firmId,
+        BillType type,
+        DateOnly asAt,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<OutstandingBillRow> bills = await _bills.ReadAsync(
+            firmId, type, asAt, null, cancellationToken);
+        IReadOnlyList<PartyBalanceRow> balances = await _bills.ReadBalancesAsync(
+            firmId, type, asAt, null, cancellationToken);
+
+        var firm = await _context.Firms.AsNoTracking()
+            .Where(row => row.Id == firmId)
+            .Select(row => new { row.BaseCurrency })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return PartyPositions.From(bills, balances, firm?.BaseCurrency.Code ?? string.Empty);
+    }
+
+    /// <summary>The parties' total, and how many bills and amounts on account make it up.</summary>
+    private static DashboardMetric Owed(string code, IReadOnlyList<PartyPosition> parties) => new(
+        Guid.Empty,
+        code,
+        parties.Sum(party => party.Total),
+        parties.Sum(party => party.Bills.Count + (party.OnAccount == 0m ? 0 : 1)),
+        [],
+        IsPermitted: true);
 
     /// <summary>Bills raised on each day of the month to date, empty days included.</summary>
     private async Task<DashboardMetric> ReadDailySalesAsync(

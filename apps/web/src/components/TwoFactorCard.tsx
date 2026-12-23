@@ -12,6 +12,8 @@ import {
   type MfaFactorView,
   type MfaOverview,
 } from '@/lib/account';
+import { Dated } from '@/components/Dated';
+import { localMoment } from '@/lib/dates';
 
 const MFA_KEY = ['account-mfa'] as const;
 
@@ -124,13 +126,15 @@ export function TwoFactorCard({
                       )}
                     </p>
                     <p className="text-xs text-ink-muted">
-                      {factor.isActive
-                        ? factor.lastUsedAtUtc
-                          ? t('mfa.lastUsed', {
-                              when: new Date(factor.lastUsedAtUtc).toLocaleString(),
-                            })
-                          : t('mfa.neverUsed')
-                        : t('mfa.unfinished')}
+                      <Dated>
+                        {factor.isActive
+                          ? factor.lastUsedAtUtc
+                            ? t('mfa.lastUsed', {
+                                when: localMoment(factor.lastUsedAtUtc),
+                              })
+                            : t('mfa.neverUsed')
+                          : t('mfa.unfinished')}
+                      </Dated>
                     </p>
                   </div>
                   <span className={factor.isActive ? 'badge-success' : 'badge-warn'}>

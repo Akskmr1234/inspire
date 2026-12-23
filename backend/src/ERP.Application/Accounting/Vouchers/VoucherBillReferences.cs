@@ -130,6 +130,91 @@ internal sealed class VoucherBillReferencePoster
             : await AllocateAgainstExistingBillsAsync(voucher, referenced, cancellationToken);
     }
 
+    /// <summary>Reads what a voucher has settled, before it is taken back to be corrected.</summary>
+    /// <param name="voucherId">The voucher.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Each bill with what the voucher set against it, the oldest bill first.</returns>
+    internal async Task<IReadOnlyList<EarlierSettlement>> ReadSettledAsync(
+        VoucherId voucherId,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Bill> settled = await _bills.FindAllocatedByAsync(voucherId, cancellationToken);
+
+        return
+        [
+            .. settled
+                .OrderBy(bill => bill.BillDate)
+                .ThenBy(bill => bill.BillNumber, StringComparer.Ordinal)
+                .Select(bill => new EarlierSettlement(
+                    bill,
+                    bill.Allocations
+                        .Where(allocation => allocation.VoucherId == voucherId)
+                        .Sum(allocation => allocation.Amount.Amount))),
+        ];
+    }
+
+    /// <summary>
+    /// Settles again what a corrected voucher had settled, on the lines that say nothing
+    /// about bills either way.
+    /// </summary>
+    /// <param name="voucher">The corrected voucher, posted again.</param>
+    /// <param name="lines">Its lines as corrected.</param>
+    /// <param name="earlier">What it had settled before.</param>
+    /// <returns>Success, or the reason a bill could not be settled again.</returns>
+    /// <remarks>
+    /// The receipt taken with a sale settles the sale's bill whether or not the customer is
+    /// tracked bill-wise, and the screen offers no bills for one who is not. Correcting such a
+    /// receipt - the account the money went into, say - used to be refused for naming the bill,
+    /// and would have left the sale owed again had it not. A line that names an empty list of
+    /// bills means exactly that: the money is on account now.
+    /// </remarks>
+    internal static Result SettleAgain(
+        Voucher voucher,
+        IReadOnlyList<CreateVoucherLine> lines,
+        IReadOnlyList<EarlierSettlement> earlier)
+    {
+        if (voucher.Status != VoucherStatus.Posted)
+        {
+            return Result.Success();
+        }
+
+        Dictionary<BillId, decimal> remaining = earlier.ToDictionary(
+            settlement => settlement.Bill.Id, settlement => settlement.Amount);
+
+        foreach (CreateVoucherLine line in lines.Where(line => line.BillReferences is null))
+        {
+            decimal left = line.Amount;
+
+            foreach (Bill bill in earlier
+                .Select(settlement => settlement.Bill)
+                .Where(bill => bill.LedgerId.Value == line.LedgerId
+                    && bill.Type != ObligationRaisedBy(line.Side)
+                    && bill.OriginalAmount.Currency == voucher.Currency))
+            {
+                decimal again = Math.Min(
+                    left, Math.Min(remaining[bill.Id], bill.OutstandingAmount.Amount));
+
+                if (again <= 0m)
+                {
+                    continue;
+                }
+
+                Result allocated = bill.Allocate(
+                    voucher.Id, Money.Of(again, voucher.Currency), voucher.Date);
+
+                if (allocated.IsFailure)
+                {
+                    return allocated;
+                }
+
+                left -= again;
+                remaining[bill.Id] -= again;
+            }
+        }
+
+        return Result.Success();
+    }
+
     /// <summary>
     /// States the kind of obligation a posting to a party account creates.
     /// </summary>
@@ -400,6 +485,11 @@ internal sealed class VoucherBillReferencePoster
         return bill.Allocate(
             voucher.Id, Money.Of(reference.Amount, voucher.Currency), voucher.Date);
     }
+
+    /// <summary>A bill a voucher had settled before it was corrected.</summary>
+    /// <param name="Bill">The bill.</param>
+    /// <param name="Amount">What the voucher had set against it.</param>
+    internal sealed record EarlierSettlement(Bill Bill, decimal Amount);
 
     /// <summary>A command line paired with the ledger and references it carries.</summary>
     /// <param name="Line">The command line.</param>

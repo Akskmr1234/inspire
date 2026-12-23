@@ -44,11 +44,13 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             return PagedResult.Empty<PurchaseInvoiceSummary>(page, pageSize);
         }
 
-        // Newest first, and the number breaks a tie: several documents share a date on any
-        // busy day, and a list whose order changed between one page and the next would
-        // show the same row twice and skip another.
+        // Newest first, the last entered of a day at its top. The number breaks a tie: a
+        // list whose order changed between one page and the next would show the same row
+        // twice and skip another. It is not what orders the day, being text: number 10000
+        // comes before number 9999.
         List<PurchaseInvoiceId> ids = await matching
             .OrderByDescending(invoice => invoice.Date)
+            .ThenByDescending(invoice => invoice.CreatedAtUtc)
             .ThenByDescending(invoice => invoice.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -76,7 +78,7 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
         return new PagedResult<PurchaseInvoiceSummary>(rows, page, pageSize, total);
     }
 
-    private static IQueryable<PurchaseInvoice> Narrow(
+    private IQueryable<PurchaseInvoice> Narrow(
         IQueryable<PurchaseInvoice> invoices,
         PurchaseInvoiceFilter filter)
     {
@@ -105,14 +107,19 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             invoices = invoices.Where(invoice => invoice.SupplierLedgerId == supplier);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        // Every word has to be somewhere on the document, as the pickers on the screens ask it.
+        foreach (string word in (filter.Search ?? string.Empty).Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            string term = filter.Search.Trim();
+            string term = $"%{word}%";
 
             invoices = invoices.Where(invoice =>
-                EF.Functions.ILike(invoice.Number, $"%{term}%")
+                EF.Functions.ILike(invoice.Number, term)
                 || (invoice.SupplierInvoiceNumber != null
-                    && EF.Functions.ILike(invoice.SupplierInvoiceNumber, $"%{term}%")));
+                    && EF.Functions.ILike(invoice.SupplierInvoiceNumber, term))
+                || _context.Ledgers.Any(ledger =>
+                    ledger.Id == invoice.SupplierLedgerId
+                    && (EF.Functions.ILike(ledger.Name, term) || EF.Functions.ILike(ledger.Code, term))));
         }
 
         return invoices;
@@ -141,6 +148,7 @@ public sealed class PurchaseInvoiceReader : IPurchaseInvoiceReader
             document.Tax.Amount,
             document.Total.Amount,
             document.PaymentMode,
-            document.AmountPaid);
+            document.AmountPaid,
+            document.OnlinePaymentType);
     }
 }

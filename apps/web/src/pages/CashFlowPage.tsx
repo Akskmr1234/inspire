@@ -1,10 +1,11 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { DateRangeControls, ReportFrame, moneyAlways } from '@/components/ReportFrame';
 import { request, type ApiError } from '@/lib/api';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconDocument, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
@@ -79,7 +80,6 @@ function Signed({ value }: { readonly value: number }): React.JSX.Element {
  */
 export function CashFlowPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
@@ -97,19 +97,19 @@ export function CashFlowPage(): React.JSX.Element {
     () => [
       {
         key: 'inflow',
-        header: t('reports.cashIn') || 'Cash In',
+        header: t('reports.cashIn'),
         align: 'end',
         blankZero: true,
       },
       {
         key: 'outflow',
-        header: t('reports.cashOut') || 'Cash Out',
+        header: t('reports.cashOut'),
         align: 'end',
         blankZero: true,
       },
       {
         key: 'net',
-        header: t('cheques.net') || 'Net Movement',
+        header: t('cheques.net'),
         align: 'end',
         render: (val) => <Signed value={val ?? 0} />,
       },
@@ -118,7 +118,7 @@ export function CashFlowPage(): React.JSX.Element {
   );
 
   const controls = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="filter-row">
       <DateRangeControls
         from={from}
         to={to}
@@ -128,34 +128,19 @@ export function CashFlowPage(): React.JSX.Element {
         busy={query.isFetching}
       />
 
-      <div className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() => setViewMode('hierarchy')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'hierarchy'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>🌳</span>
-          <span>{t('reports.hierarchicalTree') || 'Hierarchical Tree'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('classic')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'classic'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>📋</span>
-          <span>{t('reports.classicView') || 'Classic Flow'}</span>
-        </button>
-      </div>
+      <ViewSwitch
+        label={t('reports.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          {
+            value: 'hierarchy',
+            label: t('reports.hierarchicalTree'),
+            icon: IconLayers,
+          },
+          { value: 'classic', label: t('reports.classicView'), icon: IconDocument },
+        ]}
+      />
     </div>
   );
 
@@ -227,13 +212,8 @@ export function CashFlowPage(): React.JSX.Element {
                 currency={data.currency}
                 fromDate={range.from}
                 toDate={range.to}
-                initialExpandLevel={3}
+                cashOnly
                 grandTotals={grandTotals}
-                onVoucherClick={(vNum) => {
-                  navigate(
-                    `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                  );
-                }}
               />
             </div>
           );

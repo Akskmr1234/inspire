@@ -36,6 +36,13 @@ public sealed class ProductionEndpointTests
         (await PositionAsync(client, kit, kit.Sugar)).ShouldBe((2m, 40m));
         (await PositionAsync(client, kit, kit.Cake)).ShouldBe((4m, 70m));
 
+        // The list says what was made, not the four cakes less the eight bags they took.
+        List<StockDocumentSummary> runs = (await client.GetFromJsonAsync<List<StockDocumentSummary>>(
+            $"{Inventory}/stock/documents?from={Today:yyyy-MM-dd}&to={Today:yyyy-MM-dd}&type={(int)StockDocumentType.Production}"))!;
+        StockDocumentSummary listed = runs.Single(run => run.Id == made.StockDocumentId);
+        listed.TotalQuantity.ShouldBe(4m);
+        listed.TotalValue.ShouldBe(70m);
+
         // Cancelled, everything goes back where it was.
         (await client.PostAsJsonAsync(
             $"{Inventory}/stock/documents/{made.StockDocumentId}/cancel", new { Reason = "Wrong batch size" }))

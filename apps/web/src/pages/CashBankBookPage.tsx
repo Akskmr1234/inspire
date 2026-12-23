@@ -1,21 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
 import { DateRangeControls, ReportFrame } from '@/components/ReportFrame';
 import { request, type ApiError } from '@/lib/api';
 import { money, moneyAlways as balance } from '@/lib/money';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { VoucherLink } from '@/components/VoucherView';
+import { IconGrid, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
 } from '@/components/HierarchicalAccountsTable';
 import { buildCashBankBookHierarchy } from '@/lib/hierarchicalReports';
+import { today } from '@/lib/dates';
 
 interface BookLine {
   readonly date: string;
   readonly voucherId: string;
   readonly voucherNumber: string;
+  readonly voucherType: number | string;
   readonly referenceNumber: string | null;
   readonly narration: string | null;
   readonly contraLedgerNames: readonly string[];
@@ -46,10 +49,6 @@ interface CashBankBook {
   readonly totalPayments: number;
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function startOfMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
@@ -68,7 +67,6 @@ export function CashBankBookPage({
   readonly book: 'cash-book' | 'bank-book';
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(today());
   const [range, setRange] = useState({ from: startOfMonth(), to: today() });
@@ -93,7 +91,7 @@ export function CashBankBookPage({
   );
 
   const controls = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="filter-row">
       <DateRangeControls
         from={from}
         to={to}
@@ -103,34 +101,19 @@ export function CashBankBookPage({
         busy={query.isFetching}
       />
 
-      <div className="flex items-center rounded-lg border border-line bg-surface-2 p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() => setViewMode('hierarchy')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'hierarchy'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>🌳</span>
-          <span>{t('reports.hierarchicalTree') || 'Hierarchical Tree'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('cards')}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
-            viewMode === 'cards'
-              ? 'bg-surface text-ink shadow-2xs font-semibold'
-              : 'text-ink-muted hover:text-ink',
-          )}
-        >
-          <span>📋</span>
-          <span>{t('reports.accountsView') || 'Account Cards'}</span>
-        </button>
-      </div>
+      <ViewSwitch
+        label={t('reports.view')}
+        value={viewMode}
+        onChange={setViewMode}
+        options={[
+          {
+            value: 'hierarchy',
+            label: t('reports.hierarchicalTree'),
+            icon: IconLayers,
+          },
+          { value: 'cards', label: t('reports.accountsView'), icon: IconGrid },
+        ]}
+      />
     </div>
   );
 
@@ -158,11 +141,8 @@ export function CashBankBookPage({
               currency={data.currency}
               fromDate={range.from}
               toDate={range.to}
-              initialExpandLevel={3}
+              initialExpandLevel={4}
               grandTotals={grandTotals}
-              onVoucherClick={(vNum) => {
-                navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-              }}
             />
           );
         }
@@ -205,23 +185,16 @@ export function CashBankBookPage({
                         </td>
                       </tr>
 
-                      {account.lines.map((line) => (
-                        <tr key={`${line.voucherId}-${line.runningBalance}`}>
+                      {account.lines.map((line, index) => (
+                        <tr key={`${line.voucherId}-${index}`}>
                           <td className="py-1 text-ink-muted whitespace-nowrap">
                             {line.date}
                           </td>
                           <td className="py-1 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate(
-                                  `/accounting/voucher-report?posted=${encodeURIComponent(line.voucherNumber)}`,
-                                )
-                              }
-                              className="font-mono font-medium text-primary-600 dark:text-primary-400 hover:underline"
-                            >
-                              {line.voucherNumber}
-                            </button>
+                            <VoucherLink
+                              voucherId={line.voucherId}
+                              number={line.voucherNumber}
+                            />
                           </td>
                           <td className="py-1">
                             {line.contraLedgerNames.join(', ')}

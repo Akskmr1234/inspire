@@ -69,7 +69,7 @@ export function WarehousesPage(): React.JSX.Element {
       header: '',
       value: () => '',
       render: (row) => (
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex justify-end gap-1 max-sm:flex-wrap">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           {/* Offering "make default" on the one that already is, or on a withdrawn
               one the server would refuse, would be offering an action that fails. */}
@@ -101,6 +101,7 @@ export function WarehousesPage(): React.JSX.Element {
 
   return (
     <MasterFrame<WarehouseSummary>
+      right="inventory:warehouse"
       title={t('nav.warehouses')}
       addTitle={t('masters.newWarehouse')}
       editTitle={t('masters.editWarehouse')}

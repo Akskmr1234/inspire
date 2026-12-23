@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import i18next from '@/i18n';
 
 /**
  * Catches a render-time throw from the screen beneath it.
@@ -104,11 +105,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
             <div className="min-w-0 flex-1">
               <h1 className="text-lg font-semibold tracking-tight text-ink">
-                This screen could not be displayed
+                {i18next.t('common.screenFailed')}
               </h1>
               <p className="mt-1 text-sm text-ink-muted">
-                The rest of the application is unaffected — the navigation still works,
-                and nothing you have entered elsewhere has been lost.
+                {i18next.t('common.screenFailedHint')}
               </p>
 
               {/*
@@ -126,14 +126,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   onClick={() => this.setState({ error: null })}
                   className="btn-primary"
                 >
-                  Try again
+                  {i18next.t('common.retry')}
                 </button>
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
                   className="btn-secondary"
                 >
-                  Reload the page
+                  {i18next.t('common.reload')}
                 </button>
               </div>
             </div>

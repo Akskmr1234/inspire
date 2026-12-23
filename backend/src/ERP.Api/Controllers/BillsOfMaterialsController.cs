@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Api.Authorization;
 using ERP.Application.Inventory.Production;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
@@ -32,7 +33,7 @@ public sealed class BillsOfMaterialsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The bills.</returns>
     [HttpGet]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.BillsOfMaterials)]
     [ProducesResponseType(typeof(IReadOnlyList<BillOfMaterialsSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAsync(
         [FromQuery] bool includeInactive,
@@ -49,7 +50,7 @@ public sealed class BillsOfMaterialsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The bill with its components.</returns>
     [HttpGet("{id:guid}")]
-    [RequiresPermission("inventory", "product", "view")]
+    [RequiresAnyPermission(Readers.BillsOfMaterials)]
     [ProducesResponseType(typeof(BillOfMaterialsDetail), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAsync(Guid id, CancellationToken cancellationToken)
@@ -65,7 +66,7 @@ public sealed class BillsOfMaterialsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The new bill's identifier.</returns>
     [HttpPost]
-    [RequiresPermission("inventory", "product", "create")]
+    [RequiresPermission("manufacturing", "bom", "create")]
     [ProducesResponseType(typeof(Guid), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateAsync(
@@ -90,7 +91,7 @@ public sealed class BillsOfMaterialsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>No content.</returns>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("inventory", "product", "edit")]
+    [RequiresPermission("manufacturing", "bom", "edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> UpdateAsync(
         Guid id,
@@ -112,7 +113,7 @@ public sealed class BillsOfMaterialsController : ApiControllerBase
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>No content.</returns>
     [HttpPost("{id:guid}/active")]
-    [RequiresPermission("inventory", "product", "edit")]
+    [RequiresPermission("manufacturing", "bom", "edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SetActiveAsync(
         Guid id,

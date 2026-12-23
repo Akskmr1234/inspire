@@ -9,8 +9,8 @@ namespace ERP.Application.Platform.Audit;
 /// <param name="Module">Only changes to records of this module.</param>
 /// <param name="UserId">Only changes made by this user.</param>
 /// <param name="Action">Only this kind of change: Create, Update or Delete.</param>
-/// <param name="From">The first day.</param>
-/// <param name="To">The last day.</param>
+/// <param name="From">Only changes made from this moment on.</param>
+/// <param name="Until">Only changes made before this moment.</param>
 /// <param name="Search">Text in the record's number, code or name, or its identifier.</param>
 /// <param name="Page">The page, from one.</param>
 /// <param name="PageSize">How many entries a page holds.</param>
@@ -18,14 +18,18 @@ public sealed record ListAuditLogQuery(
     string? Module = null,
     Guid? UserId = null,
     string? Action = null,
-    DateOnly? From = null,
-    DateOnly? To = null,
+    DateTimeOffset? From = null,
+    DateTimeOffset? Until = null,
     string? Search = null,
     int Page = 1,
     int PageSize = 50) : IQuery<AuditLogPage>;
 
 /// <summary>Lists what the audit trail can be filtered by.</summary>
 public sealed record GetAuditLogFiltersQuery : IQuery<AuditLogFilters>;
+
+/// <summary>Names the records an entry mentions by their identifiers.</summary>
+/// <param name="EntryId">The entry.</param>
+public sealed record GetAuditLogNamesQuery(Guid EntryId) : IQuery<IReadOnlyDictionary<Guid, string>>;
 
 /// <summary>One change as the trail shows it.</summary>
 /// <param name="Id">The entry.</param>
@@ -90,6 +94,24 @@ public interface IAuditLogReader
         ListAuditLogQuery query,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Says what the records an entry mentions are called: the customer of an invoice, the
+    /// products on its lines, whoever posted it.
+    /// </summary>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="firmId">The firm whose trail is being read.</param>
+    /// <param name="entryId">The entry.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The names found, by identifier - today's name, or the one a record had while it was
+    /// there - or <see langword="null"/> when that trail has no such entry.
+    /// </returns>
+    Task<IReadOnlyDictionary<Guid, string>?> NamesAsync(
+        TenantId tenantId,
+        FirmId? firmId,
+        Guid entryId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Lists what a tenant's trail can be filtered by.</summary>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -104,7 +126,8 @@ public interface IAuditLogReader
 /// </remarks>
 public sealed class AuditLogHandlers
     : IQueryHandler<ListAuditLogQuery, AuditLogPage>,
-      IQueryHandler<GetAuditLogFiltersQuery, AuditLogFilters>
+      IQueryHandler<GetAuditLogFiltersQuery, AuditLogFilters>,
+      IQueryHandler<GetAuditLogNamesQuery, IReadOnlyDictionary<Guid, string>>
 {
     private const int MaximumPageSize = 200;
 
@@ -140,4 +163,21 @@ public sealed class AuditLogHandlers
         GetAuditLogFiltersQuery request,
         CancellationToken cancellationToken) =>
         Result.Success(await _reader.FiltersAsync(_tenantContext.TenantId, cancellationToken));
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Handle(
+        GetAuditLogNamesQuery request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        IReadOnlyDictionary<Guid, string>? names = await _reader.NamesAsync(
+            _tenantContext.TenantId, _tenantContext.FirmId, request.EntryId, cancellationToken);
+
+        return names is null
+            ? Result.Failure<IReadOnlyDictionary<Guid, string>>(Error.NotFound(
+                "AuditLog.EntryNotFound",
+                "The audit log has no such entry."))
+            : Result.Success(names);
+    }
 }

@@ -1,12 +1,17 @@
 import { Fragment, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { IconChevron } from '@/components/icons';
+import { IconChevron, IconClose } from '@/components/icons';
+import { VoucherLink, VoucherTypeName } from '@/components/VoucherView';
+import type { ApiError } from '@/lib/api';
 import { money, moneyAlways } from '@/lib/money';
-import { fetchLedgerStatement } from '@/lib/ledgers';
+import { fetchLedgerStatement, type LedgerStatementResponse } from '@/lib/ledgers';
 
 export interface ReportTransaction {
   readonly id: string;
+  /** The voucher the posting belongs to, which its number opens. */
+  readonly voucherId: string;
   readonly date: string;
   readonly voucherNumber: string;
   readonly voucherType?: string | number | undefined;
@@ -23,14 +28,15 @@ export interface ReportLedger {
   readonly id: string;
   readonly code: string;
   readonly name: string;
+  readonly nameArabic?: string | undefined;
   readonly currency?: string | undefined;
   /** Numerical values keyed by column key. */
   readonly figures: Record<string, number | undefined>;
-  /** Pre-loaded transaction lines, if available. */
+  /** Its postings, where the report came with them; read when it is opened otherwise. */
   readonly transactions?: readonly ReportTransaction[] | undefined;
-  /** Opening balance specifically for transactions table. */
+  /** What it stood at before the first posting. */
   readonly openingBalance?: number | undefined;
-  /** Closing balance specifically for transactions table. */
+  /** What it stood at after the last. */
   readonly closingBalance?: number | undefined;
 }
 
@@ -38,6 +44,7 @@ export interface ReportGroup {
   readonly id: string;
   readonly code: string;
   readonly name: string;
+  readonly nameArabic?: string | undefined;
   readonly ledgers: readonly ReportLedger[];
   /** Subtotals keyed by column key. Recomputed if omitted. */
   readonly subtotals?: Record<string, number | undefined> | undefined;
@@ -74,26 +81,43 @@ export interface HierarchicalAccountsTableProps {
   readonly heads: readonly ReportHead[];
   readonly columns: readonly ReportColumn[];
   readonly currency?: string | undefined;
+  /** The period an account's postings are read for when it is opened. */
   readonly fromDate?: string | undefined;
   readonly toDate?: string | undefined;
+  /** Show only the postings that moved cash or bank money: the cash flow statement's. */
+  readonly cashOnly?: boolean | undefined;
   readonly emptyMessage?: string | undefined;
   /** Whether trial balance check / isBalanced banner should display. */
   readonly isBalanced?: boolean | undefined;
   /** Custom grand totals overrides (if pre-computed by backend). */
   readonly grandTotals?: Record<string, number | undefined> | undefined;
-  /** Callback when user clicks a voucher number. */
-  readonly onVoucherClick?: (voucherNumber: string, voucherId?: string) => void;
   /**
    * Controls drawn at the end of a ledger's name, such as Edit and Statement. Their
    * clicks stay theirs: the row's own click, which opens the postings, is not fired.
    */
   readonly ledgerActions?: ((ledgerId: string) => React.ReactNode) | undefined;
-  /** Default expand level: 1 (Heads), 2 (Groups), 3 (Ledgers), 4 (Transactions). Default: 2. */
-  readonly initialExpandLevel?: 1 | 2 | 3 | 4 | undefined;
+  /** How far down it opens: 1 heads, 2 groups, 3 ledgers, 4 their postings. Default: 3. */
+  readonly initialExpandLevel?: ExpandLevel | undefined;
   /** Extra summary or note above table. */
   readonly extraHeader?: React.ReactNode | undefined;
   /** Bottom note or card. */
   readonly bottomNote?: React.ReactNode | undefined;
+}
+
+/** How far down the tree is open: heads, their groups, the ledgers, or every posting. */
+type ExpandLevel = 1 | 2 | 3 | 4;
+
+/** The rows that open: a head shows its groups, a group its ledgers, a ledger its postings. */
+const HEAD = 1;
+const GROUP = 2;
+const LEDGER = 3;
+
+/**
+ * Whether a row is an account rather than a figure the statement works out, such as the
+ * period's result among the equity: only an account has postings to open.
+ */
+function isAccount(ledger: ReportLedger): boolean {
+  return ledger.transactions !== undefined || /^[0-9a-f-]{36}$/i.test(ledger.id);
 }
 
 const DEFAULT_TONE = {
@@ -149,12 +173,12 @@ export function HierarchicalAccountsTable({
   currency = 'AED',
   fromDate,
   toDate,
+  cashOnly = false,
   emptyMessage,
   isBalanced,
   grandTotals: customGrandTotals,
-  onVoucherClick,
   ledgerActions,
-  initialExpandLevel = 2,
+  initialExpandLevel = 3,
   extraHeader,
   bottomNote,
 }: HierarchicalAccountsTableProps): React.JSX.Element {
@@ -163,154 +187,55 @@ export function HierarchicalAccountsTable({
 
   const [search, setSearch] = useState('');
 
-  // Expand state sets
-  const [expandedHeads, setExpandedHeads] = useState<Set<string>>(() => {
-    return new Set(heads.map((h) => h.id));
-  });
+  /*
+    Open or closed is the level, and the rows that were opened or closed by hand since.
+    Not a list of the open rows: those were taken from the first set of figures, so
+    running the report for another period left every head and group that was new to it
+    closed.
+  */
+  const [level, setLevelTo] = useState<ExpandLevel>(initialExpandLevel);
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
 
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
-    if (initialExpandLevel >= 2) {
-      return new Set(heads.flatMap((h) => h.groups.map((g) => g.id)));
-    }
-    return new Set();
-  });
+  const isSearching = search.trim() !== '';
 
-  const [expandedLedgers, setExpandedLedgers] = useState<Set<string>>(() => {
-    if (initialExpandLevel >= 3) {
-      return new Set(
-        heads.flatMap((h) => h.groups.flatMap((g) => g.ledgers.map((l) => l.id))),
-      );
-    }
-    return new Set();
-  });
+  const isOpen = (depth: number, id: string): boolean =>
+    // What a search finds is shown, however far the tree was closed.
+    (isSearching && depth < LEDGER) || level > depth !== toggled.has(`${depth}:${id}`);
 
-  // Cached on-demand transactions for ledgers: ledgerId -> lines
-  const [dynamicTransactions, setDynamicTransactions] = useState<
-    Record<string, readonly ReportTransaction[]>
-  >({});
-  const [loadingLedgers, setLoadingLedgers] = useState<Set<string>>(new Set());
+  const toggle = (depth: number, id: string): void => {
+    const key = `${depth}:${id}`;
 
-  // Quick Level Switchers
-  const setLevel = (level: 1 | 2 | 3 | 4): void => {
-    if (level === 1) {
-      setExpandedHeads(new Set(heads.map((h) => h.id)));
-      setExpandedGroups(new Set());
-      setExpandedLedgers(new Set());
-    } else if (level === 2) {
-      setExpandedHeads(new Set(heads.map((h) => h.id)));
-      setExpandedGroups(new Set(heads.flatMap((h) => h.groups.map((g) => g.id))));
-      setExpandedLedgers(new Set());
-    } else if (level === 3) {
-      setExpandedHeads(new Set(heads.map((h) => h.id)));
-      setExpandedGroups(new Set(heads.flatMap((h) => h.groups.map((g) => g.id))));
-      setExpandedLedgers(
-        new Set(
-          heads.flatMap((h) => h.groups.flatMap((g) => g.ledgers.map((l) => l.id))),
-        ),
-      );
-    } else if (level === 4) {
-      // Expand all + expand ledgers
-      setExpandedHeads(new Set(heads.map((h) => h.id)));
-      setExpandedGroups(new Set(heads.flatMap((h) => h.groups.map((g) => g.id))));
-      const allLedgers = heads.flatMap((h) => h.groups.flatMap((g) => g.ledgers));
-      setExpandedLedgers(new Set(allLedgers.map((l) => l.id)));
-      // Trigger load for any missing transactions if dates are present
-      if (fromDate && toDate) {
-        allLedgers.forEach((l) => {
-          if (!l.transactions && !dynamicTransactions[l.id]) {
-            void loadLedgerTransactions(l.id);
-          }
-        });
-      }
-    }
-  };
-
-  const collapseAll = (): void => {
-    setExpandedHeads(new Set());
-    setExpandedGroups(new Set());
-    setExpandedLedgers(new Set());
-  };
-
-  const expandAll = (): void => {
-    setLevel(3);
-  };
-
-  const toggleHead = (id: string): void => {
-    setExpandedHeads((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+    setToggled((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
       return next;
     });
   };
 
-  const toggleGroup = (id: string): void => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const setLevel = (next: ExpandLevel): void => {
+    setLevelTo(next);
+    setToggled(new Set());
   };
 
-  const toggleLedger = (ledger: ReportLedger): void => {
-    const isExpanding = !expandedLedgers.has(ledger.id);
+  const levels: readonly { readonly level: ExpandLevel; readonly label: string }[] = [
+    { level: 1, label: t('reports.heads') },
+    { level: 2, label: t('reports.groups') },
+    { level: 3, label: t('reports.ledgers') },
+    { level: 4, label: t('reports.transactions') },
+  ];
 
-    setExpandedLedgers((prev) => {
-      const next = new Set(prev);
-      if (next.has(ledger.id)) next.delete(ledger.id);
-      else next.add(ledger.id);
-      return next;
-    });
+  // As far as the figures already in hand go. The postings of every account are a request
+  // each, so those are opened by asking for them: level four, or one account at a time.
+  const deepest: ExpandLevel = heads.every((head) =>
+    head.groups.every((group) =>
+      group.ledgers.every((ledger) => ledger.transactions !== undefined),
+    ),
+  )
+    ? 4
+    : 3;
 
-    if (
-      isExpanding &&
-      !ledger.transactions &&
-      !dynamicTransactions[ledger.id] &&
-      fromDate &&
-      toDate
-    ) {
-      void loadLedgerTransactions(ledger.id);
-    }
-  };
-
-  const loadLedgerTransactions = async (ledgerId: string): Promise<void> => {
-    if (loadingLedgers.has(ledgerId) || !fromDate || !toDate) return;
-
-    setLoadingLedgers((prev) => new Set(prev).add(ledgerId));
-
-    try {
-      const res = await fetchLedgerStatement(ledgerId, fromDate, toDate);
-      const mappedLines: readonly ReportTransaction[] = (res.lines ?? []).map(
-        (line, idx) => ({
-          id: line.voucherId || `line-${idx}`,
-          date: line.date,
-          voucherNumber: line.voucherNumber,
-          voucherType: line.voucherType,
-          referenceNumber: line.referenceNumber,
-          particulars:
-            line.contraLedgerNames && line.contraLedgerNames.length > 0
-              ? line.contraLedgerNames
-              : line.narration || undefined,
-          narration: line.narration,
-          debit: line.debit,
-          credit: line.credit,
-          balance: line.runningBalance,
-        }),
-      );
-
-      setDynamicTransactions((prev) => ({ ...prev, [ledgerId]: mappedLines }));
-    } catch {
-      // Fallback empty list on error
-      setDynamicTransactions((prev) => ({ ...prev, [ledgerId]: [] }));
-    } finally {
-      setLoadingLedgers((prev) => {
-        const next = new Set(prev);
-        next.delete(ledgerId);
-        return next;
-      });
-    }
-  };
+  const nameOf = (row: ReportHead | ReportGroup | ReportLedger): string =>
+    (isArabic && row.nameArabic) || row.name;
 
   // Filtered Heads based on search
   const filteredHeads = useMemo(() => {
@@ -468,9 +393,7 @@ export function HierarchicalAccountsTable({
   if (isEmpty) {
     return (
       <div className="card p-8 text-center text-ink-muted">
-        <p className="text-sm font-medium">
-          {emptyMessage ?? t('reports.none') ?? 'No account records found in this range.'}
-        </p>
+        <p className="text-sm font-medium">{emptyMessage ?? t('reports.none')}</p>
       </div>
     );
   }
@@ -483,86 +406,76 @@ export function HierarchicalAccountsTable({
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider me-1">
-            {t('reports.hierarchyLevels') || 'Hierarchy'}:
+            {t('reports.hierarchyLevels')}:
           </span>
 
-          <div className="inline-flex rounded-lg bg-surface-2 p-1 border border-line">
-            <button
-              type="button"
-              onClick={() => setLevel(1)}
-              className="rounded-md px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface transition"
-              title="Collapse to Account Heads"
-            >
-              1. {t('reports.heads') || 'Heads'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLevel(2)}
-              className="rounded-md px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface transition"
-              title="Expand to Account Groups"
-            >
-              2. {t('reports.groups') || 'Groups'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLevel(3)}
-              className="rounded-md px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface transition"
-              title="Expand to Individual Accounts"
-            >
-              3. {t('reports.ledgers') || 'Ledgers'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLevel(4)}
-              className="rounded-md px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface transition"
-              title="Expand to Transactions / Details"
-            >
-              4. {t('reports.transactions') || 'Details'}
-            </button>
+          <div
+            role="group"
+            aria-label={t('reports.hierarchyLevels')}
+            className="inline-flex rounded-lg bg-surface-2 p-1 border border-line"
+          >
+            {levels.map((option) => (
+              <button
+                key={option.level}
+                type="button"
+                aria-pressed={level === option.level}
+                onClick={() => setLevel(option.level)}
+                className={clsx(
+                  'rounded-md px-2.5 py-1 text-xs font-semibold transition',
+                  level === option.level
+                    ? 'bg-surface text-ink shadow-2xs'
+                    : 'text-ink-muted hover:bg-surface hover:text-ink',
+                )}
+              >
+                {option.level}. {option.label}
+              </button>
+            ))}
           </div>
 
           <div className="hidden sm:flex items-center gap-1.5 ms-2">
             <button
               type="button"
-              onClick={expandAll}
+              onClick={() => setLevel(deepest)}
               className="rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-2 transition"
             >
-              {t('common.expandAll') || 'Expand All'}
+              {t('common.expandAll')}
             </button>
             <button
               type="button"
-              onClick={collapseAll}
+              onClick={() => setLevel(1)}
               className="rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-2 transition"
             >
-              {t('common.collapseAll') || 'Collapse All'}
+              {t('common.collapseAll')}
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="relative min-w-44">
+        <div className="flex items-center gap-3 max-sm:w-full">
+          <div className="relative min-w-44 max-sm:flex-1">
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('reports.searchAccounts') || 'Filter accounts / groups...'}
-              className="field-input-sm w-full pe-7 text-xs"
+              placeholder={t('reports.searchAccounts')}
+              aria-label={t('reports.searchAccounts')}
+              className="field-input-sm w-full pe-8 text-xs [&::-webkit-search-cancel-button]:hidden"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute inset-y-0 end-2 my-auto text-ink-muted hover:text-ink text-xs font-bold"
+                aria-label={t('common.clear')}
+                className="absolute inset-y-0 end-1.5 my-auto grid size-6 place-items-center rounded text-ink-muted hover:text-ink"
               >
-                ×
+                <IconClose className="size-3.5" />
               </button>
             )}
           </div>
 
           <span className="hidden md:inline-block text-xs font-medium text-ink-subtle">
-            {heads.length} {t('reports.heads') || 'Heads'} · {totalGroupCount}{' '}
-            {t('reports.groups') || 'Groups'} · {totalLedgerCount}{' '}
-            {t('reports.accounts') || 'Accounts'}
+            {t('reports.headCount', { count: heads.length })} ·{' '}
+            {t('reports.groupCount', { count: totalGroupCount })} ·{' '}
+            {t('reports.accountCount', { count: totalLedgerCount })}
           </span>
         </div>
       </div>
@@ -582,10 +495,7 @@ export function HierarchicalAccountsTable({
                     sideways scroll at 1024 and 1280 pixels. The heading wraps for
                     the same reason: on one line it was wider than the minimum. */}
                 <th className="py-3 px-4 text-start whitespace-normal sm:min-w-[13rem] xl:min-w-[16rem] 2xl:min-w-[20rem]">
-                  <span>
-                    {t('reports.accountHierarchy') ||
-                      'Account Head → Group → Ledger → Details'}
-                  </span>
+                  <span>{t('reports.accountHierarchy')}</span>
                 </th>
                 {columns.map((col) => (
                   <th
@@ -606,7 +516,7 @@ export function HierarchicalAccountsTable({
 
             <tbody className="divide-y divide-line/60">
               {filteredHeads.map((head) => {
-                const isHeadExpanded = expandedHeads.has(head.id);
+                const isHeadExpanded = isOpen(HEAD, head.id);
                 const hTotals = headSubtotals.get(head.id) ?? {};
                 const tone =
                   (head.badgeTone ? TONE_CLASSES[head.badgeTone] : undefined) ??
@@ -623,7 +533,7 @@ export function HierarchicalAccountsTable({
                     {/* LEVEL 1: ACCOUNT HEAD (Asset / Liability / Equity etc.)   */}
                     {/* ======================================================== */}
                     <tr
-                      onClick={() => toggleHead(head.id)}
+                      onClick={() => toggle(HEAD, head.id)}
                       className={clsx(
                         'cursor-pointer transition-colors font-bold select-none',
                         tone.bg,
@@ -634,7 +544,7 @@ export function HierarchicalAccountsTable({
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2">
                           <span
                             className={clsx(
-                              'inline-flex size-5 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
+                              'no-print inline-flex size-5 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
                               isHeadExpanded ? 'rotate-90' : 'rotate-0',
                             )}
                           >
@@ -643,17 +553,16 @@ export function HierarchicalAccountsTable({
 
                           <span
                             className={clsx(
-                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs uppercase tracking-wider whitespace-nowrap border shadow-2xs font-extrabold',
+                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] uppercase border shadow-2xs font-extrabold sm:text-xs sm:tracking-wider sm:whitespace-nowrap',
                               tone.badge,
                             )}
                           >
-                            {head.headId}.{' '}
-                            {isArabic && head.nameArabic ? head.nameArabic : head.name}
+                            {head.headId}. {nameOf(head)}
                           </span>
 
                           <span className="hidden text-[11px] font-medium text-ink-subtle sm:inline">
-                            ({head.groups.length} {t('reports.groups') || 'groups'} ·{' '}
-                            {headLedgersCount} {t('reports.accounts') || 'accounts'})
+                            ({t('reports.groupCount', { count: head.groups.length })} ·{' '}
+                            {t('reports.accountCount', { count: headLedgersCount })})
                           </span>
                         </div>
                       </td>
@@ -676,7 +585,7 @@ export function HierarchicalAccountsTable({
                     {/* Groups under Head */}
                     {isHeadExpanded &&
                       head.groups.map((group) => {
-                        const isGroupExpanded = expandedGroups.has(group.id);
+                        const isGroupExpanded = isOpen(GROUP, group.id);
                         const gTotals = groupSubtotals.get(group.id) ?? {};
 
                         return (
@@ -685,14 +594,14 @@ export function HierarchicalAccountsTable({
                             {/* LEVEL 2: GROUP (Current Assets, Fixed Assets etc.) */}
                             {/* ================================================== */}
                             <tr
-                              onClick={() => toggleGroup(group.id)}
+                              onClick={() => toggle(GROUP, group.id)}
                               className="cursor-pointer bg-surface-2/60 hover:bg-surface-3 transition-colors font-semibold select-none border-t border-line/40"
                             >
                               <td className="py-2 ps-3 pe-2 sm:ps-8 sm:pe-4">
                                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2">
                                   <span
                                     className={clsx(
-                                      'inline-flex size-4 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
+                                      'no-print inline-flex size-4 shrink-0 items-center justify-center rounded transition-transform text-ink-muted',
                                       isGroupExpanded ? 'rotate-90' : 'rotate-0',
                                     )}
                                   >
@@ -704,12 +613,15 @@ export function HierarchicalAccountsTable({
                                   </span>
 
                                   <span className="text-ink font-semibold">
-                                    {group.name}
+                                    {nameOf(group)}
                                   </span>
 
                                   <span className="hidden text-[10px] text-ink-subtle font-normal sm:inline">
-                                    ({group.ledgers.length}{' '}
-                                    {t('reports.accounts') || 'ledgers'})
+                                    (
+                                    {t('reports.accountCount', {
+                                      count: group.ledgers.length,
+                                    })}
+                                    )
                                   </span>
                                 </div>
                               </td>
@@ -732,12 +644,9 @@ export function HierarchicalAccountsTable({
                             {/* Ledgers under Group */}
                             {isGroupExpanded &&
                               group.ledgers.map((ledger) => {
-                                const isLedgerExpanded = expandedLedgers.has(ledger.id);
-                                const isLedgerLoading = loadingLedgers.has(ledger.id);
-                                const txList =
-                                  ledger.transactions ??
-                                  dynamicTransactions[ledger.id] ??
-                                  [];
+                                const opens = isAccount(ledger);
+                                const isLedgerExpanded =
+                                  opens && isOpen(LEDGER, ledger.id);
 
                                 return (
                                   <Fragment key={ledger.id}>
@@ -745,9 +654,14 @@ export function HierarchicalAccountsTable({
                                     {/* LEVEL 3: LEDGER / INDIVIDUAL ACCOUNT           */}
                                     {/* ============================================== */}
                                     <tr
-                                      onClick={() => toggleLedger(ledger)}
+                                      onClick={
+                                        opens
+                                          ? () => toggle(LEDGER, ledger.id)
+                                          : undefined
+                                      }
                                       className={clsx(
-                                        'cursor-pointer transition-colors select-none border-t border-line/30',
+                                        'transition-colors border-t border-line/30',
+                                        opens && 'cursor-pointer select-none',
                                         isLedgerExpanded
                                           ? 'bg-primary-50/40 dark:bg-primary-950/20'
                                           : 'hover:bg-surface-2/40',
@@ -765,8 +679,9 @@ export function HierarchicalAccountsTable({
                                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2">
                                           <span
                                             className={clsx(
-                                              'inline-flex size-3.5 shrink-0 items-center justify-center rounded transition-transform text-ink-subtle hover:text-ink',
+                                              'no-print inline-flex size-3.5 shrink-0 items-center justify-center rounded transition-transform text-ink-subtle hover:text-ink',
                                               isLedgerExpanded ? 'rotate-90' : 'rotate-0',
+                                              !opens && 'invisible',
                                             )}
                                           >
                                             <IconChevron className="size-2.5" />
@@ -777,14 +692,10 @@ export function HierarchicalAccountsTable({
                                           </span>
 
                                           <span className="text-ink font-medium">
-                                            {ledger.name}
+                                            {nameOf(ledger)}
                                           </span>
 
-                                          {isLedgerLoading && (
-                                            <span className="skeleton size-3 rounded-full ms-1 animate-spin" />
-                                          )}
-
-                                          {ledgerActions && (
+                                          {ledgerActions && opens && (
                                             <span
                                               className="flex w-full shrink-0 flex-wrap items-center gap-1 sm:ms-auto sm:w-auto sm:flex-nowrap"
                                               onClick={(event) => event.stopPropagation()}
@@ -834,141 +745,12 @@ export function HierarchicalAccountsTable({
                                               as wide as the screen, with its own
                                               table scrolling inside it. */}
                                           <div className="sticky start-2 w-[calc(100vw-3rem)] rounded-xl border border-line bg-surface p-3 shadow-inner sm:static sm:w-auto">
-                                            <div className="flex items-center justify-between border-b border-line pb-2 mb-2">
-                                              <span className="text-[11px] font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                                                <span>
-                                                  📋{' '}
-                                                  {t('reports.transactionDetails') ||
-                                                    'Transactions / Postings'}
-                                                  :
-                                                </span>
-                                                <span className="text-primary-600 dark:text-primary-400 font-mono">
-                                                  {ledger.code} — {ledger.name}
-                                                </span>
-                                              </span>
-
-                                              <span className="text-[10px] text-ink-muted">
-                                                {txList.length}{' '}
-                                                {t('reports.entries') || 'entries'}
-                                              </span>
-                                            </div>
-
-                                            {isLedgerLoading ? (
-                                              <div className="py-4 text-center text-xs text-ink-muted space-y-2">
-                                                <div className="skeleton h-4 w-48 mx-auto rounded" />
-                                                <div className="skeleton h-4 w-72 mx-auto rounded" />
-                                              </div>
-                                            ) : txList.length === 0 ? (
-                                              <p className="py-3 text-center text-xs text-ink-subtle italic">
-                                                {t('reports.noTransactionsPeriod') ||
-                                                  'No transaction postings for this account in the selected date range.'}
-                                              </p>
-                                            ) : (
-                                              <div className="overflow-x-auto">
-                                                {/* Scrolls inside the panel on a phone
-                                                    rather than squeezing seven columns
-                                                    into its width. */}
-                                                <table className="w-full min-w-[40rem] text-xs border-collapse sm:min-w-0">
-                                                  <thead>
-                                                    <tr className="border-b border-line text-[10px] font-bold text-ink-muted uppercase">
-                                                      <th className="py-1 px-2 text-start w-24">
-                                                        {t('reports.date') || 'Date'}
-                                                      </th>
-                                                      <th className="py-1 px-2 text-start w-28">
-                                                        {t('reports.voucherNo') ||
-                                                          'Voucher #'}
-                                                      </th>
-                                                      <th className="py-1 px-2 text-start w-24">
-                                                        {t('reports.type') || 'Type'}
-                                                      </th>
-                                                      <th className="py-1 px-3 text-start">
-                                                        {t('reports.particulars') ||
-                                                          'Particulars / Narration'}
-                                                      </th>
-                                                      <th className="py-1 px-2 text-end w-28">
-                                                        {t('reports.debit') || 'Debit'}
-                                                      </th>
-                                                      <th className="py-1 px-2 text-end w-28">
-                                                        {t('reports.credit') || 'Credit'}
-                                                      </th>
-                                                      <th className="py-1 px-2 text-end w-28">
-                                                        {t('reports.balance') ||
-                                                          'Balance'}
-                                                      </th>
-                                                    </tr>
-                                                  </thead>
-                                                  <tbody className="divide-y divide-line/40">
-                                                    {txList.map((tx, txIdx) => (
-                                                      <tr
-                                                        key={tx.id || txIdx}
-                                                        className="hover:bg-surface-2 transition-colors"
-                                                      >
-                                                        <td className="py-1.5 px-2 font-mono text-ink-muted whitespace-nowrap">
-                                                          {tx.date}
-                                                        </td>
-                                                        <td className="py-1.5 px-2 font-mono font-medium text-primary-600 dark:text-primary-400 whitespace-nowrap">
-                                                          {onVoucherClick ? (
-                                                            <button
-                                                              type="button"
-                                                              onClick={() =>
-                                                                onVoucherClick(
-                                                                  tx.voucherNumber,
-                                                                  tx.id,
-                                                                )
-                                                              }
-                                                              className="hover:underline font-semibold"
-                                                            >
-                                                              {tx.voucherNumber}
-                                                            </button>
-                                                          ) : (
-                                                            tx.voucherNumber
-                                                          )}
-                                                        </td>
-                                                        <td className="py-1.5 px-2 text-ink-muted whitespace-nowrap">
-                                                          {tx.voucherType
-                                                            ? String(tx.voucherType)
-                                                            : '—'}
-                                                        </td>
-                                                        <td className="py-1.5 px-3 text-ink">
-                                                          <div>
-                                                            {Array.isArray(tx.particulars)
-                                                              ? tx.particulars.join(', ')
-                                                              : tx.particulars ||
-                                                                tx.narration ||
-                                                                '—'}
-                                                          </div>
-                                                          {tx.narration &&
-                                                            tx.particulars &&
-                                                            tx.particulars !==
-                                                              tx.narration && (
-                                                              <span className="text-[10px] text-ink-subtle italic block">
-                                                                {tx.narration}
-                                                              </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="py-1.5 px-2 text-end font-mono tabular-nums">
-                                                          {tx.debit !== undefined &&
-                                                          tx.debit > 0
-                                                            ? money(tx.debit)
-                                                            : '—'}
-                                                        </td>
-                                                        <td className="py-1.5 px-2 text-end font-mono tabular-nums">
-                                                          {tx.credit !== undefined &&
-                                                          tx.credit > 0
-                                                            ? money(tx.credit)
-                                                            : '—'}
-                                                        </td>
-                                                        <td className="py-1.5 px-2 text-end font-mono tabular-nums font-semibold text-ink">
-                                                          {tx.balance !== undefined
-                                                            ? moneyAlways(tx.balance)
-                                                            : '—'}
-                                                        </td>
-                                                      </tr>
-                                                    ))}
-                                                  </tbody>
-                                                </table>
-                                              </div>
-                                            )}
+                                            <LedgerPostings
+                                              ledger={ledger}
+                                              fromDate={fromDate}
+                                              toDate={toDate}
+                                              cashOnly={cashOnly}
+                                            />
                                           </div>
                                         </td>
                                       </tr>
@@ -981,7 +763,7 @@ export function HierarchicalAccountsTable({
                             {isGroupExpanded && (
                               <tr className="bg-surface-2/40 text-ink-muted text-[11px] font-semibold border-b border-line">
                                 <td className="py-1.5 ps-3 pe-2 text-start italic sm:ps-10 sm:pe-4">
-                                  {t('reports.subtotal') || 'Subtotal'} {group.name}
+                                  {t('reports.subtotal')} {nameOf(group)}
                                 </td>
                                 {columns.map((col) => (
                                   <td
@@ -1005,7 +787,7 @@ export function HierarchicalAccountsTable({
                     {isHeadExpanded && (
                       <tr className="bg-surface-3 text-ink text-xs font-bold border-b-2 border-line">
                         <td className="py-2 ps-2 pe-2 text-start uppercase sm:ps-6 sm:pe-4">
-                          {t('reports.totalHead') || 'Total'} {head.name}
+                          {t('reports.totalHead')} {nameOf(head)}
                         </td>
                         {columns.map((col) => (
                           <td
@@ -1030,7 +812,7 @@ export function HierarchicalAccountsTable({
             <tfoot className="border-t-3 border-line-strong bg-surface-3 font-bold text-xs">
               <tr className="border-b border-line text-ink">
                 <td className="py-3 px-2 text-start text-sm uppercase tracking-wider font-black sm:px-4">
-                  {t('reports.grandTotal') || 'GRAND TOTAL'} ({currency})
+                  {t('reports.grandTotal')} ({currency})
                 </td>
                 {columns.map((col) => (
                   <td
@@ -1074,10 +856,7 @@ export function HierarchicalAccountsTable({
               )}
             />
             <span>
-              {isBalanced
-                ? t('reports.balancedBooks') || 'Books are balanced.'
-                : t('reports.unbalancedBooks') ||
-                  'Warning: Trial Balance / Balance Sheet is not balanced.'}
+              {isBalanced ? t('reports.balancedBooks') : t('reports.unbalancedBooks')}
             </span>
           </div>
 
@@ -1087,5 +866,189 @@ export function HierarchicalAccountsTable({
 
       {bottomNote}
     </div>
+  );
+}
+
+/**
+ * One account's postings under its row: the ones the report came with, or read from its
+ * statement when the row is opened.
+ *
+ * A query rather than something the row's click fetches, so running the report for other
+ * dates reads them again, and one that could not be read says so instead of claiming the
+ * account had none.
+ */
+function LedgerPostings({
+  ledger,
+  fromDate = '',
+  toDate = '',
+  cashOnly,
+}: {
+  readonly ledger: ReportLedger;
+  readonly fromDate?: string | undefined;
+  readonly toDate?: string | undefined;
+  readonly cashOnly: boolean;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const inHand = ledger.transactions;
+
+  const statement = useQuery<LedgerStatementResponse, ApiError>({
+    queryKey: [
+      'ledger-statement',
+      ledger.id,
+      fromDate,
+      toDate,
+      cashOnly ? 'cash' : 'postings',
+    ],
+    queryFn: () => fetchLedgerStatement(ledger.id, fromDate, toDate, cashOnly),
+    enabled: inHand === undefined && fromDate !== '' && toDate !== '',
+  });
+
+  const postings: readonly ReportTransaction[] =
+    inHand ??
+    (statement.data?.lines ?? []).map((line, index) => ({
+      id: `${line.voucherId}-${index}`,
+      voucherId: line.voucherId,
+      date: line.date,
+      voucherNumber: line.voucherNumber,
+      voucherType: line.voucherType,
+      referenceNumber: line.referenceNumber,
+      particulars: line.contraLedgerNames.join(', ') || undefined,
+      narration: line.narration,
+      debit: line.debit,
+      credit: line.credit,
+      balance: line.runningBalance,
+    }));
+
+  const opening = inHand ? ledger.openingBalance : statement.data?.openingBalance;
+  const isLoading = inHand === undefined && statement.isLoading;
+  // The day book's lines carry no balance, and a list of only the postings that moved
+  // cash has none worth the name.
+  const hasBalance = !cashOnly && postings.some((line) => line.balance !== undefined);
+  const amount = (value: number | undefined): string =>
+    value !== undefined && value !== 0 ? money(value) : '—';
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 border-b border-line pb-2 mb-2">
+        <span className="text-[11px] font-bold text-ink uppercase tracking-wider">
+          {t('reports.transactionDetails')}:{' '}
+          <span className="text-primary-600 dark:text-primary-400 font-mono">
+            {ledger.code} — {ledger.name}
+          </span>
+        </span>
+
+        {!isLoading && !statement.isError && (
+          <span className="shrink-0 text-[10px] text-ink-muted">
+            {t('reports.entryCount', { count: postings.length })}
+          </span>
+        )}
+      </div>
+
+      {isLoading ? (
+        <div className="py-4 space-y-2">
+          <div className="skeleton h-4 w-48 mx-auto rounded" />
+          <div className="skeleton h-4 w-72 mx-auto rounded" />
+        </div>
+      ) : statement.isError ? (
+        <div role="alert" className="py-3 text-center text-xs">
+          <p className="text-red-700 dark:text-red-300">
+            {statement.error.detail || statement.error.code}
+          </p>
+          <button
+            type="button"
+            onClick={() => void statement.refetch()}
+            className="mt-1 font-semibold text-ink underline underline-offset-2"
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : postings.length === 0 ? (
+        <p className="py-3 text-center text-xs text-ink-muted italic">
+          {t('reports.noTransactionsPeriod')}
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          {/* Scrolls inside the panel on a phone rather than squeezing seven columns into
+              its width. */}
+          <table className="w-full min-w-[40rem] text-xs border-collapse sm:min-w-0">
+            <thead>
+              <tr className="border-b border-line text-[10px] font-bold text-ink-muted uppercase">
+                <th className="py-1 px-2 text-start w-24">{t('reports.date')}</th>
+                <th className="py-1 px-2 text-start w-28">{t('reports.voucherNo')}</th>
+                <th className="py-1 px-2 text-start w-28">{t('reports.type')}</th>
+                <th className="py-1 px-3 text-start">{t('reports.particulars')}</th>
+                <th className="py-1 px-2 text-end w-28">
+                  {cashOnly ? t('reports.cashIn') : t('reports.debit')}
+                </th>
+                <th className="py-1 px-2 text-end w-28">
+                  {cashOnly ? t('reports.cashOut') : t('reports.credit')}
+                </th>
+                {hasBalance && (
+                  <th className="py-1 px-2 text-end w-28">{t('reports.balance')}</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/40">
+              {hasBalance && opening !== undefined && opening !== 0 && (
+                <tr className="text-ink-muted">
+                  <td colSpan={6} className="py-1.5 px-2 italic">
+                    {t('reports.openingBalance')}
+                  </td>
+                  <td className="py-1.5 px-2 text-end font-mono tabular-nums">
+                    {moneyAlways(opening)}
+                  </td>
+                </tr>
+              )}
+              {postings.map((posting) => {
+                const particulars = Array.isArray(posting.particulars)
+                  ? posting.particulars.join(', ')
+                  : posting.particulars;
+
+                return (
+                  <tr key={posting.id} className="hover:bg-surface-2 transition-colors">
+                    <td className="py-1.5 px-2 font-mono text-ink-muted whitespace-nowrap">
+                      {posting.date}
+                    </td>
+                    <td className="py-1.5 px-2">
+                      <VoucherLink
+                        voucherId={posting.voucherId}
+                        number={posting.voucherNumber}
+                      />
+                    </td>
+                    <td className="py-1.5 px-2 text-ink-muted whitespace-nowrap">
+                      <VoucherTypeName type={posting.voucherType} />
+                    </td>
+                    <td className="py-1.5 px-3 text-ink">
+                      <div>{particulars || posting.narration || '—'}</div>
+                      {posting.narration &&
+                        particulars &&
+                        particulars !== posting.narration && (
+                          <span className="text-[10px] text-ink-muted italic block">
+                            {posting.narration}
+                          </span>
+                        )}
+                    </td>
+                    {/* A credit on the account opposite the cash is the cash coming in. */}
+                    <td className="py-1.5 px-2 text-end font-mono tabular-nums">
+                      {amount(cashOnly ? posting.credit : posting.debit)}
+                    </td>
+                    <td className="py-1.5 px-2 text-end font-mono tabular-nums">
+                      {amount(cashOnly ? posting.debit : posting.credit)}
+                    </td>
+                    {hasBalance && (
+                      <td className="py-1.5 px-2 text-end font-mono tabular-nums font-semibold text-ink">
+                        {posting.balance === undefined
+                          ? '—'
+                          : moneyAlways(posting.balance)}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

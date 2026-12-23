@@ -2,14 +2,15 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { noRowsWords } from '@/lib/unread';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /**
  * The firm's agents: the people who bring in sales and are owed commission on them.
@@ -44,7 +45,7 @@ export function AgentsPage(): React.JSX.Element {
       header: '',
       value: () => '',
       render: (row) => (
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex justify-end gap-1 max-sm:flex-wrap">
           {can('accounting:ledger:edit') && (
             <RowAction
               label={t('common.edit')}
@@ -52,13 +53,15 @@ export function AgentsPage(): React.JSX.Element {
               onClick={() => setEditing(row.ledgerId)}
             />
           )}
-          <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() => {
-              void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
-            }}
-          />
+          {can('accounting:report:view') && (
+            <RowAction
+              label={t('ledgerMaster.statement')}
+              disabled={false}
+              onClick={() => {
+                void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
+              }}
+            />
+          )}
         </div>
       ),
     },
@@ -68,26 +71,17 @@ export function AgentsPage(): React.JSX.Element {
     <section className="page">
       <PageHeading title={t('agents.title')} />
 
-      {ledgers.isError && (
-        <p className="alert-error">{ledgers.error.detail || ledgers.error.code}</p>
-      )}
+      <LoadFailed query={ledgers} />
 
       <DataGrid
         gridKey="agents"
         rows={rows}
         columns={columns}
         rowKey={(row) => row.ledgerId}
-        emptyMessage={ledgers.isPending ? t('common.loading') : t('agents.none')}
+        emptyMessage={noRowsWords(t, ledgers, t('agents.none'))}
         actions={
           can('accounting:ledger:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
-              onClick={() => setEditing('new')}
-            >
-              {t('agents.new')}
-            </button>
+            <GridAction label={t('agents.new')} onClick={() => setEditing('new')} />
           )
         }
       />

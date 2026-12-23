@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Numbering;
@@ -39,6 +40,7 @@ public sealed class ConvertSalesOrderCommandHandler
     : ICommandHandler<ConvertSalesOrderCommand, SalesInvoiceResponse>
 {
     private readonly ISalesOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ISalesInvoiceRepository _invoices;
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
@@ -52,9 +54,11 @@ public sealed class ConvertSalesOrderCommandHandler
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IBatchReader? _batchReader;
 
     /// <summary>Initialises a new instance of the <see cref="ConvertSalesOrderCommandHandler"/> class.</summary>
     /// <param name="orders">The sales order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="invoices">The sales invoice repository.</param>
     /// <param name="masters">The inventory master repository.</param>
     /// <param name="products">The product repository.</param>
@@ -68,8 +72,10 @@ public sealed class ConvertSalesOrderCommandHandler
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="batchReader">What each batch holds, for choosing one where none is named.</param>
     public ConvertSalesOrderCommandHandler(
         ISalesOrderRepository orders,
+        IStockDocumentRepository documents,
         ISalesInvoiceRepository invoices,
         IInventoryMasterRepository masters,
         IProductRepository products,
@@ -82,9 +88,12 @@ public sealed class ConvertSalesOrderCommandHandler
         IFirmRepository firms,
         ITenantContext tenantContext,
         IClock clock,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IBatchReader? batchReader = null)
     {
+        _batchReader = batchReader;
         _orders = orders;
+        _documents = documents;
         _invoices = invoices;
         _masters = masters;
         _products = products;
@@ -133,7 +142,10 @@ public sealed class ConvertSalesOrderCommandHandler
                 + "from it."));
         }
 
-        Result<IReadOnlyList<Conversion>> wanted = Resolve(order, request.Lines);
+        Result<IReadOnlyList<Conversion>> wanted = Resolve(
+            order,
+            await SalesOrderBilling.OnNotesAsync(_documents, order, cancellationToken),
+            request.Lines);
 
         if (wanted.IsFailure)
         {
@@ -147,6 +159,13 @@ public sealed class ConvertSalesOrderCommandHandler
         if (loaded.IsFailure)
         {
             return Result.Failure<SalesInvoiceResponse>(loaded.Error);
+        }
+
+        wanted = await NameBatchesAsync(wanted.Value, loaded.Value, date, cancellationToken);
+
+        if (wanted.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(wanted.Error);
         }
 
         Result<string> number = await ReserveAsync(
@@ -191,7 +210,7 @@ public sealed class ConvertSalesOrderCommandHandler
         // nobody agreed, and charging it on every one would bill it twice.
         Result charged = order.IsPartlyInvoiced
             ? Result.Success()
-            : CarryCharges(invoice, order, loaded.Value.Charges);
+            : SalesOrderBilling.CarryCharges(invoice, order, loaded.Value.Charges);
 
         if (charged.IsFailure)
         {
@@ -206,7 +225,9 @@ public sealed class ConvertSalesOrderCommandHandler
         }
 
         Result recorded = order.RecordInvoiced(
-            wanted.Value.ToDictionary(line => line.Line.Id, line => line.Quantity));
+            wanted.Value
+                .GroupBy(line => line.Line.Id)
+                .ToDictionary(lines => lines.Key, lines => lines.Sum(line => line.Quantity)));
 
         if (recorded.IsFailure)
         {
@@ -228,6 +249,7 @@ public sealed class ConvertSalesOrderCommandHandler
     /// </remarks>
     private static Result<IReadOnlyList<Conversion>> Resolve(
         SalesOrder order,
+        Dictionary<SalesOrderLineId, decimal> noted,
         IReadOnlyList<SalesOrderConversionLine>? requested)
     {
         if (requested is null || requested.Count == 0)
@@ -235,15 +257,26 @@ public sealed class ConvertSalesOrderCommandHandler
             List<Conversion> everything =
             [
                 .. order.Lines
-                    .Where(line => !line.IsFulfilled)
-                    .Select(line => new Conversion(line, line.OutstandingQuantity, null, [])),
+                    .Select(line => (
+                        Line: line,
+                        Left: line.OutstandingQuantity - noted.GetValueOrDefault(line.Id)))
+                    .Where(line => line.Left > 0m)
+                    .Select(line => new Conversion(line.Line, line.Left, null, [])),
             ];
 
-            return everything.Count == 0
-                ? Result.Failure<IReadOnlyList<Conversion>>(Error.BusinessRule(
+            if (everything.Count > 0)
+            {
+                return Result.Success<IReadOnlyList<Conversion>>(everything);
+            }
+
+            return Result.Failure<IReadOnlyList<Conversion>>(noted.Count > 0
+                ? Error.BusinessRule(
+                    "SalesOrder.OnDeliveryNotes",
+                    $"Everything left on order '{order.Number}' has gone out on delivery notes. "
+                    + "Bill those notes instead.")
+                : Error.BusinessRule(
                     "SalesOrder.NothingOutstanding",
-                    $"Order '{order.Number}' has nothing left to invoice."))
-                : Result.Success<IReadOnlyList<Conversion>>(everything);
+                    $"Order '{order.Number}' has nothing left to invoice."));
         }
 
         List<Conversion> chosen = [];
@@ -260,13 +293,14 @@ public sealed class ConvertSalesOrderCommandHandler
                     $"Order '{order.Number}' has no such line."));
             }
 
-            decimal quantity = input.Quantity ?? line.OutstandingQuantity;
+            decimal quantity = input.Quantity
+                ?? line.OutstandingQuantity - noted.GetValueOrDefault(line.Id);
 
             if (quantity <= 0m)
             {
                 return Result.Failure<IReadOnlyList<Conversion>>(Error.Validation(
                     "SalesOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was asked for {quantity}."));
+                    $"Line {line.LineNumber} was asked for {quantity:0.######}."));
             }
 
             chosen.Add(new Conversion(
@@ -274,6 +308,72 @@ public sealed class ConvertSalesOrderCommandHandler
         }
 
         return Result.Success<IReadOnlyList<Conversion>>(chosen);
+    }
+
+    /// <summary>Chooses the batches for the lines that name none.</summary>
+    /// <remarks>
+    /// An order says how many and not which, so a line of a product held in batches is shared
+    /// out over the ones on the shelf, and becomes as many invoice lines as it takes.
+    /// </remarks>
+    private async Task<Result<IReadOnlyList<Conversion>>> NameBatchesAsync(
+        IReadOnlyList<Conversion> wanted,
+        Context context,
+        DateOnly date,
+        CancellationToken cancellationToken)
+    {
+        if (_batchReader is null)
+        {
+            return Result.Success(wanted);
+        }
+
+        List<Conversion> named = [];
+
+        foreach (Conversion conversion in wanted)
+        {
+            Product product = context.Products[conversion.Line.ProductId];
+
+            if (!product.TracksBatches || !string.IsNullOrWhiteSpace(conversion.BatchNumber))
+            {
+                named.Add(conversion);
+                continue;
+            }
+
+            Result<decimal> stockQuantity = UnitOfMeasure.Convert(
+                conversion.Quantity,
+                context.Units[conversion.Line.UnitId],
+                context.Units[product.StockUnitId]);
+
+            if (stockQuantity.IsFailure)
+            {
+                return Result.Failure<IReadOnlyList<Conversion>>(stockQuantity.Error);
+            }
+
+            // The numbers named may be of units in different batches, so a line that names
+            // any is not divided between batches it would then have to match up.
+            bool divides = conversion.Line.UnitId == product.StockUnitId
+                && conversion.SerialNumbers.Count == 0;
+
+            Result<IReadOnlyList<BatchShare>> shares = await BatchAllocator.AllocateAsync(
+                _batchReader, _batches, product, context.Warehouse.Id, stockQuantity.Value, date,
+                divides, cancellationToken);
+
+            if (shares.IsFailure)
+            {
+                return Result.Failure<IReadOnlyList<Conversion>>(shares.Error);
+            }
+
+            foreach (BatchShare share in shares.Value)
+            {
+                context.Batches[(product.Id, share.Batch.Number)] = share.Batch;
+                named.Add(conversion with
+                {
+                    Quantity = divides ? share.StockQuantity : conversion.Quantity,
+                    BatchNumber = share.Batch.Number,
+                });
+            }
+        }
+
+        return Result.Success<IReadOnlyList<Conversion>>(named);
     }
 
     /// <summary>Builds the invoice lines from the order's, at the quantities going out.</summary>
@@ -356,36 +456,6 @@ public sealed class ConvertSalesOrderCommandHandler
                 batch,
                 units,
                 discount);
-
-            if (added.IsFailure)
-            {
-                return Result.Failure(added.Error);
-            }
-        }
-
-        return Result.Success();
-    }
-
-    /// <summary>Carries the order's charges onto the invoice, where the matrix allows it.</summary>
-    /// <remarks>
-    /// An order's charges are mapped to <c>SalesOrder</c> and an invoice's to <c>Sales</c>,
-    /// so the same ledger has to be mapped for both before a quoted charge can be billed. A
-    /// charge the firm quotes on orders but has never mapped to invoices is skipped rather
-    /// than refused: the goods should still go out, and the charge is somebody's to add.
-    /// </remarks>
-    private static Result CarryCharges(
-        SalesInvoice invoice,
-        SalesOrder order,
-        IReadOnlyDictionary<LedgerId, AdditionalLedger> billable)
-    {
-        foreach (SalesOrderCharge quoted in order.Charges)
-        {
-            if (!billable.TryGetValue(quoted.LedgerId, out AdditionalLedger? mapping))
-            {
-                continue;
-            }
-
-            Result<SalesInvoiceCharge> added = invoice.AddCharge(mapping, quoted.Amount.Amount);
 
             if (added.IsFailure)
             {
@@ -596,7 +666,7 @@ public sealed class ConvertSalesOrderCommandHandler
         Warehouse Warehouse,
         IReadOnlyDictionary<ProductId, Product> Products,
         IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units,
-        IReadOnlyDictionary<(ProductId Product, string Number), Batch> Batches,
+        Dictionary<(ProductId Product, string Number), Batch> Batches,
         IReadOnlyDictionary<(ProductId Product, string Number), SerialNumber> Serials,
         IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges);
 }

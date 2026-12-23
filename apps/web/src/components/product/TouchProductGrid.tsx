@@ -5,6 +5,11 @@ import { IconSearch } from '@/components/icons';
 import type { ProductSummary } from '@/lib/products';
 import type { SalesRateType } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
+import type { OnHand } from '@/lib/onHand';
+
+/** What a product is, by wire value: only a stock item is counted. */
+const STOCK_ITEM = 1;
+const SERVICE_ITEM = 2;
 
 export interface TouchProductGridProps {
   readonly products: readonly ProductSummary[];
@@ -13,7 +18,8 @@ export interface TouchProductGridProps {
   readonly currency?: string;
   readonly rateType?: SalesRateType;
   readonly masterRate?: (product: ProductSummary, rateType: SalesRateType) => number;
-  readonly onHand?: ReadonlyMap<string, number>;
+  /** What the bill's own godown holds; without it, what the firm holds in all. */
+  readonly onHand?: OnHand;
   /** Each product's small picture, by product id; products without one show their initials. */
   readonly thumbnails?: Readonly<Record<string, string>>;
   readonly className?: string;
@@ -29,7 +35,7 @@ export function TouchProductGrid({
   quantitiesInCart = new Map(),
   rateType = 'retail',
   masterRate,
-  onHand = new Map(),
+  onHand,
   thumbnails = {},
   className,
 }: TouchProductGridProps): React.JSX.Element {
@@ -92,6 +98,7 @@ export function TouchProductGrid({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('sales.searchCatalog')}
+          aria-label={t('sales.search')}
           className="field-input-sm w-full ps-9 pe-8 bg-surface text-xs"
         />
         {search && (
@@ -121,7 +128,7 @@ export function TouchProductGrid({
             className={clsx(
               'px-2.5 py-1 rounded-full whitespace-nowrap font-medium transition-colors text-xs shrink-0',
               selectedCategory === 'all'
-                ? 'bg-brand-500 text-white shadow-2xs'
+                ? 'bg-brand-600 text-white shadow-2xs'
                 : 'bg-surface-2 text-ink-muted hover:text-ink hover:bg-surface-3',
             )}
           >
@@ -137,7 +144,7 @@ export function TouchProductGrid({
               className={clsx(
                 'px-2.5 py-1 rounded-full whitespace-nowrap font-medium transition-colors text-xs shrink-0',
                 selectedCategory === cat.id
-                  ? 'bg-brand-500 text-white shadow-2xs'
+                  ? 'bg-brand-600 text-white shadow-2xs'
                   : 'bg-surface-2 text-ink-muted hover:text-ink hover:bg-surface-3',
               )}
             >
@@ -158,7 +165,7 @@ export function TouchProductGrid({
           <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
             {filteredProducts.map((product) => {
               const inCart = quantitiesInCart.get(product.id) ?? 0;
-              const stock = onHand.get(product.id) ?? product.stockQuantity;
+              const stock = onHand?.(product.id) ?? product.stockQuantity;
               const rate = getRate(product);
               const displayName =
                 isRtl && product.descriptionArabic
@@ -202,7 +209,7 @@ export function TouchProductGrid({
                     </span>
                     {inCart > 0 && (
                       <span
-                        className="shrink-0 badge bg-brand-500 text-white font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs"
+                        className="shrink-0 badge bg-brand-600 text-white font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs"
                         title={`${inCart} ${t('sales.inCart')}`}
                       >
                         ×{inCart}
@@ -222,7 +229,16 @@ export function TouchProductGrid({
                     </div>
 
                     <div className="flex items-center justify-between text-[10px]">
-                      {stock > 0 ? (
+                      {product.itemType !== STOCK_ITEM ? (
+                        // Never on hand, so never out of stock: it can always be sold.
+                        <span className="text-ink-muted font-medium">
+                          {t(
+                            product.itemType === SERVICE_ITEM
+                              ? 'products.itemService'
+                              : 'products.itemNonStock',
+                          )}
+                        </span>
+                      ) : stock > 0 ? (
                         <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                           {stock} {t('sales.inStock')}
                         </span>

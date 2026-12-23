@@ -45,7 +45,7 @@ public sealed class AccountGroupsController : ApiControllerBase
     /// <response code="404">The parent is not in the selected firm.</response>
     /// <response code="409">The code is already used.</response>
     [HttpPost]
-    [RequiresPermission("accounting", "ledger", "create")]
+    [RequiresPermission("accounting", "account-group", "create")]
     [ProducesResponseType(typeof(AccountGroupSummary), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -68,7 +68,7 @@ public sealed class AccountGroupsController : ApiControllerBase
     /// <response code="200">Saved.</response>
     /// <response code="404">Not in the selected firm.</response>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("accounting", "ledger", "edit")]
+    [RequiresPermission("accounting", "account-group", "edit")]
     [ProducesResponseType(typeof(AccountGroupSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateAsync(

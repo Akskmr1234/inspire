@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { IconPlus } from '@/components/icons';
 import { Modal, ModalButton } from '@/components/Modal';
 import { CheckField, SelectField, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
@@ -8,7 +9,7 @@ import { SettingsCard } from '@/components/settings/SettingsSections';
 import { currentFirmId, type ApiError } from '@/lib/api';
 import { createBranch, updateBranch, type BranchSummary } from '@/lib/branches';
 import { listFirms, type FirmSummary } from '@/lib/firms';
-import { useSession } from '@/stores/session';
+import { useMay } from '@/lib/rights';
 
 /** What the dialog is open on: a branch to correct, or a new one under a firm. */
 interface Editing {
@@ -26,7 +27,7 @@ interface Editing {
 export function BranchSettings(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const mayEdit = useSession((state) => state.can)('platform:firm:edit');
+  const may = useMay('platform:branch');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const current = currentFirmId();
@@ -38,10 +39,10 @@ export function BranchSettings(): React.JSX.Element {
 
   return (
     <div className="grid grid-cols-1 gap-4">
-      <SettingsCard title={t('branches.title')} wide>
+      <SettingsCard title={t('branches.title')} right={null} wide>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-muted">{t('branches.accessHint')}</p>
-          {mayEdit && (
+          {may('create') && (
             <button
               type="button"
               className="btn-primary btn-sm"
@@ -52,14 +53,17 @@ export function BranchSettings(): React.JSX.Element {
                 })
               }
             >
-              + {t('branches.add')}
+              <IconPlus className="size-3.5" />
+              {t('branches.add')}
             </button>
           )}
         </div>
 
         {notice && <p className="alert-success">{notice}</p>}
         {firms.isError && (
-          <p className="alert-error">{firms.error.detail || firms.error.code}</p>
+          <p role="alert" className="alert-error">
+            {firms.error.detail || firms.error.code}
+          </p>
         )}
 
         {firms.isPending ? (
@@ -101,7 +105,7 @@ export function BranchSettings(): React.JSX.Element {
                             {t('branches.inactive')}
                           </span>
                         )}
-                        {mayEdit && firm.isActive && (
+                        {may('create') && firm.isActive && (
                           <button
                             type="button"
                             className="btn-ghost btn-xs"
@@ -109,7 +113,8 @@ export function BranchSettings(): React.JSX.Element {
                               setEditing({ branch: null, firmId: firm.firmId })
                             }
                           >
-                            + {t('branches.add')}
+                            <IconPlus className="size-3.5" />
+                            {t('branches.add')}
                           </button>
                         )}
                       </span>
@@ -137,7 +142,7 @@ export function BranchSettings(): React.JSX.Element {
                         <ActiveBadge isActive={branch.isActive} />
                       </td>
                       <td className="text-end">
-                        {mayEdit && (
+                        {may('edit') && (
                           <button
                             type="button"
                             className="btn-ghost btn-xs"
@@ -294,7 +299,9 @@ function BranchDialog({
       )}
 
       {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
+        <p role="alert" className="alert-error">
+          {save.error.detail || save.error.code}
+        </p>
       )}
 
       <div className="form-actions">

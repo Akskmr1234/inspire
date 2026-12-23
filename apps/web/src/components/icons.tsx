@@ -724,6 +724,17 @@ export function IconPause({ className }: IconProps): React.JSX.Element {
   );
 }
 
+/** Something to be looked at: a triangle with an exclamation mark. */
+export function IconWarning({ className }: IconProps): React.JSX.Element {
+  return (
+    <Svg className={className}>
+      <path d="M12 8v5" />
+      <path d="M12 16.5v.01" />
+      <path d="M10.3 3.9 2.4 17.4A1.9 1.9 0 0 0 4 20.3h16a1.9 1.9 0 0 0 1.6-2.9L13.7 3.9a1.9 1.9 0 0 0-3.4 0z" />
+    </Svg>
+  );
+}
+
 /** Held bills: the time each was put aside. */
 export function IconClock({ className }: IconProps): React.JSX.Element {
   return (

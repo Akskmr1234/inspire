@@ -200,6 +200,10 @@ public abstract class PurchaseInvoiceLine : Entity<PurchaseInvoiceLineId>, ITena
     /// <param name="serialNumber">The number printed on the unit.</param>
     internal void AddSerial(string serialNumber) => _serials.Add(NewSerial(serialNumber));
 
+    /// <summary>Records the batch the goods went into, where the line named none.</summary>
+    /// <param name="batchNumber">The batch number.</param>
+    internal void NameBatch(string batchNumber) => BatchNumber ??= batchNumber;
+
     /// <summary>Makes the record of a serial number on this line.</summary>
     /// <param name="serialNumber">The number printed on the unit.</param>
     /// <returns>The record, of the line's own kind.</returns>

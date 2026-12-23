@@ -1,6 +1,8 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
+using ERP.Application.Platform.Settings;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Numbering;
@@ -42,9 +44,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     private readonly IFinancialYearRepository _financialYears;
     private readonly IFirmRepository _firms;
     private readonly IPurchaseOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender _sender;
+    private readonly IFirmPolicyReader? _policies;
 
     /// <summary>Initialises a new instance of the <see cref="CreatePurchaseInvoiceCommandHandler"/> class.</summary>
     /// <param name="invoices">The purchase invoice repository.</param>
@@ -56,9 +60,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// <param name="financialYears">The financial-year repository.</param>
     /// <param name="firms">The firm repository.</param>
     /// <param name="orders">The purchase order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
     /// <param name="sender">
+    /// <param name="policies">Whether goods arriving unnumbered are given a batch number.</param>
     /// Sends the reopening and the posting an edit wraps, which join this transaction.
     /// </param>
     public CreatePurchaseInvoiceCommandHandler(
@@ -71,10 +77,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         IFinancialYearRepository financialYears,
         IFirmRepository firms,
         IPurchaseOrderRepository orders,
+        IStockDocumentRepository documents,
         ITenantContext tenantContext,
         IUnitOfWork unitOfWork,
-        ISender sender)
+        ISender sender,
+        IFirmPolicyReader? policies = null)
     {
+        _policies = policies;
         _invoices = invoices;
         _masters = masters;
         _products = products;
@@ -84,6 +93,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         _financialYears = financialYears;
         _firms = firms;
         _orders = orders;
+        _documents = documents;
         _tenantContext = tenantContext;
         _unitOfWork = unitOfWork;
         _sender = sender;
@@ -113,6 +123,14 @@ public sealed class CreatePurchaseInvoiceCommandHandler
 
         Context context = loaded.Value;
 
+        Result<Source> source = await FindSourceAsync(
+            request, firmId, context.Supplier.Id, cancellationToken);
+
+        if (source.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(source.Error);
+        }
+
         // Before a number is reserved, so the commonest mistake in a purchase ledger -
         // keying the same supplier invoice twice, and reclaiming its input tax twice -
         // is reported as itself rather than burning a number on a document that is about
@@ -126,6 +144,13 @@ public sealed class CreatePurchaseInvoiceCommandHandler
                 $"'{context.Supplier.Name}' invoice '{reference}' is already on file."));
         }
 
+        Result numbered = await EnsureBatchesNumberedAsync(request, context, firmId, cancellationToken);
+
+        if (numbered.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(numbered.Error);
+        }
+
         Result<string> number = await ReserveAsync(
             request.Kind, firmId, branchId, context.Year, cancellationToken);
 
@@ -134,7 +159,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(number.Error);
         }
 
-        TaxMode mode = request.Mode ?? DefaultModeFor(context.Firm);
+        TaxMode mode = request.Mode ?? DefaultModeFor(context);
 
         Result<PurchaseInvoice> draft = PurchaseInvoice.CreateDraft(
             _tenantContext.TenantId,
@@ -148,7 +173,8 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             mode,
             context.Firm.BaseCurrency,
             request.Kind,
-            request.ReturnsInvoiceId is { } returns ? PurchaseInvoiceId.From(returns) : null);
+            request.ReturnsInvoiceId is { } returns ? PurchaseInvoiceId.From(returns) : null,
+            source.Value.Order?.Id);
 
         if (draft.IsFailure)
         {
@@ -162,6 +188,14 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         if (lined.IsFailure)
         {
             return Result.Failure<PurchaseInvoiceResponse>(lined.Error);
+        }
+
+        Result returnable = await PurchaseReturns.CheckAsync(
+            _invoices, _products, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(returnable.Error);
         }
 
         Result charged = AddCharges(invoice, request, context);
@@ -186,9 +220,27 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(paid.Error);
         }
 
+        Result billed = source.Value.BillTo(invoice);
+
+        if (billed.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(billed.Error);
+        }
+
         _invoices.Add(invoice);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (request.Post)
+        {
+            Result posted = await SendAsync(
+                new PostPurchaseInvoiceCommand(invoice.Id.Value), cancellationToken);
+
+            if (posted.IsFailure)
+            {
+                return Result.Failure<PurchaseInvoiceResponse>(posted.Error);
+            }
+        }
 
         return Result.Success(Describe(invoice));
     }
@@ -253,7 +305,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(loaded.Error);
         }
 
-        Context context = loaded.Value;
+        // A purchase that charged tax keeps it when the firm no longer records any: putting
+        // its narration right would otherwise change what the supplier's bill comes to.
+        Context context = loaded.Value.Firm.TaxRegime == TaxRegime.None
+            ? loaded.Value with { Charged = loaded.Value.Charged ?? PurchaseTaxContext.ChargedOn(invoice) }
+            : loaded.Value;
 
         if (changes.SupplierInvoiceNumber?.Trim() is { Length: > 0 } reference
             && await _invoices.IsSupplierInvoiceNumberInUseAsync(
@@ -264,10 +320,14 @@ public sealed class CreatePurchaseInvoiceCommandHandler
                 $"'{context.Supplier.Name}' invoice '{reference}' is already on file."));
         }
 
-        TaxMode mode = changes.Mode ?? invoice.Mode;
+        Result numbered = await EnsureBatchesNumberedAsync(changes, context, firmId, cancellationToken);
 
-        List<(ProductId Product, decimal Quantity)> before =
-            [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))];
+        if (numbered.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(numbered.Error);
+        }
+
+        TaxMode mode = changes.Mode ?? invoice.Mode;
 
         Result revised = invoice.Revise(
             context.Year,
@@ -287,6 +347,14 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         if (lined.IsFailure)
         {
             return Result.Failure<PurchaseInvoiceResponse>(lined.Error);
+        }
+
+        Result returnable = await PurchaseReturns.CheckAsync(
+            _invoices, _products, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<PurchaseInvoiceResponse>(returnable.Error);
         }
 
         Result charged = AddCharges(invoice, changes, context);
@@ -311,7 +379,7 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Failure<PurchaseInvoiceResponse>(paid.Error);
         }
 
-        Result ordered = await ResyncOrderAsync(invoice, before, cancellationToken);
+        Result ordered = await ResyncOrderAsync(invoice, cancellationToken);
 
         if (ordered.IsFailure)
         {
@@ -349,8 +417,46 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             invoice.Total.Amount);
 
     /// <summary>The mode a firm's purchases open in, from its own regime.</summary>
-    private static TaxMode DefaultModeFor(Firm firm) =>
-        firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+    /// <remarks>
+    /// Without tax where the firm has no regime - though a return of what it once bought
+    /// with tax still claims that tax back.
+    /// </remarks>
+    private static TaxMode DefaultModeFor(Context context) =>
+        context.Firm.TaxRegime == TaxRegime.None && context.Charged is null ? TaxMode.NonTax : TaxMode.Tax;
+
+    /// <summary>Refuses a line with no batch number where the firm numbers its own.</summary>
+    /// <remarks>
+    /// Posting is where a number would be given, so posting is where the firm's rule decides
+    /// anything. Asked here as well because this is when somebody still has the carton in
+    /// front of them; finding out when the purchase is posted sends them back to look for it.
+    /// </remarks>
+    private async Task<Result> EnsureBatchesNumberedAsync(
+        CreatePurchaseInvoiceCommand request,
+        Context context,
+        FirmId firmId,
+        CancellationToken cancellationToken)
+    {
+        if (_policies is null || request.Kind == PurchaseDocumentKind.Return)
+        {
+            return Result.Success();
+        }
+
+        Product? unnumbered = request.Lines
+            .Where(line => string.IsNullOrWhiteSpace(line.BatchNumber))
+            .Select(line => context.Products[ProductId.From(line.ProductId)])
+            .FirstOrDefault(product => product.TracksBatches);
+
+        if (unnumbered is null
+            || (await _policies.GetAsync(firmId, cancellationToken)).NumbersBatches)
+        {
+            return Result.Success();
+        }
+
+        return Result.Failure(Error.Validation(
+            "PurchaseInvoice.BatchNumberRequired",
+            $"Enter a batch number for '{unnumbered.Code}', or switch on Auto Batch in "
+            + "Settings to have one given."));
+    }
 
     /// <summary>Builds each line, converting its quantity and assessing its tax.</summary>
     private static Result AddLines(
@@ -420,7 +526,9 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// with the order, because it is one question and two copies would eventually disagree.
     /// </remarks>
     private static TaxContext ContextFor(Context context, TaxMode mode) =>
-        PurchaseTaxContext.For(context.Firm, context.Supplier, mode);
+        mode != TaxMode.NonTax && context.Charged is { } charged
+            ? charged
+            : PurchaseTaxContext.For(context.Firm, context.Supplier, mode);
 
     /// <summary>Adds the charges the caller entered.</summary>
     private static Result AddCharges(
@@ -497,8 +605,11 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         // A return is against a purchase. The returns are kept apart from the purchases,
         // and the link points only at the purchases, so naming another return is refused
         // here, plainly. An invoice that cannot be found is left to posting, as it was.
-        if (request.ReturnsInvoiceId is { } returned
-            && await _invoices.FindAsync(PurchaseInvoiceId.From(returned), cancellationToken) is { IsReturn: true })
+        PurchaseInvoice? original = request.ReturnsInvoiceId is { } returned
+            ? await _invoices.FindAsync(PurchaseInvoiceId.From(returned), cancellationToken)
+            : null;
+
+        if (original is { IsReturn: true })
         {
             return Result.Failure<Context>(Error.Validation(
                 "PurchaseInvoice.ReturnsAReturn",
@@ -578,7 +689,8 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             products,
             units,
             mapped.ToDictionary(charge => charge.LedgerId),
-            paidFrom));
+            paidFrom,
+            original?.FirmId == firmId ? PurchaseTaxContext.ChargedOn(original) : null));
     }
 
     /// <summary>Records how the purchase was paid for, once its total is known.</summary>
@@ -612,7 +724,6 @@ public sealed class CreatePurchaseInvoiceCommandHandler
     /// </remarks>
     private async Task<Result> ResyncOrderAsync(
         PurchaseInvoice invoice,
-        IReadOnlyList<(ProductId Product, decimal Quantity)> before,
         CancellationToken cancellationToken)
     {
         if (invoice.PurchaseOrderId is not { } orderId)
@@ -628,8 +739,9 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             return Result.Success();
         }
 
-        Dictionary<PurchaseOrderLineId, decimal> released = Match(
-            order.Lines, before, line => line.InvoicedQuantity);
+        Dictionary<PurchaseOrderLineId, decimal> released = PurchaseOrderBilling.GivenBack(
+            order,
+            await _invoices.BilledFromOrderAsync(orderId, invoice.Id, cancellationToken));
 
         if (released.Count > 0)
         {
@@ -641,50 +753,79 @@ public sealed class CreatePurchaseInvoiceCommandHandler
             }
         }
 
-        Dictionary<PurchaseOrderLineId, decimal> taken = Match(
-            order.Lines,
-            [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))],
-            line => line.OutstandingQuantity);
+        Dictionary<PurchaseOrderLineId, decimal> taken = PurchaseOrderBilling.TakenBy(
+            order, [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))]);
 
         return taken.Count == 0 ? Result.Success() : order.RecordInvoiced(taken);
     }
 
-    /// <summary>Spreads quantities of each product across the order lines that have room.</summary>
-    private static Dictionary<PurchaseOrderLineId, decimal> Match(
-        IReadOnlyList<PurchaseOrderLine> lines,
-        IReadOnlyList<(ProductId Product, decimal Quantity)> wanted,
-        Func<PurchaseOrderLine, decimal> room)
+    /// <summary>Finds what the purchase was loaded from, refusing what it cannot bill.</summary>
+    /// <remarks>
+    /// A note received against an order still open to the supplier bills that order too, though
+    /// the caller names only the note: the goods it took in are the goods ordered.
+    /// </remarks>
+    private async Task<Result<Source>> FindSourceAsync(
+        CreatePurchaseInvoiceCommand request,
+        FirmId firmId,
+        LedgerId supplier,
+        CancellationToken cancellationToken)
     {
-        Dictionary<PurchaseOrderLineId, decimal> matched = [];
-        Dictionary<PurchaseOrderLineId, decimal> left = lines.ToDictionary(line => line.Id, room);
+        PurchaseOrder? order = null;
+        StockDocument? note = null;
 
-        foreach ((ProductId product, decimal quantity) in wanted)
+        if (request.PurchaseOrderId is { } orderId)
         {
-            decimal remaining = quantity;
+            Result<PurchaseOrder> found = await PurchaseOrderLookup.ResolveAsync(
+                _orders, _tenantContext, orderId, cancellationToken);
 
-            foreach (PurchaseOrderLineId lineId in lines
-                .Where(line => line.ProductId == product)
-                .Select(line => line.Id))
+            if (found.IsFailure)
             {
-                if (remaining <= 0m)
-                {
-                    break;
-                }
-
-                decimal taken = Math.Min(remaining, left[lineId]);
-
-                if (taken <= 0m)
-                {
-                    continue;
-                }
-
-                matched[lineId] = matched.GetValueOrDefault(lineId) + taken;
-                left[lineId] -= taken;
-                remaining -= taken;
+                return Result.Failure<Source>(found.Error);
             }
+
+            Result open = PurchaseOrderBilling.Check(found.Value, supplier);
+
+            if (open.IsFailure)
+            {
+                return Result.Failure<Source>(open.Error);
+            }
+
+            order = found.Value;
         }
 
-        return matched;
+        if (request.ReceiptNoteId is { } noteId)
+        {
+            note = await _documents.FindAsync(StockDocumentId.From(noteId), cancellationToken);
+
+            string? billedBy = await _invoices.FindBillingReceiptNoteAsync(
+                StockDocumentId.From(noteId), null, cancellationToken);
+
+            Result billable = NoteBilling.CheckBillable(
+                note is null || note.FirmId != firmId ? null : note,
+                StockDocumentType.ReceiptNote,
+                supplier,
+                billedBy);
+
+            if (billable.IsFailure)
+            {
+                return Result.Failure<Source>(billable.Error);
+            }
+
+            order ??= await PurchaseOrderBilling.FindForNoteAsync(_orders, note!, cancellationToken);
+        }
+
+        if (order is null)
+        {
+            return Result.Success(new Source(null, [], note));
+        }
+
+        Dictionary<PurchaseOrderLineId, decimal> taken = PurchaseOrderBilling.TakenBy(
+            order,
+            [.. request.Lines.Select(line => (ProductId.From(line.ProductId), line.Quantity))]);
+
+        // Every line ordered was taken off the purchase before it was saved: it is not the
+        // order's any more.
+        return Result.Success(new Source(taken.Count == 0 ? null : order, taken, note));
     }
 
     /// <summary>Sends a command that joins this transaction, and hands back its failure.</summary>
@@ -750,6 +891,26 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         return series.Reserve();
     }
 
+    /// <summary>The order a purchase takes goods off, and the note it bills.</summary>
+    /// <param name="Order">The order, where it was loaded from one.</param>
+    /// <param name="Taken">What it takes off each of the order's lines.</param>
+    /// <param name="Note">The receipt note, where it bills one.</param>
+    private sealed record Source(
+        PurchaseOrder? Order,
+        Dictionary<PurchaseOrderLineId, decimal> Taken,
+        StockDocument? Note)
+    {
+        /// <summary>Has the purchase bill the note, and the order count what it took.</summary>
+        /// <param name="invoice">The purchase, with its lines on.</param>
+        /// <returns>Success, or the reason either was refused.</returns>
+        public Result BillTo(PurchaseInvoice invoice)
+        {
+            Result noted = Note is null ? Result.Success() : invoice.BillReceiptNote(Note.Id);
+
+            return noted.IsFailure || Order is null ? noted : Order.RecordInvoiced(Taken);
+        }
+    }
+
     /// <summary>Everything the lines name, loaded and checked in one pass.</summary>
     private sealed record Context(
         Firm Firm,
@@ -759,5 +920,6 @@ public sealed class CreatePurchaseInvoiceCommandHandler
         IReadOnlyDictionary<ProductId, Product> Products,
         IReadOnlyDictionary<UnitOfMeasureId, UnitOfMeasure> Units,
         IReadOnlyDictionary<LedgerId, AdditionalLedger> Charges,
-        Ledger? PaidFrom);
+        Ledger? PaidFrom,
+        TaxContext? Charged);
 }

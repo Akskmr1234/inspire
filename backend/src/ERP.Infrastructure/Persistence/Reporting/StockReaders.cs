@@ -23,11 +23,19 @@ public sealed class StockDocumentReader : IStockDocumentReader
         StockDocumentType? type,
         WarehouseId? warehouseId,
         StockDocumentStatus? status,
+        bool awaitingBill = false,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default)
     {
         IQueryable<StockDocument> documents = _context.StockDocuments
             .Where(document =>
                 document.FirmId == firmId && document.Date >= from && document.Date <= to);
+
+        if (deliveryNotesBy is { } own)
+        {
+            documents = documents.Where(document =>
+                document.Type != StockDocumentType.DeliveryNote || document.CreatedBy == own);
+        }
 
         if (type is { } kind)
         {
@@ -49,8 +57,24 @@ public sealed class StockDocumentReader : IStockDocumentReader
             documents = documents.Where(document => document.Status == state);
         }
 
+        if (awaitingBill)
+        {
+            documents = documents.Where(document =>
+                (document.Type == StockDocumentType.DeliveryNote
+                    || document.Type == StockDocumentType.ReceiptNote)
+                && document.Status == StockDocumentStatus.Posted
+                && !_context.SalesInvoices.Any(invoice => invoice.DeliveryNoteId == document.Id
+                    && invoice.Status != Domain.Sales.SalesInvoiceStatus.Cancelled)
+                && !_context.PurchaseInvoices.Any(invoice => invoice.ReceiptNoteId == document.Id
+                    && invoice.Status != Domain.Purchase.PurchaseInvoiceStatus.Cancelled));
+        }
+
+        // Newest first, the last entered of a day at its top. By number, a day's documents
+        // stood in the order of their kinds' letters: a transfer above whatever was
+        // entered after it.
         var rows = await documents
             .OrderByDescending(document => document.Date)
+            .ThenByDescending(document => document.CreatedAtUtc)
             .ThenByDescending(document => document.Number)
             .Select(document => new
             {
@@ -65,7 +89,13 @@ public sealed class StockDocumentReader : IStockDocumentReader
                 document.Status,
                 document.PartyLedgerId,
                 LineCount = document.Lines.Count,
-                TotalQuantity = document.Lines.Sum(line => line.StockQuantity),
+
+                // What a production run made. Its lines are the goods made and, below
+                // nothing, the materials they took: added together, two gift boxes less
+                // two lotions and 0.4 kg of soap came to -0.4 of nothing in particular.
+                TotalQuantity = document.Lines
+                    .Where(line => document.Type != StockDocumentType.Production || line.StockQuantity > 0m)
+                    .Sum(line => line.StockQuantity),
             })
             .ToListAsync(cancellationToken);
 
@@ -139,10 +169,14 @@ public sealed class StockDocumentReader : IStockDocumentReader
     public async Task<StockDocumentDetail?> FindAsync(
         FirmId firmId,
         StockDocumentId documentId,
+        UserId? deliveryNotesBy = null,
         CancellationToken cancellationToken = default)
     {
         var document = await _context.StockDocuments
-            .Where(row => row.Id == documentId && row.FirmId == firmId)
+            .Where(row => row.Id == documentId && row.FirmId == firmId
+                && (deliveryNotesBy == null
+                    || row.Type != StockDocumentType.DeliveryNote
+                    || row.CreatedBy == deliveryNotesBy))
             .Select(row => new
             {
                 row.Id,
@@ -169,6 +203,7 @@ public sealed class StockDocumentReader : IStockDocumentReader
                         line.StockQuantity,
                         line.Rate,
                         line.Remarks,
+                        Serials = line.Serials.Select(named => named.SerialNumberId).ToList(),
                     })
                     .ToList(),
             })
@@ -215,6 +250,15 @@ public sealed class StockDocumentReader : IStockDocumentReader
                 .ToListAsync(cancellationToken);
 
         var byBatch = batches.ToDictionary(batch => batch.Id);
+
+        List<SerialNumberId> serialIds =
+            [.. document.Lines.SelectMany(line => line.Serials).Distinct()];
+
+        Dictionary<SerialNumberId, string> serials = serialIds.Count == 0
+            ? []
+            : await _context.SerialNumbers
+                .Where(serial => serialIds.Contains(serial.Id))
+                .ToDictionaryAsync(serial => serial.Id, serial => serial.Number, cancellationToken);
 
         // What the document actually did, alongside what it says. On a cancelled
         // document this holds the reversals beside the originals, which is the whole
@@ -289,7 +333,13 @@ public sealed class StockDocumentReader : IStockDocumentReader
                         : null,
                     line.BatchId is { } expiring && byBatch.TryGetValue(expiring, out var dated)
                         ? dated.ExpiresOn
-                        : null)),
+                        : null,
+                    [
+                        .. line.Serials
+                            .Select(named => serials.GetValueOrDefault(named))
+                            .OfType<string>()
+                            .Order(StringComparer.Ordinal),
+                    ])),
             ],
             [
                 .. movements.Select(entry => new StockMovementView(
@@ -450,7 +500,9 @@ public sealed class StockReportReader : IStockReportReader
                 // places so it does not drift; the value it produces is money, and
                 // money is presented at the currency's own scale.
                 decimal value = decimal.Round(
-                    row.Quantity * row.AverageCost, 2, MidpointRounding.AwayFromZero);
+                    row.Quantity * row.AverageCost,
+                    row.Currency.DecimalPlaces,
+                    MidpointRounding.AwayFromZero);
 
                 // The reorder level is compared against the position in this warehouse
                 // rather than across the firm. A reorder level is a shelf's rule, and a

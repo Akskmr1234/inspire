@@ -43,7 +43,7 @@ public sealed class FinancialYearsController : ApiControllerBase
     /// <response code="201">The year.</response>
     /// <response code="409">It overlaps a year the firm already has, or repeats its label.</response>
     [HttpPost]
-    [RequiresPermission("platform", "setting", "edit")]
+    [RequiresPermission("platform", "financial-year", "create")]
     [ProducesResponseType(typeof(FinancialYearSummary), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -70,7 +70,7 @@ public sealed class FinancialYearsController : ApiControllerBase
     /// <response code="200">The year.</response>
     /// <response code="422">A document posted into it would fall outside the new dates.</response>
     [HttpPut("{id:guid}")]
-    [RequiresPermission("platform", "setting", "edit")]
+    [RequiresPermission("platform", "financial-year", "edit")]
     [ProducesResponseType(typeof(FinancialYearSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> UpdateAsync(
@@ -93,7 +93,7 @@ public sealed class FinancialYearsController : ApiControllerBase
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The year, open or closed.</returns>
     [HttpPost("{id:guid}/open")]
-    [RequiresPermission("platform", "setting", "edit")]
+    [RequiresPermission("platform", "financial-year", "edit")]
     [ProducesResponseType(typeof(FinancialYearSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> SetOpenAsync(

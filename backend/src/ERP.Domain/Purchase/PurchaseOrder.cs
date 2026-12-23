@@ -248,71 +248,86 @@ public sealed class PurchaseOrder : AggregateRoot<PurchaseOrderId>, IFirmScoped,
                 "PurchaseOrder.NumberRequired", "An order number is required."));
         }
 
-        if (!Enum.IsDefined(mode))
+        Result header = CheckHeader(
+            firmId, financialYear, date, supplier, warehouse, mode, expectedOn);
+
+        if (header.IsFailure)
         {
-            return Result.Failure<PurchaseOrder>(Error.Validation(
-                "PurchaseOrder.UnknownMode", $"'{mode}' is not a recognised tax mode."));
+            return Result.Failure<PurchaseOrder>(header.Error);
         }
 
-        // Ordered from somebody who is not a supplier. The party is the one thing on an
-        // order nobody re-reads before it goes out, and an order placed against a bank
-        // account is one whose invoice will be refused later, by a different document.
-        if (supplier.Kind != LedgerKind.Supplier)
+        return Result.Success(new PurchaseOrder(
+            PurchaseOrderId.NewId(),
+            tenantId,
+            firmId,
+            branchId,
+            financialYear.Id,
+            number.Trim(),
+            date,
+            supplier.Id,
+            warehouse.Id,
+            mode,
+            currency,
+            expectedOn));
+    }
+
+    /// <summary>Replaces what a draft says, keeping its number.</summary>
+    /// <param name="financialYear">The year the new date falls in.</param>
+    /// <param name="date">The date it was raised.</param>
+    /// <param name="supplier">The supplier it is placed with.</param>
+    /// <param name="warehouse">The warehouse the goods are expected at.</param>
+    /// <param name="mode">The tax mode.</param>
+    /// <param name="expectedOn">When the goods are expected.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    /// <remarks>
+    /// The lines and charges are cleared, to be entered again by the caller, as an invoice's
+    /// are: an edit is the whole order as it should have been. Only a draft: a confirmed
+    /// order is one the other side has agreed to, and it is closed and entered again.
+    /// </remarks>
+    public Result Revise(
+        FinancialYear financialYear,
+        DateOnly date,
+        Ledger supplier,
+        Warehouse warehouse,
+        TaxMode mode,
+        DateOnly? expectedOn)
+    {
+        ArgumentNullException.ThrowIfNull(financialYear);
+        ArgumentNullException.ThrowIfNull(supplier);
+        ArgumentNullException.ThrowIfNull(warehouse);
+
+        if (!IsEditable)
         {
-            return Result.Failure<PurchaseOrder>(Error.BusinessRule(
-                "PurchaseOrder.NotASupplier", $"'{supplier.Name}' is not a supplier account."));
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseOrder.NotEditable",
+                $"Order '{Number}' is {Status} and can no longer be changed."));
         }
 
-        if (supplier.FirmId != firmId || warehouse.FirmId != firmId)
+        if (financialYear.Id != FinancialYearId)
         {
-            return Result.Failure<PurchaseOrder>(Error.Validation(
-                "PurchaseOrder.NotInFirm",
-                "The supplier and the warehouse must both belong to the selected firm."));
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseOrder.YearChanged",
+                $"'{Number}' was numbered in another financial year. Close it and enter it "
+                + "again on the new date."));
         }
 
-        if (!supplier.IsActive)
+        Result header = CheckHeader(
+            FirmId, financialYear, date, supplier, warehouse, mode, expectedOn);
+
+        if (header.IsFailure)
         {
-            return Result.Failure<PurchaseOrder>(Error.BusinessRule(
-                "PurchaseOrder.SupplierWithdrawn",
-                $"'{supplier.Name}' has been withdrawn from use."));
+            return header;
         }
 
-        if (!warehouse.IsActive)
-        {
-            return Result.Failure<PurchaseOrder>(Error.BusinessRule(
-                "PurchaseOrder.WarehouseWithdrawn",
-                $"Warehouse '{warehouse.Name}' has been withdrawn from use."));
-        }
+        Date = date;
+        ExpectedOn = expectedOn;
+        SupplierLedgerId = supplier.Id;
+        WarehouseId = warehouse.Id;
+        Mode = mode;
+        _lines.Clear();
+        _charges.Clear();
 
-        // An order dated inside a closed year is one nobody could invoice, because the
-        // invoice would fall in the same year and be refused there instead - later, and
-        // with a message about a different document.
-        Result canPost = financialYear.CanPostOn(date);
-
-        if (canPost.IsFailure)
-        {
-            return Result.Failure<PurchaseOrder>(canPost.Error);
-        }
-
-        // Goods promised before they were ordered is a typing mistake, and the one that
-        // would otherwise show up as an order overdue on the day it was raised.
-        return expectedOn is { } expected && expected < date
-            ? Result.Failure<PurchaseOrder>(Error.Validation(
-                "PurchaseOrder.ExpectedBeforeOrdered",
-                "The expected date cannot fall before the order was raised."))
-            : Result.Success(new PurchaseOrder(
-                PurchaseOrderId.NewId(),
-                tenantId,
-                firmId,
-                branchId,
-                financialYear.Id,
-                number.Trim(),
-                date,
-                supplier.Id,
-                warehouse.Id,
-                mode,
-                currency,
-                expectedOn));
+        return Result.Success();
     }
 
     /// <summary>Adds a line to a draft order.</summary>
@@ -590,15 +605,15 @@ public sealed class PurchaseOrder : AggregateRoot<PurchaseOrderId>, IFirmScoped,
             {
                 return Result.Failure(Error.Validation(
                     "PurchaseOrder.InvoicedQuantityNotPositive",
-                    $"Line {line.LineNumber} was invoiced for {quantity}."));
+                    $"Line {line.LineNumber} was invoiced for {quantity:0.######}."));
             }
 
             if (quantity > line.OutstandingQuantity)
             {
                 return Result.Failure(Error.BusinessRule(
                     "PurchaseOrder.OverInvoiced",
-                    $"Line {line.LineNumber} has {line.OutstandingQuantity} left to invoice "
-                    + $"and {quantity} was asked for."));
+                    $"Line {line.LineNumber} has {line.OutstandingQuantity:0.######} left to invoice "
+                    + $"and {quantity:0.######} was asked for."));
             }
         }
 
@@ -677,6 +692,71 @@ public sealed class PurchaseOrder : AggregateRoot<PurchaseOrderId>, IFirmScoped,
         ClosureReason = reason.Trim();
 
         return Result.Success();
+    }
+
+    /// <summary>Checks what an order says about itself, whether it is new or being corrected.</summary>
+    private static Result CheckHeader(
+        FirmId firmId,
+        FinancialYear financialYear,
+        DateOnly date,
+        Ledger supplier,
+        Warehouse warehouse,
+        TaxMode mode,
+        DateOnly? expectedOn)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseOrder.UnknownMode", $"'{mode}' is not a recognised tax mode."));
+        }
+
+        // Ordered from somebody who is not a supplier. The party is the one thing on an
+        // order nobody re-reads before it goes out, and an order placed against a bank
+        // account is one whose invoice will be refused later, by a different document.
+        if (supplier.Kind != LedgerKind.Supplier)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseOrder.NotASupplier", $"'{supplier.Name}' is not a supplier account."));
+        }
+
+        if (supplier.FirmId != firmId || warehouse.FirmId != firmId)
+        {
+            return Result.Failure(Error.Validation(
+                "PurchaseOrder.NotInFirm",
+                "The supplier and the warehouse must both belong to the selected firm."));
+        }
+
+        if (!supplier.IsActive)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseOrder.SupplierWithdrawn",
+                $"'{supplier.Name}' has been withdrawn from use."));
+        }
+
+        if (!warehouse.IsActive)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "PurchaseOrder.WarehouseWithdrawn",
+                $"Warehouse '{warehouse.Name}' has been withdrawn from use."));
+        }
+
+        // An order dated inside a closed year is one nobody could invoice, because the
+        // invoice would fall in the same year and be refused there instead - later, and
+        // with a message about a different document.
+        Result canPost = financialYear.CanPostOn(date);
+
+        if (canPost.IsFailure)
+        {
+            return canPost;
+        }
+
+        // Goods promised before they were ordered is a typing mistake, and the one that
+        // would otherwise show up as an order overdue on the day it was raised.
+        return expectedOn is { } expected && expected < date
+            ? Result.Failure(Error.Validation(
+                "PurchaseOrder.ExpectedBeforeOrdered",
+                "The expected date cannot fall before the order was raised."))
+            : Result.Success();
     }
 
     private Money Sum(IEnumerable<Money> amounts) =>

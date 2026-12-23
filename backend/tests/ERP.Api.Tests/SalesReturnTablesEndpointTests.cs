@@ -95,6 +95,8 @@ public sealed class SalesReturnTablesEndpointTests
         SalesInvoiceDetail read = (await client.GetFromJsonAsync<SalesInvoiceDetail>($"{Invoices}/{draft.SalesInvoiceId}"))!;
         read.Kind.ShouldBe(SalesDocumentKind.Return);
         read.ReturnsInvoiceId.ShouldBe(sale.SalesInvoiceId);
+        read.ReturnsInvoiceNumber.ShouldBe(sale.Number);
+        read.ReturnsInvoiceDate.ShouldBe(Today);
         read.Header.Total.ShouldBe(42m);
         read.Lines.ShouldHaveSingleItem().Taxable.ShouldBe(40m);
         read.Lines[0].Components.ShouldHaveSingleItem().Amount.ShouldBe(2m);

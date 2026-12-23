@@ -6,8 +6,10 @@ import type { ApiError } from '@/lib/api';
 import { listPurchaseInvoices, PurchaseInvoiceStatus } from '@/lib/purchase';
 import { listPurchaseOrders, listSalesOrders } from '@/lib/orders';
 import { fetchStockValuation } from '@/lib/stock';
+import { useSession } from '@/stores/session';
 import { fetchPostDatedCheques } from '@/lib/cheques';
 import { IconBell } from '@/components/icons';
+import { daysAgo, today as currentDay } from '@/lib/dates';
 
 /**
  * What is waiting to be done, on the screen everybody opens first.
@@ -41,11 +43,11 @@ const STALE = 2 * 60 * 1000;
 
 export function NeedsAttention(): React.JSX.Element | null {
   const { t } = useTranslation();
+  // Each is counted for whoever could open the list behind it.
+  const can = useSession((state) => state.can);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const monthsAgo = new Date(Date.now() - 180 * 24 * 3600 * 1000)
-    .toISOString()
-    .slice(0, 10);
+  const today = currentDay();
+  const monthsAgo = daysAgo(180);
 
   const results = useQueries({
     queries: [
@@ -57,6 +59,7 @@ export function NeedsAttention(): React.JSX.Element | null {
             1,
             1,
           ),
+        enabled: can('purchase:invoice:view'),
         staleTime: STALE,
         retry: false,
       },
@@ -64,6 +67,7 @@ export function NeedsAttention(): React.JSX.Element | null {
         queryKey: ['attention', 'purchase-orders'],
         queryFn: () =>
           listPurchaseOrders({ outstandingOnly: true, from: monthsAgo, to: today }, 1, 1),
+        enabled: can('purchase:order:view'),
         staleTime: STALE,
         retry: false,
       },
@@ -71,18 +75,21 @@ export function NeedsAttention(): React.JSX.Element | null {
         queryKey: ['attention', 'sales-orders'],
         queryFn: () =>
           listSalesOrders({ outstandingOnly: true, from: monthsAgo, to: today }, 1, 1),
+        enabled: can('sales:order:view'),
         staleTime: STALE,
         retry: false,
       },
       {
         queryKey: ['attention', 'reorder'],
         queryFn: () => fetchStockValuation('', '', false),
+        enabled: can('inventory:report:view'),
         staleTime: STALE,
         retry: false,
       },
       {
         queryKey: ['attention', 'cheques'],
         queryFn: () => fetchPostDatedCheques(today),
+        enabled: can('accounting:report:view'),
         staleTime: STALE,
         retry: false,
       },
@@ -137,7 +144,7 @@ export function NeedsAttention(): React.JSX.Element | null {
   ];
 
   const shown = waiting.filter((row) => row.count > 0);
-  const settled = results.every((result) => !result.isPending);
+  const settled = results.every((result) => !result.isLoading);
 
   // Nothing while the counts are still arriving, and nothing when they all come back
   // zero: a panel headed "needs attention" that lists nothing is a panel saying "you
@@ -150,7 +157,7 @@ export function NeedsAttention(): React.JSX.Element | null {
   return (
     <section className="card card-body space-y-3">
       <header className="flex items-center gap-2">
-        <span className="grid size-7 place-items-center rounded-lg bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+        <span className="grid size-7 place-items-center rounded-lg bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
           <IconBell className="size-4" />
         </span>
         <div>

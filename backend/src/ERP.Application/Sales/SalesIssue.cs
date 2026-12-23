@@ -39,7 +39,7 @@ internal static class SalesIssue
     /// <param name="serials">Every serialised unit the lines name.</param>
     /// <param name="year">The financial year it falls in.</param>
     /// <param name="number">The number its own series issued.</param>
-    /// <param name="costs">What each product comes back in at. Empty for an issue.</param>
+    /// <param name="costs">What each product, or batch of it, comes back in at. Empty for an issue.</param>
     /// <returns>The draft stock document, or the first line that could not be built.</returns>
     internal static Result<StockDocument> Build(
         SalesInvoice invoice,
@@ -50,7 +50,7 @@ internal static class SalesIssue
         IReadOnlyDictionary<SerialNumberId, SerialNumber> serials,
         FinancialYear year,
         string number,
-        IReadOnlyDictionary<ProductId, decimal>? costs = null)
+        IReadOnlyDictionary<(ProductId Product, BatchId? Batch), decimal>? costs = null)
     {
         Result<StockDocument> draft = StockDocument.CreateDraft(
             invoice.TenantId,
@@ -75,6 +75,13 @@ internal static class SalesIssue
                 return Result.Failure<StockDocument>(Error.NotFound(
                     "SalesInvoice.ProductNotFound",
                     $"A product on line {line.LineNumber} no longer exists."));
+            }
+
+            // Labour, a delivery fee, a consumable written off when it was bought: sold like
+            // anything else, and never on a shelf to be taken off.
+            if (!product.IsStocked)
+            {
+                continue;
             }
 
             if (!units.TryGetValue(line.UnitId, out UnitOfMeasure? unit))
@@ -106,9 +113,9 @@ internal static class SalesIssue
             Result<StockDocumentLine> added = document.AddLine(
                 product,
                 unit,
-                line.Quantity,
+                line.Quantity + line.FreeQuantity,
                 line.StockQuantity,
-                rate: costs?.GetValueOrDefault(line.ProductId) ?? 0m,
+                rate: costs?.GetValueOrDefault((line.ProductId, line.BatchId)) ?? 0m,
                 batch,
                 units_.Value,
                 remarks: invoice.IsReturn

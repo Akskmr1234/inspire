@@ -1,6 +1,7 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Inventory.Stock;
 using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Numbering;
@@ -50,6 +51,7 @@ public sealed class CreateSalesInvoiceCommandHandler
     private readonly IFinancialYearRepository _financialYears;
     private readonly IFirmRepository _firms;
     private readonly ISalesOrderRepository _orders;
+    private readonly IStockDocumentRepository _documents;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISender _sender;
@@ -66,6 +68,7 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// <param name="financialYears">The financial-year repository.</param>
     /// <param name="firms">The firm repository.</param>
     /// <param name="orders">The sales order repository.</param>
+    /// <param name="documents">The stock document repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
     /// <param name="sender">
@@ -83,6 +86,7 @@ public sealed class CreateSalesInvoiceCommandHandler
         IFinancialYearRepository financialYears,
         IFirmRepository firms,
         ISalesOrderRepository orders,
+        IStockDocumentRepository documents,
         ITenantContext tenantContext,
         IUnitOfWork unitOfWork,
         ISender sender)
@@ -98,6 +102,7 @@ public sealed class CreateSalesInvoiceCommandHandler
         _financialYears = financialYears;
         _firms = firms;
         _orders = orders;
+        _documents = documents;
         _tenantContext = tenantContext;
         _unitOfWork = unitOfWork;
         _sender = sender;
@@ -127,6 +132,14 @@ public sealed class CreateSalesInvoiceCommandHandler
 
         Context context = loaded.Value;
 
+        Result<Source> source = await FindSourceAsync(
+            request, firmId, context.Customer.Id, cancellationToken);
+
+        if (source.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(source.Error);
+        }
+
         Result<string> number = await ReserveAsync(
             request.Kind, firmId, branchId, context.Year, cancellationToken);
 
@@ -135,7 +148,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(number.Error);
         }
 
-        TaxMode mode = request.Mode ?? DefaultModeFor(context.Firm);
+        TaxMode mode = request.Mode ?? DefaultModeFor(context);
 
         Result<SalesInvoice> draft = SalesInvoice.CreateDraft(
             _tenantContext.TenantId,
@@ -149,7 +162,8 @@ public sealed class CreateSalesInvoiceCommandHandler
             mode,
             context.Firm.BaseCurrency,
             request.Kind,
-            request.ReturnsInvoiceId is { } returns ? SalesInvoiceId.From(returns) : null);
+            request.ReturnsInvoiceId is { } returns ? SalesInvoiceId.From(returns) : null,
+            source.Value.Order?.Id);
 
         if (draft.IsFailure)
         {
@@ -158,11 +172,27 @@ public sealed class CreateSalesInvoiceCommandHandler
 
         SalesInvoice invoice = draft.Value;
 
+        // Before the lines, which are judged as goods the note has already delivered.
+        Result noted = source.Value.BillNote(invoice);
+
+        if (noted.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(noted.Error);
+        }
+
         Result lined = AddLines(invoice, request, context, mode);
 
         if (lined.IsFailure)
         {
             return Result.Failure<SalesInvoiceResponse>(lined.Error);
+        }
+
+        Result returnable = await SaleReturns.CheckAsync(
+            _invoices, _products, _serials, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(returnable.Error);
         }
 
         Result charged = AddCharges(invoice, request, context);
@@ -177,6 +207,13 @@ public sealed class CreateSalesInvoiceCommandHandler
         if (details.IsFailure)
         {
             return Result.Failure<SalesInvoiceResponse>(details.Error);
+        }
+
+        Result fulfilled = source.Value.Fulfil();
+
+        if (fulfilled.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(fulfilled.Error);
         }
 
         _invoices.Add(invoice);
@@ -256,11 +293,13 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(loaded.Error);
         }
 
-        Context context = loaded.Value;
-        TaxMode mode = changes.Mode ?? invoice.Mode;
+        // A bill that charged tax keeps it when the firm no longer does: putting its narration
+        // right would otherwise take the tax off a bill somebody has already paid.
+        Context context = loaded.Value.Firm.TaxRegime == TaxRegime.None
+            ? loaded.Value with { Charged = loaded.Value.Charged ?? SalesTaxContext.ChargedOn(invoice) }
+            : loaded.Value;
 
-        List<(ProductId Product, decimal Quantity)> before =
-            [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))];
+        TaxMode mode = changes.Mode ?? invoice.Mode;
 
         Result revised = invoice.Revise(
             context.Year,
@@ -282,6 +321,14 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(lined.Error);
         }
 
+        Result returnable = await SaleReturns.CheckAsync(
+            _invoices, _products, _serials, invoice, cancellationToken);
+
+        if (returnable.IsFailure)
+        {
+            return Result.Failure<SalesInvoiceResponse>(returnable.Error);
+        }
+
         Result charged = AddCharges(invoice, changes, context);
 
         if (charged.IsFailure)
@@ -296,7 +343,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Failure<SalesInvoiceResponse>(details.Error);
         }
 
-        Result ordered = await ResyncOrderAsync(invoice, before, cancellationToken);
+        Result ordered = await ResyncOrderAsync(invoice, cancellationToken);
 
         if (ordered.IsFailure)
         {
@@ -382,7 +429,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             request.PaymentMode, context.Salesman, context.BillingMan, request.OnlinePaymentType);
 
         // Lines and charges are on by now, so the total is the one posting will see.
-        decimal received = request.PaidInFull && !invoice.IsReturn
+        decimal received = request.PaidInFull
             ? Math.Max(invoice.Total.Amount, 0m)
             : request.AmountReceived;
 
@@ -395,10 +442,11 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// <remarks>
     /// The business's answer of 2026-08-10: nobody is offered a mode that does not apply
     /// where they trade, and a non-tax sale is the exception somebody selects
-    /// deliberately. A firm with no regime at all can only sell without tax.
+    /// deliberately. A firm with no regime at all can only sell without tax - though a
+    /// return of what it once sold with tax still gives that tax back.
     /// </remarks>
-    private static TaxMode DefaultModeFor(Firm firm) =>
-        firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+    private static TaxMode DefaultModeFor(Context context) =>
+        context.Firm.TaxRegime == TaxRegime.None && context.Charged is null ? TaxMode.NonTax : TaxMode.Tax;
 
     /// <summary>Builds each line, converting its quantity and assessing its tax.</summary>
     private static Result AddLines(
@@ -421,7 +469,7 @@ public sealed class CreateSalesInvoiceCommandHandler
             // four kilograms of something stocked in litres is not a quantity anything
             // can arrive at.
             Result<decimal> stockQuantity = UnitOfMeasure.Convert(
-                input.Quantity, entryUnit, stockUnit);
+                input.Quantity + input.FreeQuantity, entryUnit, stockUnit);
 
             if (stockQuantity.IsFailure)
             {
@@ -459,7 +507,8 @@ public sealed class CreateSalesInvoiceCommandHandler
                 assessment,
                 batch,
                 units,
-                input.Discount);
+                input.Discount,
+                input.FreeQuantity);
 
             if (added.IsFailure)
             {
@@ -482,7 +531,9 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// </para>
     /// </remarks>
     private static TaxContext ContextFor(Context context, TaxMode mode) =>
-        SalesTaxContext.For(context.Firm, context.Customer, mode);
+        mode != TaxMode.NonTax && context.Charged is { } charged
+            ? charged
+            : SalesTaxContext.For(context.Firm, context.Customer, mode);
 
     /// <summary>Adds the charges the caller entered.</summary>
     /// <remarks>
@@ -564,8 +615,11 @@ public sealed class CreateSalesInvoiceCommandHandler
         // A return is against a sale. The returns are kept apart from the sales, and the
         // link points only at the sales, so naming another return is refused here, plainly.
         // An invoice that cannot be found is left to posting to refuse, as it always was.
-        if (request.ReturnsInvoiceId is { } returned
-            && await _invoices.FindAsync(SalesInvoiceId.From(returned), cancellationToken) is { IsReturn: true })
+        SalesInvoice? original = request.ReturnsInvoiceId is { } returned
+            ? await _invoices.FindAsync(SalesInvoiceId.From(returned), cancellationToken)
+            : null;
+
+        if (original is { IsReturn: true })
         {
             return Result.Failure<Context>(Error.Validation(
                 "SalesInvoice.ReturnsAReturn",
@@ -707,7 +761,8 @@ public sealed class CreateSalesInvoiceCommandHandler
             billingMan.Value,
             receivedInto,
             driver.Value,
-            agent.Value));
+            agent.Value,
+            original?.FirmId == firmId ? SalesTaxContext.ChargedOn(original) : null));
     }
 
     /// <summary>Finds a ledger named on the sale, which must be the firm's and of the kind asked for.</summary>
@@ -885,7 +940,6 @@ public sealed class CreateSalesInvoiceCommandHandler
     /// </remarks>
     private async Task<Result> ResyncOrderAsync(
         SalesInvoice invoice,
-        IReadOnlyList<(ProductId Product, decimal Quantity)> before,
         CancellationToken cancellationToken)
     {
         if (invoice.SalesOrderId is not { } orderId)
@@ -901,8 +955,9 @@ public sealed class CreateSalesInvoiceCommandHandler
             return Result.Success();
         }
 
-        Dictionary<SalesOrderLineId, decimal> released = Match(
-            order.Lines, before, line => line.InvoicedQuantity);
+        Dictionary<SalesOrderLineId, decimal> released = SalesOrderBilling.GivenBack(
+            order,
+            await _invoices.BilledFromOrderAsync(orderId, invoice.Id, cancellationToken));
 
         if (released.Count > 0)
         {
@@ -914,50 +969,79 @@ public sealed class CreateSalesInvoiceCommandHandler
             }
         }
 
-        Dictionary<SalesOrderLineId, decimal> taken = Match(
-            order.Lines,
-            [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))],
-            line => line.OutstandingQuantity);
+        Dictionary<SalesOrderLineId, decimal> taken = SalesOrderBilling.TakenBy(
+            order, [.. invoice.Lines.Select(line => (line.ProductId, line.Quantity))]);
 
         return taken.Count == 0 ? Result.Success() : order.RecordInvoiced(taken);
     }
 
-    /// <summary>Spreads quantities of each product across the order lines that have room.</summary>
-    private static Dictionary<SalesOrderLineId, decimal> Match(
-        IReadOnlyList<SalesOrderLine> lines,
-        IReadOnlyList<(ProductId Product, decimal Quantity)> wanted,
-        Func<SalesOrderLine, decimal> room)
+    /// <summary>Finds what the sale was loaded from, refusing what it cannot bill.</summary>
+    /// <remarks>
+    /// A note filled from an order still open on the customer bills that order too, though
+    /// the caller names only the note: the goods it delivered are the goods ordered.
+    /// </remarks>
+    private async Task<Result<Source>> FindSourceAsync(
+        CreateSalesInvoiceCommand request,
+        FirmId firmId,
+        LedgerId customer,
+        CancellationToken cancellationToken)
     {
-        Dictionary<SalesOrderLineId, decimal> matched = [];
-        Dictionary<SalesOrderLineId, decimal> left = lines.ToDictionary(line => line.Id, room);
+        SalesOrder? order = null;
+        StockDocument? note = null;
 
-        foreach ((ProductId product, decimal quantity) in wanted)
+        if (request.SalesOrderId is { } orderId)
         {
-            decimal remaining = quantity;
+            Result<SalesOrder> found = await SalesOrderLookup.ResolveAsync(
+                _orders, _tenantContext, orderId, cancellationToken);
 
-            foreach (SalesOrderLineId lineId in lines
-                .Where(line => line.ProductId == product)
-                .Select(line => line.Id))
+            if (found.IsFailure)
             {
-                if (remaining <= 0m)
-                {
-                    break;
-                }
-
-                decimal taken = Math.Min(remaining, left[lineId]);
-
-                if (taken <= 0m)
-                {
-                    continue;
-                }
-
-                matched[lineId] = matched.GetValueOrDefault(lineId) + taken;
-                left[lineId] -= taken;
-                remaining -= taken;
+                return Result.Failure<Source>(found.Error);
             }
+
+            Result open = SalesOrderBilling.Check(found.Value, customer);
+
+            if (open.IsFailure)
+            {
+                return Result.Failure<Source>(open.Error);
+            }
+
+            order = found.Value;
         }
 
-        return matched;
+        if (request.DeliveryNoteId is { } noteId)
+        {
+            note = await _documents.FindAsync(StockDocumentId.From(noteId), cancellationToken);
+
+            string? billedBy = await _invoices.FindBillingDeliveryNoteAsync(
+                StockDocumentId.From(noteId), null, cancellationToken);
+
+            Result billable = NoteBilling.CheckBillable(
+                note is null || note.FirmId != firmId ? null : note,
+                StockDocumentType.DeliveryNote,
+                customer,
+                billedBy);
+
+            if (billable.IsFailure)
+            {
+                return Result.Failure<Source>(billable.Error);
+            }
+
+            order ??= await SalesOrderBilling.FindForNoteAsync(_orders, note!, cancellationToken);
+        }
+
+        if (order is null)
+        {
+            return Result.Success(new Source(null, [], note));
+        }
+
+        Dictionary<SalesOrderLineId, decimal> taken = SalesOrderBilling.TakenBy(
+            order,
+            [.. request.Lines.Select(line => (ProductId.From(line.ProductId), line.Quantity))]);
+
+        // Every line ordered was taken off the sale before it was saved: it is not the
+        // order's any more.
+        return Result.Success(new Source(taken.Count == 0 ? null : order, taken, note));
     }
 
     /// <summary>Sends a command that joins this transaction, and hands back its failure.</summary>
@@ -1020,6 +1104,27 @@ public sealed class CreateSalesInvoiceCommandHandler
         return series.Reserve();
     }
 
+    /// <summary>The order a sale takes goods off, and the note it bills.</summary>
+    /// <param name="Order">The order, where it was loaded from one.</param>
+    /// <param name="Taken">What it takes off each of the order's lines.</param>
+    /// <param name="Note">The delivery note, where it bills one.</param>
+    private sealed record Source(
+        SalesOrder? Order,
+        Dictionary<SalesOrderLineId, decimal> Taken,
+        StockDocument? Note)
+    {
+        /// <summary>Has the invoice bill the note, where it was loaded from one.</summary>
+        /// <param name="invoice">The invoice, before its lines are on.</param>
+        /// <returns>Success, or the reason it was refused.</returns>
+        public Result BillNote(SalesInvoice invoice) =>
+            Note is null ? Result.Success() : invoice.BillDeliveryNote(Note.Id);
+
+        /// <summary>Has the order count what the invoice took, where it was loaded from one.</summary>
+        /// <returns>Success, or the reason it was refused.</returns>
+        public Result Fulfil() =>
+            Order is null ? Result.Success() : Order.RecordInvoiced(Taken);
+    }
+
     /// <summary>Everything the lines name, loaded and checked in one pass.</summary>
     private sealed record Context(
         Firm Firm,
@@ -1035,5 +1140,6 @@ public sealed class CreateSalesInvoiceCommandHandler
         Ledger? BillingMan,
         Ledger? ReceivedInto,
         Ledger? Driver,
-        Ledger? Agent);
+        Ledger? Agent,
+        TaxContext? Charged);
 }

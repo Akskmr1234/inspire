@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
 import { QuickAdd } from '@/components/QuickAdd';
@@ -16,6 +17,7 @@ import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import { MobileSearch } from '@/components/MobileSearch';
 import type { ApiError } from '@/lib/api';
+import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import {
@@ -37,12 +39,13 @@ import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import { SalesPaymentMode } from '@/lib/sales';
+import { counterAccount, SalesPaymentMode } from '@/lib/sales';
 import { useSession } from '@/stores/session';
-import { useGodownsOn, useSettings } from '@/stores/settings';
+import { useGodownsOn, useSettings, useStartingGodown } from '@/stores/settings';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
 import { usePartyOption } from '@/lib/partyLabel';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as todayIso } from '@/lib/dates';
 
 const STATUS_KEYS: Record<number, string> = {
   [JobCardStatus.received]: 'received',
@@ -74,10 +77,6 @@ function statusFromStages(stages: JobCardStages): number {
   if (stages.ready) return JobCardStatus.ready;
   if (stages.notReady) return JobCardStatus.notReady;
   return stages.processing ? JobCardStatus.processing : JobCardStatus.received;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function blank(value: string): string | null {
@@ -139,7 +138,12 @@ export function JobCardsPage(): React.JSX.Element {
     },
     { key: 'date', header: t('service.date'), value: (row) => row.date },
     { key: 'customer', header: t('service.customer'), value: (row) => row.customerName },
-    { key: 'mobile', header: t('service.mobile'), value: (row) => row.mobile ?? '' },
+    {
+      key: 'mobile',
+      yields: 4,
+      header: t('service.mobile'),
+      value: (row) => row.mobile ?? '',
+    },
     {
       key: 'device',
       header: t('service.device'),
@@ -148,17 +152,25 @@ export function JobCardsPage(): React.JSX.Element {
     },
     {
       key: 'serial',
+      yields: 1,
       header: t('service.serialNumber'),
       value: (row) => row.serialNumber ?? '',
     },
-    { key: 'fault', header: t('service.fault'), value: (row) => row.fault ?? '' },
+    {
+      key: 'fault',
+      yields: 2,
+      header: t('service.fault'),
+      value: (row) => row.fault ?? '',
+    },
     {
       key: 'technician',
+      yields: 3,
       header: t('service.technician'),
       value: (row) => row.technicianName ?? '',
     },
     {
       key: 'estimatedOn',
+      yields: 5,
       header: t('service.estimatedOn'),
       value: (row) => row.estimatedOn ?? '',
     },
@@ -183,6 +195,7 @@ export function JobCardsPage(): React.JSX.Element {
     },
     {
       key: 'invoice',
+      yields: 1,
       header: t('service.invoice'),
       value: (row) =>
         row.salesInvoiceStatus === 3 ? '' : (row.salesInvoiceNumber ?? ''),
@@ -197,7 +210,7 @@ export function JobCardsPage(): React.JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t('service.searchHint')}
-          className="field-input-sm min-w-56"
+          className="field-input min-w-56"
         />
       </Labelled>
       <Labelled label={t('service.statusLabel')}>
@@ -205,7 +218,6 @@ export function JobCardsPage(): React.JSX.Element {
           value={status === '' ? '' : String(status)}
           onChange={(next) => setStatus(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('service.statusLabel')}
           placeholder={t('service.allStatuses')}
           options={Object.entries(STATUS_KEYS).map(([value, key]) => ({
@@ -219,7 +231,7 @@ export function JobCardsPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -227,7 +239,7 @@ export function JobCardsPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
     </div>
@@ -241,6 +253,8 @@ export function JobCardsPage(): React.JSX.Element {
             {notice && <Alert tone="ok">{notice}</Alert>}
             <DataGrid
               gridKey="job-cards"
+              // The box above looks through every job card, this one only at these.
+              hideSearch
               rows={rows}
               columns={columns}
               rowKey={(row) => row.id}
@@ -373,7 +387,7 @@ function JobCardEditor({
       {id !== null && card.isPending ? (
         <p className="text-sm text-ink-muted">{t('common.loading')}</p>
       ) : card.error ? (
-        <Alert tone="error">{card.error.detail || card.error.code}</Alert>
+        <LoadFailed query={card} />
       ) : (
         <JobCardForm
           key={card.data?.summary.id ?? 'new'}
@@ -397,6 +411,12 @@ function JobCardForm({
   const navigate = useNavigate();
   const can = useSession((state) => state.can);
   const defaultCustomerId = useSettings((state) => state.defaultCustomerId);
+  const defaultCashLedgerId = useSettings((state) => state.defaultCashLedgerId);
+  const defaultBankLedgerId = useSettings((state) => state.defaultBankLedgerId);
+  const allOnlineTypes = useSettings((state) => state.onlinePaymentTypes);
+  const onlineTypes = allOnlineTypes.filter(
+    (type) => type.active && type.name.trim() !== '',
+  );
   const godownsOn = useGodownsOn();
 
   const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
@@ -421,8 +441,8 @@ function JobCardForm({
     () => (warehouses.data ?? []).filter((warehouse) => !warehouse.isTransit),
     [warehouses.data],
   );
-  const defaultGodown =
-    godowns.find((warehouse) => warehouse.isDefault)?.id ?? godowns[0]?.id ?? '';
+  const startingId = useStartingGodown(godowns);
+  const defaultGodown = startingId || (godowns[0]?.id ?? '');
 
   const [draft, setDraft] = useState<Draft>(() => draftFrom(card, defaultGodown));
   const [lines, setLines] = useState<readonly LineDraft[]>(() =>
@@ -439,7 +459,13 @@ function JobCardForm({
   );
   const [stages, setStages] = useState<JobCardStages | null>(card?.stages ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [billTo, setBillTo] = useState(card?.customerLedgerId ?? defaultCustomerId ?? '');
+  // Billed to the firm's usual customer until somebody chooses another, while it still
+  // has them.
+  const [chosenBillTo, setBillTo] = useState(card?.customerLedgerId ?? '');
+  const billTo =
+    chosenBillTo ||
+    (customers.data?.find((row) => row.customerId === defaultCustomerId)?.customerId ??
+      '');
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 
@@ -488,6 +514,9 @@ function JobCardForm({
     () => new Map((products.data ?? []).map((product) => [product.id, product])),
     [products.data],
   );
+  const anyBatched = lines.some(
+    (line) => line.batchId || productById.get(line.productId)?.tracksBatches,
+  );
 
   const billed =
     card?.summary.salesInvoiceId != null && card.summary.salesInvoiceStatus !== 3;
@@ -505,6 +534,30 @@ function JobCardForm({
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
+
+  /** Makes one part into several lines, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) =>
+        line.key === key
+          ? shares.map((share, part) => ({
+              ...line,
+              key: part === 0 ? line.key : crypto.randomUUID(),
+              quantity: String(share.quantity),
+              batchId: share.batchId,
+            }))
+          : [line],
+      ),
+    );
+
+  /** Another warehouse, whose shelf the parts now come off: not the batches chosen before. */
+  const moveTo = (id: string): void => {
+    set('warehouseId', id);
+
+    if (id !== draft.warehouseId) {
+      setLines((current) => current.map((line) => ({ ...line, batchId: '' })));
+    }
+  };
 
   const input = (): JobCardInput => ({
     date: draft.date,
@@ -604,9 +657,28 @@ function JobCardForm({
       if (editable && !linesLocked) {
         await updateJobCard(card.summary.id, input());
       }
+      // As on a sale: cash, card and online pay the whole bill, and credit none of it.
+      // The invoice it opens on is a draft, where that can still be changed.
+      const online =
+        draft.paymentMode === SalesPaymentMode.online && onlineTypes.length === 1
+          ? onlineTypes[0]
+          : undefined;
+      const into = counterAccount(
+        draft.paymentMode,
+        ledgers.data ?? (await ledgers.refetch()).data ?? [],
+        {
+          online: online?.ledgerId,
+          bank: defaultBankLedgerId,
+          cash: defaultCashLedgerId,
+        },
+      );
       const raised = await billJobCard(
         card.summary.id,
         card.customerLedgerId ? null : billTo || null,
+        {
+          ...(into ? { paidInFull: true, receivedIntoLedgerId: into } : {}),
+          ...(online ? { onlinePaymentType: online.name } : {}),
+        },
       );
       await refresh();
       navigate(`/sales/invoices?open=${raised.salesInvoiceId}`);
@@ -630,6 +702,15 @@ function JobCardForm({
     }
     if (!card && !draft.warehouseId) {
       setError(t('service.chooseGodown'));
+      return;
+    }
+    const unfilled = lines[lineWithoutQuantity(lines)];
+    if (unfilled) {
+      setError(
+        t('stock.quantityMissing', {
+          product: codeOf(products.data, unfilled.productId),
+        }),
+      );
       return;
     }
     setError(null);
@@ -688,7 +769,7 @@ function JobCardForm({
             <SelectField<string>
               label={t('service.godown')}
               value={draft.warehouseId}
-              onChange={(value) => set('warehouseId', value)}
+              onChange={moveTo}
               disabled={card !== null}
               options={godowns.map((warehouse) => ({
                 value: warehouse.id,
@@ -933,7 +1014,15 @@ function JobCardForm({
       </Panel>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold">{t('service.partsAndLabour')}</h3>
+        <LinesHeading
+          title={t('service.partsAndLabour')}
+          count={lines.filter((line) => line.productId).length}
+          onAdd={
+            !linesLocked && editable
+              ? () => setLines((current) => [...current, blankLine()])
+              : undefined
+          }
+        />
         {linesLocked && card && (
           <p className="text-xs text-ink-muted">{t('service.linesLocked')}</p>
         )}
@@ -952,14 +1041,18 @@ function JobCardForm({
             }}
           />
         )}
-        <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
+        <div className="@container/lines overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
           <table className="line-table">
             <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
-                <th className="px-3 py-2 text-start font-semibold">
+                <th className="line-product px-3 py-2 text-start font-semibold">
                   {t('service.part')}
                 </th>
-                <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
+                {anyBatched && (
+                  <th className="px-3 py-2 text-start font-semibold">
+                    {t('stock.batch')}
+                  </th>
+                )}
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
@@ -980,7 +1073,7 @@ function JobCardForm({
 
                 return (
                   <tr key={line.key} className="border-t border-line">
-                    <td data-label={t('service.part')} className="min-w-64 px-2 py-1">
+                    <td data-label={t('service.part')} className="line-product px-2 py-1">
                       <SearchSelect
                         value={line.productId}
                         disabled={locked}
@@ -989,7 +1082,10 @@ function JobCardForm({
                           updateLine(line.key, {
                             productId,
                             batchId: '',
-                            rate: line.rate || String(picked?.retailRate ?? ''),
+                            // A rate typed ahead of the part is kept; another part's is not.
+                            rate:
+                              (line.productId === '' && line.rate) ||
+                              String(picked?.retailRate ?? ''),
                           });
                         }}
                         size="sm"
@@ -998,23 +1094,36 @@ function JobCardForm({
                         options={productOptions}
                       />
                     </td>
-                    <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
-                      {product?.tracksBatches && !locked ? (
-                        <BatchPick
-                          productId={line.productId}
-                          warehouseId={draft.warehouseId}
-                          value={line.batchId}
-                          onChange={(batchId) => updateLine(line.key, { batchId })}
-                        />
-                      ) : (
-                        <span className="text-xs text-ink-muted">
-                          {card?.lines.find((saved) => saved.batchId === line.batchId)
-                            ?.batchNumber ?? ''}
-                        </span>
-                      )}
-                    </td>
-                    <td data-label={t('stock.quantity')} className="px-2 py-1">
+                    {anyBatched && (
+                      <td data-label={t('stock.batch')} className="min-w-40 px-2 py-1">
+                        {product?.tracksBatches && !locked ? (
+                          <BatchPick
+                            productId={line.productId}
+                            warehouseId={draft.warehouseId}
+                            value={line.batchId}
+                            // Left alone, the bill takes the batches that expire first.
+                            placeholder={t('stock.batchAuto')}
+                            clearable
+                            take={{
+                              quantity: Number(line.quantity) || 0,
+                              taken: lines
+                                .filter((other) => other.key !== line.key)
+                                .map((other) => other.batchId),
+                              onSplit: (shares) => splitLine(line.key, shares),
+                            }}
+                            onChange={(batchId) => updateLine(line.key, { batchId })}
+                          />
+                        ) : (
+                          <span className="text-xs text-ink-muted">
+                            {card?.lines.find((saved) => saved.batchId === line.batchId)
+                              ?.batchNumber ?? ''}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    <td data-label={t('stock.quantity')} className="px-2 py-1 text-end">
                       <input
+                        aria-label={t('stock.quantity')}
                         type="number"
                         step="any"
                         min="0"
@@ -1023,11 +1132,12 @@ function JobCardForm({
                         onChange={(event) =>
                           updateLine(line.key, { quantity: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-count ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
-                    <td data-label={t('service.rate')} className="px-2 py-1">
+                    <td data-label={t('service.rate')} className="px-2 py-1 text-end">
                       <input
+                        aria-label={t('service.rate')}
                         type="number"
                         step="any"
                         min="0"
@@ -1036,7 +1146,7 @@ function JobCardForm({
                         onChange={(event) =>
                           updateLine(line.key, { rate: event.target.value })
                         }
-                        className="field-input-sm text-end font-mono tabular-nums"
+                        className="field-input-sm line-price ms-auto text-end font-mono tabular-nums"
                       />
                     </td>
                     <td data-label={t('service.amount')} className="cell-numeric">
@@ -1048,6 +1158,7 @@ function JobCardForm({
                     </td>
                     <td data-label={t('stock.remarks')} className="px-2 py-1">
                       <input
+                        aria-label={t('stock.remarks')}
                         value={line.remarks}
                         disabled={locked}
                         onChange={(event) =>
@@ -1073,7 +1184,7 @@ function JobCardForm({
             </tbody>
             <tfoot>
               <tr className="border-t border-line font-semibold">
-                <td colSpan={4} className="px-3 py-2 text-end">
+                <td colSpan={anyBatched ? 4 : 3} className="px-3 py-2 text-end">
                   {t('service.total')}
                 </td>
                 <td className="cell-numeric">{moneyAlways(total)}</td>
@@ -1088,16 +1199,6 @@ function JobCardForm({
             </tfoot>
           </table>
         </div>
-        {!linesLocked && editable && (
-          <button
-            {...shortcutProps('add-line')}
-            type="button"
-            onClick={() => setLines((current) => [...current, blankLine()])}
-            className="btn-secondary"
-          >
-            {t('stock.addLine')}
-          </button>
-        )}
       </div>
 
       {error && <Alert tone="error">{error}</Alert>}

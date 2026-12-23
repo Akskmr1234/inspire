@@ -9,8 +9,8 @@ using FluentValidation;
 namespace ERP.Application.Accounting.Reports;
 
 /// <summary>
-/// Lists what is still owed, bill by bill: the debtors report for receivables and
-/// the creditors report for payables.
+/// Lists what is still owed, bill by bill and on account: the debtors report for
+/// receivables and the creditors report for payables.
 /// </summary>
 /// <param name="Type">
 /// <see cref="BillType.Receivable"/> for debtors, <see cref="BillType.Payable"/>
@@ -24,7 +24,8 @@ namespace ERP.Application.Accounting.Reports;
 /// <param name="LedgerId">Restricts the report to one party. Omit for all of them.</param>
 /// <param name="OverdueOnly">
 /// Restricts the report to bills already past their due date - the specification's
-/// "Over Due Sales Invoice" and its purchase equivalent.
+/// "Over Due Sales Invoice" and its purchase equivalent. What stands on account has no due
+/// date and is left out with the rest.
 /// </param>
 /// <remarks>
 /// Debtors and creditors are the same report over the opposite kind of bill, so
@@ -62,16 +63,24 @@ public sealed record OutstandingBill(
 /// <param name="LedgerId">The party.</param>
 /// <param name="LedgerCode">The party's ledger code.</param>
 /// <param name="LedgerName">The party's name.</param>
-/// <param name="TotalOutstanding">Everything they still owe, or are still owed.</param>
-/// <param name="TotalOverdue">The part of that already past its due date.</param>
+/// <param name="TotalOutstanding">
+/// Everything they still owe, or are still owed: the bills with what stands on account.
+/// </param>
+/// <param name="TotalOverdue">The part of the bills already past their due date.</param>
 /// <param name="Bills">Their open bills, oldest due date first.</param>
+/// <param name="OnAccount">
+/// What stands on their account without being in an open bill - an advance, goods returned
+/// after they were paid for, a balance brought forward - negative where it is in their
+/// favour.
+/// </param>
 public sealed record OutstandingParty(
     Guid LedgerId,
     string LedgerCode,
     string LedgerName,
     decimal TotalOutstanding,
     decimal TotalOverdue,
-    IReadOnlyList<OutstandingBill> Bills);
+    IReadOnlyList<OutstandingBill> Bills,
+    decimal OnAccount);
 
 /// <summary>A debtors or creditors report.</summary>
 /// <param name="Type">Which of the two this is.</param>
@@ -85,6 +94,7 @@ public sealed record OutstandingParty(
 /// holds a single entry; where a firm bills in more than one currency the caller
 /// must present the sections rather than the sum.
 /// </param>
+/// <param name="TotalOnAccount">The part of the total that is in no open bill.</param>
 /// <remarks>
 /// Bills are stated in the currency they were raised in, because that is what the
 /// party owes. The totals are therefore a straight sum, correct whenever the firm
@@ -99,7 +109,8 @@ public sealed record OutstandingBillsResponse(
     IReadOnlyList<OutstandingParty> Parties,
     decimal TotalOutstanding,
     decimal TotalOverdue,
-    IReadOnlyList<string> Currencies);
+    IReadOnlyList<string> Currencies,
+    decimal TotalOnAccount);
 
 /// <summary>Validates a <see cref="GetOutstandingBillsQuery"/>.</summary>
 public sealed class GetOutstandingBillsQueryValidator
@@ -124,6 +135,24 @@ public interface IOutstandingBillsReader
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The open bills with their party, in no particular order.</returns>
     Task<IReadOnlyList<OutstandingBillRow>> ReadAsync(
+        FirmId firmId,
+        BillType type,
+        DateOnly asAt,
+        LedgerId? ledgerId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Reads what each customer's or supplier's account came to on a date.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="type">Receivable for the customers, payable for the suppliers.</param>
+    /// <param name="asAt">The date the position is stated as at.</param>
+    /// <param name="ledgerId">One party, or <see langword="null"/> for all of them.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// One row for every party with an opening balance or anything posted to them, the ones
+    /// whose account has come back to nothing included: against open bills, nothing says that
+    /// as much again stands on account.
+    /// </returns>
+    Task<IReadOnlyList<PartyBalanceRow>> ReadBalancesAsync(
         FirmId firmId,
         BillType type,
         DateOnly asAt,
@@ -198,22 +227,26 @@ public sealed class GetOutstandingBillsQueryHandler
             return Result.Failure<OutstandingBillsResponse>(firm.Error);
         }
 
+        LedgerId? party = request.LedgerId is { } id ? LedgerId.From(id) : null;
+
         IReadOnlyList<OutstandingBillRow> rows = await _reader.ReadAsync(
-            firm.Value.Id,
-            request.Type,
-            request.AsAt,
-            request.LedgerId is { } id ? LedgerId.From(id) : null,
-            cancellationToken);
+            firm.Value.Id, request.Type, request.AsAt, party, cancellationToken);
+
+        // Overdue bills are asked for by themselves, to be chased one by one.
+        IReadOnlyList<PartyBalanceRow> balances = request.OverdueOnly
+            ? []
+            : await _reader.ReadBalancesAsync(
+                firm.Value.Id, request.Type, request.AsAt, party, cancellationToken);
 
         List<OutstandingParty> parties = [];
 
         decimal totalOutstanding = 0m;
         decimal totalOverdue = 0m;
+        decimal totalOnAccount = 0m;
         HashSet<string> currencies = new(StringComparer.Ordinal);
 
-        foreach (IGrouping<Guid, OutstandingBillRow> group in rows
-            .GroupBy(row => row.LedgerId)
-            .OrderBy(group => group.First().LedgerCode, StringComparer.Ordinal))
+        foreach (PartyPosition position in PartyPositions.From(
+            rows, balances, firm.Value.BaseCurrency.Code))
         {
             List<OutstandingBill> bills = [];
 
@@ -222,7 +255,7 @@ public sealed class GetOutstandingBillsQueryHandler
 
             // Oldest due date first. An outstanding report is read to decide who to
             // chase, and the bill that has been owed longest is the one that matters.
-            foreach (OutstandingBillRow row in group
+            foreach (OutstandingBillRow row in position.Bills
                 .OrderBy(r => r.DueDate)
                 .ThenBy(r => r.BillNumber, StringComparer.Ordinal))
             {
@@ -253,23 +286,30 @@ public sealed class GetOutstandingBillsQueryHandler
                 }
             }
 
-            if (bills.Count == 0)
+            if (bills.Count == 0 && position.OnAccount == 0m)
             {
                 continue;
             }
 
-            OutstandingBillRow first = group.First();
+            if (position.OnAccount != 0m)
+            {
+                currencies.Add(firm.Value.BaseCurrency.Code);
+            }
+
+            partyOutstanding += position.OnAccount;
 
             parties.Add(new OutstandingParty(
-                first.LedgerId,
-                first.LedgerCode,
-                first.LedgerName,
+                position.LedgerId,
+                position.LedgerCode,
+                position.LedgerName,
                 partyOutstanding,
                 partyOverdue,
-                bills));
+                bills,
+                position.OnAccount));
 
             totalOutstanding += partyOutstanding;
             totalOverdue += partyOverdue;
+            totalOnAccount += position.OnAccount;
         }
 
         return Result.Success(new OutstandingBillsResponse(
@@ -279,7 +319,8 @@ public sealed class GetOutstandingBillsQueryHandler
             parties,
             totalOutstanding,
             totalOverdue,
-            [.. currencies.Order(StringComparer.Ordinal)]));
+            [.. currencies.Order(StringComparer.Ordinal)],
+            totalOnAccount));
     }
 
     /// <summary>Counts days past the due date, never negative.</summary>

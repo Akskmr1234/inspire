@@ -8,6 +8,7 @@ import i18next from '@/i18n';
 import { fetchMenu, labelFor, type Menu, type MenuEntry } from '@/lib/menu';
 import { prefetchScreens } from '@/lib/screens';
 import { applyPrimaryDefaults } from '@/lib/primaryDefaults';
+import { matchBooksTax } from '@/lib/matchBooks';
 import { useSettings } from '@/stores/settings';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { currentDisplayName, type ApiError } from '@/lib/api';
@@ -38,6 +39,7 @@ import {
   headingIconFor,
   iconFor,
 } from '@/components/icons';
+import { useStepBack } from '@/lib/stepBack';
 
 /** Below this width the sidebar is a drawer rather than a column. */
 const DESKTOP = '(min-width: 1024px)';
@@ -185,18 +187,12 @@ function initialCollapsed(): boolean {
 function BackButton(): React.JSX.Element | null {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const stepBack = useStepBack();
   const { pathname } = useLocation();
 
   if (pathname === '/' || pathname === '' || pathname === '/dashboard') return null;
 
-  const back = (): void => {
-    const index = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (index > 0) {
-      navigate(-1);
-      return;
-    }
-    navigate('/dashboard');
-  };
+  const back = (): void => stepBack(() => navigate('/dashboard'));
 
   return (
     <button
@@ -211,6 +207,9 @@ function BackButton(): React.JSX.Element | null {
   );
 }
 
+/** How soon the firm's settings are asked for again where the server did not answer. */
+const SETTINGS_RETRY_MS = 10_000;
+
 export function AppShell(): React.JSX.Element {
   const { t } = useTranslation();
   const location = useLocation();
@@ -221,9 +220,26 @@ export function AppShell(): React.JSX.Element {
 
   // And read the firm's settings over this browser's copy, so every counter works to
   // the same setup, then fill its defaults with the Primary records where none is set.
-  // See `useSettings.hydrate` and `applyPrimaryDefaults`.
+  // See `useSettings.hydrate`, `applyPrimaryDefaults` and `matchBooksTax`.
   useEffect(() => {
-    void useSettings.getState().hydrate().then(applyPrimaryDefaults);
+    let open = true;
+    let timer: number | undefined;
+    const read = async (): Promise<void> => {
+      const answered = await useSettings.getState().hydrate();
+      // Signed out while it was on its way: whoever comes next asks for themselves.
+      if (!open) return;
+      if (answered) {
+        await Promise.all([applyPrimaryDefaults(), matchBooksTax()]);
+      } else {
+        timer = window.setTimeout(() => void read(), SETTINGS_RETRY_MS);
+      }
+    };
+    void read();
+
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // And the theme the person's role, branch or firm chose for them: the colour and text
@@ -373,7 +389,7 @@ export function AppShell(): React.JSX.Element {
       */}
       <a
         href="#main"
-        className="fixed start-3 top-3 z-[60] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-float transition-transform duration-200 focus:translate-y-0"
+        className="no-print fixed start-3 top-3 z-[60] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-float transition-transform duration-200 focus:translate-y-0"
       >
         {t('nav.skipToContent')}
       </a>
@@ -430,8 +446,12 @@ export function AppShell(): React.JSX.Element {
         {/*
           Sticky, so the theme switch and the sign-out stay reachable at the bottom
           of a four-thousand-row stock ledger.
+
+          Its parts unfold by its own width (`@…/bar`), not the window's: the sidebar
+          beside it is 256px open and a quarter of that folded, and what is left is what
+          there is to share with the screen's title.
         */}
-        <header className="app-topbar no-print sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-3 py-1 glass sm:gap-3 sm:px-4">
+        <header className="app-topbar @container/bar no-print sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-3 py-1 glass sm:gap-3 sm:px-4">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -487,7 +507,7 @@ export function AppShell(): React.JSX.Element {
               onClick={() => setPaletteOpen(true)}
               aria-label={t('palette.open')}
               title={t('palette.open')}
-              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 xl:w-56 xl:justify-between"
+              className="app-search-trigger inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/80 px-2.5 text-xs text-ink-muted transition duration-150 hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95 @[92rem]/bar:w-56 @[92rem]/bar:justify-between"
             >
               <span className="flex items-center gap-2">
                 <svg
@@ -502,22 +522,22 @@ export function AppShell(): React.JSX.Element {
                   <circle cx="11" cy="11" r="7" />
                   <path d="m20 20-3.6-3.6" />
                 </svg>
-                <span className="hidden text-xs text-ink-subtle xl:inline">
+                <span className="hidden text-xs text-ink-muted @[92rem]/bar:inline">
                   {t('palette.searchModule')}
                 </span>
               </span>
-              <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[0.65rem] font-semibold tracking-wide text-ink-muted xl:inline">
+              <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[0.65rem] font-semibold tracking-wide text-ink-muted @[80rem]/bar:inline">
                 {t('palette.shortcut')}
               </kbd>
             </button>
 
             {/*
-              User profile trigger and menu. Below 1280px it is the avatar alone and
-              the menu it opens carries the theme, the language and signing out,
-              because the bar cannot hold those as well as the screen's own title
-              and button: at 360px they pushed the button under themselves and slid
-              the whole page sideways, and on a 768px tablet they cut every title to
-              a few letters and sat on top of the screen's own button.
+              User profile trigger and menu. In a narrow bar the menu it opens carries
+              the theme, the language and signing out, because the bar cannot hold those
+              as well as the screen's own title and button: at 360px they pushed the
+              button under themselves and slid the whole page sideways, and on a 768px
+              tablet they cut every title to a few letters and sat on top of the screen's
+              own button. A laptop's holds them, but not the user's name as well.
             */}
             <div className="app-context-switchers contents max-sm:hidden">
               <FirmSwitcher />
@@ -534,7 +554,7 @@ export function AppShell(): React.JSX.Element {
               onSignOut={() => void signOut()}
             />
 
-            <div className="hidden items-center gap-2 xl:flex">
+            <div className="hidden items-center gap-2 @[62rem]/bar:flex">
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new Event(SHOW_SHORTCUTS_EVENT))}
@@ -598,6 +618,7 @@ export function AppShell(): React.JSX.Element {
               the wide ones scroll inside their own container anyway.
             */}
           <div className="mx-auto w-full max-w-[100rem]">
+            <PrintedFirm />
             {/*
               Inside the shell, not around it: a screen that throws should leave the
               navigation and the header standing so the user can go somewhere else.
@@ -639,8 +660,9 @@ export function AppShell(): React.JSX.Element {
  * The signed-in user's menu: who they are, their profile, and — on a phone, where the
  * bar has no room for them — the theme, the language and signing out.
  *
- * The trigger is the avatar alone below `md`. A name truncated to three letters says
- * less than the initials do, and the width it took was the screen's own title's.
+ * The trigger is the avatar alone until the bar has room to spare. A name truncated to
+ * three letters says less than the initials do, and the width it took was the screen's
+ * own title's.
  */
 function UserProfileDropdown({
   displayName,
@@ -703,20 +725,20 @@ function UserProfileDropdown({
         aria-label={`${effectiveName} - ${t('profile.title')}`}
         title={effectiveName}
         className={clsx(
-          'flex items-center gap-2 rounded-full border border-line/80 bg-surface-2/90 p-0.5 text-xs font-medium transition duration-150 hover:border-line-strong hover:bg-surface-3 active:scale-95 xl:rounded-lg xl:px-2.5 xl:py-1.5',
+          'flex items-center gap-2 rounded-full border border-line/80 bg-surface-2/90 p-0.5 text-xs font-medium transition duration-150 hover:border-line-strong hover:bg-surface-3 active:scale-95 @[80rem]/bar:rounded-lg @[80rem]/bar:px-2.5 @[80rem]/bar:py-1.5',
           open && 'border-brand-500 bg-surface-3 ring-2 ring-brand-500/20 shadow-xs',
         )}
       >
-        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-indigo-700 text-[11px] font-bold text-white shadow-xs xl:size-6 xl:text-[10px]">
+        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-indigo-700 text-[11px] font-bold text-white shadow-xs @[80rem]/bar:size-6 @[80rem]/bar:text-[10px]">
           {initials}
           <span className="absolute -bottom-0.5 -end-0.5 size-2 rounded-full border-2 border-surface bg-emerald-500" />
         </span>
-        <span className="hidden max-w-44 truncate font-semibold text-ink xl:inline">
+        <span className="hidden max-w-44 truncate font-semibold text-ink @[80rem]/bar:inline">
           {effectiveName}
         </span>
         <IconChevron
           className={clsx(
-            'hidden size-3.5 text-ink-muted transition-transform duration-200 xl:block',
+            'hidden size-3.5 text-ink-muted transition-transform duration-200 @[80rem]/bar:block',
             open && 'rotate-180',
           )}
         />
@@ -755,11 +777,11 @@ function UserProfileDropdown({
           </div>
 
           {/*
-            The switches the bar shows beside the avatar from `xl` up. Below that the
-            bar is the screen's title and its button, and these are rows here with a
+            The switches the bar shows beside the avatar where it is wide enough. Below
+            that the bar is the screen's title and its button, and these are rows here with a
             word each, which a thumb finds more easily than two glyphs anyway.
           */}
-          <div className="space-y-2 border-t border-line px-2.5 py-2.5 xl:hidden">
+          <div className="space-y-2 border-t border-line px-2.5 py-2.5 @[62rem]/bar:hidden">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-ink">{t('common.theme')}</span>
               <Switch<Theme>
@@ -793,7 +815,7 @@ function UserProfileDropdown({
                 setOpen(false);
                 onSignOut();
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 hover:text-red-700 sm:text-xs dark:hover:bg-red-950/30"
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-red-600 dark:text-red-400 transition hover:bg-red-50 hover:text-red-700 sm:text-xs dark:hover:bg-red-950/30"
             >
               <IconLogout className="size-4" />
               <span>{t('nav.signOut')}</span>
@@ -917,6 +939,18 @@ function NavDrawer({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+/** Whose books a printed screen is from, over its title: the menu says it on screen. */
+function PrintedFirm(): React.JSX.Element | null {
+  const arabic = useSession((state) => state.language) === 'ar';
+  const { firm } = useCurrentWorkplace();
+
+  return firm ? (
+    <p dir="auto" className="print-only print-firm">
+      {(arabic && firm.nameArabic) || firm.name}
+    </p>
+  ) : null;
 }
 
 /** The tallest the logo stands at the top of the menu when it has the width to itself. */

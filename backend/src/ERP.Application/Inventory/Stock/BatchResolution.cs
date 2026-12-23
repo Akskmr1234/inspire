@@ -28,6 +28,7 @@ internal static class BatchResolver
     /// <param name="tenantId">The owning tenant.</param>
     /// <param name="context">Everything already loaded for the document.</param>
     /// <param name="batches">The batch repository.</param>
+    /// <param name="autoNumbers">Whether goods coming in unnumbered are given a number.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The batch per line, null where the product is not batched.</returns>
     internal static async Task<Result<IReadOnlyList<Batch?>>> ResolveAsync(
@@ -36,6 +37,7 @@ internal static class BatchResolver
         TenantId tenantId,
         StockContext context,
         IBatchRepository batches,
+        bool autoNumbers,
         CancellationToken cancellationToken)
     {
         Batch?[] resolved = new Batch?[request.Lines.Count];
@@ -89,7 +91,8 @@ internal static class BatchResolver
             Product product = context.Products[ProductId.From(line.ProductId)];
 
             Result<Batch?> batch = Resolve(
-                document, line, product, tenantId, byId, byNumber, sequences, batches);
+                document, line, product, tenantId, byId, byNumber, sequences, batches,
+                autoNumbers);
 
             if (batch.IsFailure)
             {
@@ -133,7 +136,8 @@ internal static class BatchResolver
         IReadOnlyDictionary<BatchId, Batch> byId,
         Dictionary<(ProductId Product, string Number), Batch> byNumber,
         Dictionary<ProductId, int> sequences,
-        IBatchRepository batches)
+        IBatchRepository batches,
+        bool autoNumbers)
     {
         bool named = line.BatchId is not null || !string.IsNullOrWhiteSpace(line.BatchNumber);
 
@@ -181,12 +185,14 @@ internal static class BatchResolver
                     : Result.Success<Batch?>(Costed(existing, document, line));
             }
 
-            return document.OpensBatches
+            // Taking goods out - an adjustment down, a material used up - never opens a
+            // batch, whatever the document may do on its other lines.
+            return document.OpensBatches && line.Quantity >= 0m
                 ? Open(document, product, tenantId, number, null, line, byNumber, batches)
                 : Result.Failure<Batch?>(Error.NotFound(
                     "Batch.NotFound",
-                    $"'{product.Code}' has no batch '{number}'. A {document.Type} moves "
-                    + "goods that are already in stock, so it cannot open one."));
+                    $"'{product.Code}' has no batch '{number}'. This {document.Type.InWords()} "
+                    + "moves goods that are already in stock, so it cannot open one."));
         }
 
         // Nothing named at all. Only a document bringing goods in from outside may
@@ -198,6 +204,14 @@ internal static class BatchResolver
                 "StockDocument.BatchRequired",
                 $"'{product.Code}' is tracked in batches, so the line must say which "
                 + "batch moved."));
+        }
+
+        if (!autoNumbers)
+        {
+            return Result.Failure<Batch?>(Error.Validation(
+                "StockDocument.BatchNumberRequired",
+                $"Enter a batch number for '{product.Code}', or switch on Auto Batch in "
+                + "Settings to have one given."));
         }
 
         sequences.TryGetValue(product.Id, out int highest);
@@ -277,12 +291,25 @@ internal static class BatchResolver
     /// an expiry date is its own operation, and this says so.
     /// </remarks>
     private static Result EnsureDatesAgree(StockDocumentLineInput line, Batch batch) =>
-        (line.ManufacturedOn is not null && line.ManufacturedOn != batch.ManufacturedOn)
-        || (line.ExpiresOn is not null && line.ExpiresOn != batch.ExpiresOn)
+        (line.ManufacturedOn is { } made && batch.ManufacturedOn is { } knownMade && made != knownMade)
+        || (line.ExpiresOn is { } expires && batch.ExpiresOn is { } knownExpiry && expires != knownExpiry)
             ? Result.Failure(Error.BusinessRule(
                 "Batch.DatesDiffer",
                 $"Batch '{batch.Number}' is already on file with different dates. "
                 + "Correct the batch itself rather than restating them here."))
+            : Complete(line, batch);
+
+    /// <summary>Writes down a date the batch was received without.</summary>
+    /// <remarks>
+    /// A date nobody gave is not a different date. A purchase entered without its expiry and
+    /// corrected to add it is the ordinary case, and refusing that as a contradiction would
+    /// send somebody to another screen to finish what they are already doing.
+    /// </remarks>
+    private static Result Complete(StockDocumentLineInput line, Batch batch) =>
+        (batch.ManufacturedOn is null && line.ManufacturedOn is not null)
+        || (batch.ExpiresOn is null && line.ExpiresOn is not null)
+            ? batch.SetDates(
+                batch.ManufacturedOn ?? line.ManufacturedOn, batch.ExpiresOn ?? line.ExpiresOn)
             : Result.Success();
 
     private static string Normalise(string number) => number.Trim().ToUpperInvariant();

@@ -23,13 +23,14 @@ import {
   type RankedSales,
   type ReceivableAge,
 } from '@/lib/dashboardCharts';
-import { useMoney } from '@/lib/money';
+import { showsAsZero, useMoney } from '@/lib/money';
 import { useSession } from '@/stores/session';
 import { ChartCard, ChartTable } from '@/components/charts/ChartParts';
 import { AreaChart } from '@/components/charts/AreaChart';
 import { ColumnChart, type ColumnSeries } from '@/components/charts/ColumnChart';
 import { BarRows } from '@/components/charts/BarRows';
 import { DoughnutChart, type DoughnutSlice } from '@/components/charts/DoughnutChart';
+import { quantityText } from '@/lib/quantity';
 
 const SALES = 'var(--app-chart-1)';
 const PURCHASES = 'var(--app-chart-2)';
@@ -66,7 +67,12 @@ const SHORTEST_DAILY = 7;
  * the report for is not drawn at all, rather than drawn flat: a flat line says
  * nothing was sold.
  */
-export function DashboardCharts(): React.JSX.Element | null {
+export function DashboardCharts({
+  otherwise = null,
+}: {
+  /** What stands here instead for a reader who may read none of the charts. */
+  readonly otherwise?: React.JSX.Element | null;
+}): React.JSX.Element | null {
   const { t } = useTranslation();
   const { language } = useSession();
   // Where the reader is decides the day their week starts, so their region's tag, not
@@ -111,7 +117,7 @@ export function DashboardCharts(): React.JSX.Element | null {
 
   // A reader who may read none of the reports behind them gets no charts at all - not
   // even the period picker, which would have nothing to change.
-  if (charts.data && !anyChart(charts.data)) return null;
+  if (charts.data && !anyChart(charts.data)) return otherwise;
 
   // One section throughout, so the picker stays where it is - and keeps the focus -
   // while the cards under it change from skeletons to charts.
@@ -501,6 +507,7 @@ function ChartCards({
       <AgeingCard
         key="receivables"
         ages={charts.receivables}
+        onAccount={charts.receivablesOnAccount ?? 0}
         subtitle={withCurrency(t('charts.byDaysOverdue'))}
         format={moneyAlways}
       />,
@@ -709,7 +716,8 @@ function Headline({
 }): React.JSX.Element {
   return (
     <p className="flex flex-wrap items-baseline gap-x-2">
-      <span className="text-2xl font-semibold tracking-tight text-ink">{figure}</span>
+      {/* Isolated, so that a loss keeps its minus before the figure on an Arabic screen. */}
+      <bdi className="text-2xl font-semibold tracking-tight text-ink">{figure}</bdi>
       {note && <span className="text-xs text-ink-muted">{note}</span>}
     </p>
   );
@@ -892,7 +900,7 @@ function RankingCard({
   const { t } = useTranslation();
   const quantity = (value: number): string =>
     t('charts.quantity', {
-      quantity: value.toLocaleString(undefined, { maximumFractionDigits: 3 }),
+      quantity: quantityText(value),
     });
 
   return (
@@ -910,7 +918,7 @@ function RankingCard({
           rows={rows.map((row) => [
             row.label,
             ...(withCode ? [row.detail ?? ''] : []),
-            row.quantity.toLocaleString(undefined, { maximumFractionDigits: 3 }),
+            quantityText(row.quantity),
             format(row.amount),
           ])}
         />
@@ -936,19 +944,24 @@ function RankingCard({
 
 /**
  * What customers owe, cut as the age-wise debtors report cuts it, in that order:
- * one hue stepping darker - lighter, in the dark theme - as the debt gets older.
+ * one hue stepping darker - lighter, in the dark theme - as the debt gets older. What is
+ * on their accounts and in no bill has no age, so it comes last and in grey, and has no
+ * bar where it is in their favour.
  */
 function AgeingCard({
   ages,
+  onAccount,
   subtitle,
   format,
 }: {
   readonly ages: readonly ReceivableAge[];
+  readonly onAccount: number;
   readonly subtitle: string;
   readonly format: (value: number) => string;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const total = ages.reduce((sum, age) => sum + age.amount, 0);
+  const total = ages.reduce((sum, age) => sum + age.amount, onAccount);
+  const beside = !showsAsZero(onAccount);
   const overdue = ages
     .filter((age) => age.fromDays > 0)
     .reduce((sum, age) => sum + age.amount, 0);
@@ -981,21 +994,37 @@ function AgeingCard({
       table={
         <ChartTable
           head={[t('charts.daysOverdue'), t('charts.amount')]}
-          rows={ages.map((age) => [name(age), format(age.amount)])}
+          rows={[
+            ...ages.map((age) => [name(age), format(age.amount)]),
+            ...(beside ? [[t('charts.onAccount'), format(onAccount)]] : []),
+          ]}
         />
       }
     >
-      {allZero(ages.map((age) => age.amount)) ? (
+      {allZero([...ages.map((age) => age.amount), onAccount]) ? (
         <Quiet message={t('charts.nothingOwed')} />
       ) : (
         <BarRows
-          rows={ages.map((age, index) => ({
-            key: `${age.fromDays}`,
-            label: name(age),
-            value: age.amount,
-            figure: format(age.amount),
-            color: colorOf(index),
-          }))}
+          rows={[
+            ...ages.map((age, index) => ({
+              key: `${age.fromDays}`,
+              label: name(age),
+              value: age.amount,
+              figure: format(age.amount),
+              color: colorOf(index),
+            })),
+            ...(beside
+              ? [
+                  {
+                    key: 'on-account',
+                    label: t('charts.onAccount'),
+                    value: onAccount,
+                    figure: format(onAccount),
+                    color: WHO_OTHER,
+                  },
+                ]
+              : []),
+          ]}
         />
       )}
     </ChartCard>

@@ -3,8 +3,9 @@ import { IconBox, IconDocument, IconReceipt, IconUser } from '@/components/icons
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
 import {
   AddLineButton,
+  BillTotal,
+  FigureRow,
   FooterSection,
-  formatQuantity,
   InvoiceActions,
   InvoiceBody,
   InvoiceCard,
@@ -22,7 +23,6 @@ import {
   PartyCard,
   RemoveLineButton,
   useLineAttention,
-  ValueField,
   type PartyDetails,
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
@@ -31,14 +31,16 @@ import { useTranslation } from 'react-i18next';
 import { usePartyOption } from '@/lib/partyLabel';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
+import { PageHeading } from '@/components/PageHeading';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
+import { StatusBadge } from '@/components/StatusBadge';
 import { QuickAdd } from '@/components/QuickAdd';
 import { DateField, Field, TextField } from '@/components/Form';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import {
   productOption,
-  stockByProduct,
   useLineColumns,
   type LineColumn,
 } from '@/components/DocumentLines';
@@ -46,17 +48,28 @@ import { useProductThumbnails } from '@/lib/photos';
 import { LoadFromButton, type ReferenceSource } from '@/components/ReferenceLoader';
 import { ShortcutHints } from '@/components/ShortcutHints';
 import {
+  BatchNumberInput,
+  BatchPick,
+  BatchShort,
+  useBatchRules,
+} from '@/components/BatchPick';
+import {
   SerialLineSummary,
   SerialPickerDialog,
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
-import { useDirectSave, useGodownsOn } from '@/stores/settings';
+import { isSellable, shortageOf, type BatchShare } from '@/lib/batches';
+import {
+  useDirectSave,
+  useGodownsOn,
+  useSettings,
+  useStartingGodown,
+} from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
-import { listProducts, type ProductSummary } from '@/lib/products';
+import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import {
   cancelStockDocument,
-  fetchStockValuation,
   carriesRate,
   createStockDocument,
   fetchProductBatches,
@@ -76,21 +89,34 @@ import {
   type StockDocumentDetail,
   type StockDocumentSummary,
   type StockLineInput,
-  type StockValuationReport,
 } from '@/lib/stock';
-import { moneyAlways } from '@/lib/money';
+import { moneyAlways, roundMoney, unitCost } from '@/lib/money';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
 import {
   getPurchaseOrder,
   getSalesOrder,
-  listPurchaseOrders,
-  listSalesOrders,
+  OrderStatus,
   SalesOrderKind,
+  type PurchaseOrderDetail,
+  type SalesOrderDetail,
 } from '@/lib/orders';
-import { useNavigate } from 'react-router-dom';
+import {
+  leftToBill,
+  openPurchaseOrders,
+  openSalesOrders,
+  type AgreedLine,
+} from '@/lib/loadFrom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSession } from '@/stores/session';
 import { shortcutProps } from '@/lib/shortcuts';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
+import { today as currentDay } from '@/lib/dates';
+import { useOnHand } from '@/lib/onHand';
+import { stockRight, useMay, useSeesCost } from '@/lib/rights';
+import { quantityText } from '@/lib/quantity';
+import { useStepBack } from '@/lib/stepBack';
 
 /**
  * Stock operations.
@@ -137,8 +163,11 @@ export function StockOperationsPage({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const godownsOn = useGodownsOn();
+  const seesCost = useSeesCost();
+  // What the screen offers without a kind of its own is all under the one right.
+  const may = useMay(stockRight(lockedType ?? StockDocumentType.materialReceipt));
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -146,7 +175,18 @@ export function StockOperationsPage({
   const [typeFilter, setTypeFilter] = useState<number | ''>(lockedType ?? '');
   const [warehouseFilter, setWarehouseFilter] = useState('');
   const [entering, setEntering] = useState(false);
-  const [viewing, setViewing] = useState<string | null>(null);
+  // Opened on one document by the voucher it wrote, and the parameter dropped so a refresh
+  // lands on the list.
+  const [params, setParams] = useSearchParams();
+  const [linked] = useState(params.get('open'));
+  const [viewing, setViewing] = useState<string | null>(linked);
+  const stepBack = useStepBack();
+
+  useEffect(() => {
+    if (params.has('open')) {
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -178,6 +218,7 @@ export function StockOperationsPage({
 
   const run = (action: () => Promise<string | null>): void => {
     setError(null);
+    setNotice(null);
     mutation.mutate(action);
   };
 
@@ -212,11 +253,13 @@ export function StockOperationsPage({
     { key: 'date', header: t('stock.date'), value: (row) => row.date },
     {
       key: 'type',
+      yields: 1,
       header: t('stock.type'),
       value: (row) => t(typeKey(row.type)),
     },
     {
       key: 'warehouse',
+      yields: 3,
       header: t('stock.warehouse'),
       value: (row) =>
         row.destinationWarehouseName
@@ -246,12 +289,14 @@ export function StockOperationsPage({
     },
     {
       key: 'reference',
+      yields: 4,
       header: t('stock.reference'),
       value: (row) => row.referenceNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'lines',
+      yields: 2,
       header: t('stock.lines'),
       value: (row) => row.lineCount,
       numeric: true,
@@ -261,7 +306,7 @@ export function StockOperationsPage({
       header: t('stock.quantity'),
       value: (row) => row.totalQuantity,
       numeric: true,
-      render: (row) => trim(row.totalQuantity),
+      render: (row) => quantityText(row.totalQuantity),
     },
     {
       key: 'value',
@@ -269,28 +314,23 @@ export function StockOperationsPage({
       value: (row) => row.totalValue,
       numeric: true,
       render: (row) => moneyAlways(row.totalValue),
-      // What the firm paid for the goods, which is not something everybody who may
-      // look at a movement should see.
-      requiredPermission: 'inventory:report:view',
     },
     {
       key: 'status',
       header: t('stock.status'),
       value: (row) => t(statusKey(row.status)),
       render: (row) => (
-        <span
-          className={clsx(
-            'rounded px-2 py-0.5 text-xs',
-            row.status === StockDocumentStatus.posted &&
-              'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-            row.status === StockDocumentStatus.draft &&
-              'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-            row.status === StockDocumentStatus.cancelled &&
-              'bg-surface-3 text-ink-subtle line-through',
-          )}
-        >
-          {t(statusKey(row.status))}
-        </span>
+        <StatusBadge
+          tone={
+            row.status === StockDocumentStatus.posted
+              ? 'success'
+              : row.status === StockDocumentStatus.draft
+                ? 'warn'
+                : 'neutral'
+          }
+          label={t(statusKey(row.status))}
+          struck={row.status === StockDocumentStatus.cancelled}
+        />
       ),
     },
   ];
@@ -302,7 +342,7 @@ export function StockOperationsPage({
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
 
@@ -311,7 +351,7 @@ export function StockOperationsPage({
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
 
@@ -323,7 +363,6 @@ export function StockOperationsPage({
             value={typeFilter === '' ? '' : String(typeFilter)}
             onChange={(next) => setTypeFilter(next === '' ? '' : Number(next))}
             clearable
-            size="sm"
             label={t('stock.type')}
             placeholder={t('stock.allTypes')}
             options={STOCK_TYPES.filter((type) => godownsOn || !isTransfer(type)).map(
@@ -342,7 +381,6 @@ export function StockOperationsPage({
             value={warehouseFilter}
             onChange={setWarehouseFilter}
             clearable
-            size="sm"
             label={t('stock.warehouse')}
             placeholder={t('stock.allWarehouses')}
             options={(warehouses.data ?? []).map((warehouse) => ({
@@ -358,10 +396,15 @@ export function StockOperationsPage({
   if (viewing) {
     return (
       <StockDocumentView
+        heading={title ?? t('nav.stockOperations')}
         documentId={viewing}
         busy={mutation.isPending}
         error={error}
-        onClose={() => setViewing(null)}
+        // Followed here from another screen, Back is that screen; opened from the list
+        // below, it is the list.
+        onClose={() =>
+          viewing === linked ? stepBack(() => setViewing(null)) : setViewing(null)
+        }
         onPost={(id) =>
           run(async () => {
             const posted = await postStockDocument(id);
@@ -417,25 +460,29 @@ export function StockOperationsPage({
             <DataGrid
               gridKey="stock-documents"
               rows={rows}
-              columns={
-                godownsOn
-                  ? columns
-                  : columns.filter((column) => column.key !== 'warehouse')
-              }
+              columns={columns.filter(
+                (column) =>
+                  (godownsOn || column.key !== 'warehouse') &&
+                  // What the firm paid for the goods, which is not something everybody
+                  // who may look at a movement is told.
+                  (seesCost || column.key !== 'value'),
+              )}
               rowKey={(row) => row.id}
               emptyMessage={t('stock.noneFound')}
               actions={
-                <GridAction
-                  // Named for what it makes. On the opening-stock screen the button
-                  // said "New document", which is the caption of a screen that
-                  // enters seven kinds and not of one that enters this one.
-                  label={
-                    lockedType === undefined
-                      ? t('stock.new')
-                      : t('stock.newOf', { type: t(typeKey(lockedType)).toLowerCase() })
-                  }
-                  onClick={() => setEntering(true)}
-                />
+                may('create') && (
+                  <GridAction
+                    // Named for what it makes. On the opening-stock screen the button
+                    // said "New document", which is the caption of a screen that
+                    // enters seven kinds and not of one that enters this one.
+                    label={
+                      lockedType === undefined
+                        ? t('stock.new')
+                        : t('stock.newOf', { type: t(typeKey(lockedType)).toLowerCase() })
+                    }
+                    onClick={() => setEntering(true)}
+                  />
+                )
               }
             />
           </div>
@@ -461,16 +508,12 @@ export function StockOperationsPage({
           onClose={() => setEntering(false)}
         >
           {renderEntry ? (
-            <InvoiceBody>
-              <InvoiceCard>
-                {renderEntry({
-                  warehouses: places,
-                  busy: mutation.isPending,
-                  onCancel: () => setEntering(false),
-                  onSubmit: submit,
-                })}
-              </InvoiceCard>
-            </InvoiceBody>
+            renderEntry({
+              warehouses: places,
+              busy: mutation.isPending,
+              onCancel: () => setEntering(false),
+              onSubmit: submit,
+            })
           ) : (
             <StockEntry
               warehouses={places}
@@ -649,12 +692,11 @@ export function StockEntry({
     return undefined;
   }, [type, partyId, customers.data, suppliers.data]);
 
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const { places: bookPlaces } = useBookCurrency();
+  const [date, setDate] = useState(currentDay());
+  const startingId = useStartingGodown(warehouses);
   const [warehouseId, setWarehouseId] = useState(
-    fixedWarehouseId ??
-      warehouses.find((warehouse) => warehouse.isDefault)?.id ??
-      warehouses[0]?.id ??
-      '',
+    fixedWarehouseId ?? (startingId || (warehouses[0]?.id ?? '')),
   );
   const [destinationId, setDestinationId] = useState('');
   const [reference, setReference] = useState('');
@@ -677,16 +719,9 @@ export function StockEntry({
         {
           key: 'salesOrder',
           label: t('references.salesOrder'),
-          list: async () =>
-            (await listSalesOrders({}, 1, 100, SalesOrderKind.order)).items.map(
-              (row) => ({
-                id: row.salesOrderId,
-                number: row.number,
-                date: row.date,
-                party: row.customerName,
-                total: row.total,
-              }),
-            ),
+          right: 'sales:order',
+          list: (search) =>
+            openSalesOrders(SalesOrderKind.order, t('sales.draft'), search),
         },
       ];
     }
@@ -695,58 +730,76 @@ export function StockEntry({
         {
           key: 'purchaseOrder',
           label: t('references.purchaseOrder'),
-          list: async () =>
-            (await listPurchaseOrders({}, 1, 100)).items.map((row) => ({
-              id: row.purchaseOrderId,
-              number: row.number,
-              date: row.date,
-              party: row.supplierName,
-              total: row.total,
-            })),
+          right: 'purchase:order',
+          list: (search) => openPurchaseOrders(t('purchase.draft'), search),
         },
       ];
     }
     return [];
   }, [type, t]);
 
+  /**
+   * What an order still has to move: owed, and not on a note already. A service on it is
+   * left for the bill, which is the only document that carries one.
+   */
+  const leftToMove = async (
+    order: SalesOrderDetail | PurchaseOrderDetail,
+    allMoved: string,
+  ): Promise<readonly AgreedLine[]> => {
+    const { number, status } = order.header;
+
+    // The note is billed at what the order agreed, and only a confirmed one has agreed it.
+    if (status === OrderStatus.draft) {
+      throw new Error(t('references.confirmFirst', { number }));
+    }
+
+    const left = leftToBill(order.lines, bookPlaces);
+
+    if (left.length === 0) throw new Error(t(allMoved, { number }));
+
+    const known = products.data ?? (await products.refetch()).data ?? [];
+    const kept = new Set(
+      known
+        .filter((product) => product.itemType === ItemType.stock)
+        .map((product) => product.id),
+    );
+    const goods = left.filter((line) => kept.has(line.productId));
+
+    if (goods.length === 0) throw new Error(t('references.noGoodsLeft', { number }));
+
+    return goods;
+  };
+
   const loadReference = async (sourceKey: string, id: string): Promise<void> => {
     if (sourceKey === 'salesOrder') {
       const order = await getSalesOrder(id);
+      const left = await leftToMove(order, 'references.allGone');
+
       setPartyId(order.customerLedgerId);
-      if (order.warehouseId) setWarehouseId(order.warehouseId);
+      setWarehouseId(order.warehouseId);
       setReference(order.header.number);
       setLines(
-        order.lines.map((l) => ({
-          key: crypto.randomUUID(),
-          productId: l.productId,
-          quantity: String(l.quantity),
-          rate: String(l.rate),
-          batchId: '',
-          batchNumber: '',
-          expiresOn: '',
-          serialNumbers: '',
-          warrantyUntil: '',
-          remarks: '',
+        left.map((line) => ({
+          ...emptyLine(),
+          productId: line.productId,
+          quantity: String(line.quantity),
         })),
       );
     }
     if (sourceKey === 'purchaseOrder') {
       const order = await getPurchaseOrder(id);
+      const left = await leftToMove(order, 'references.allArrived');
+
       setPartyId(order.supplierLedgerId);
-      if (order.warehouseId) setWarehouseId(order.warehouseId);
+      setWarehouseId(order.warehouseId);
       setReference(order.header.number);
       setLines(
-        order.lines.map((l) => ({
-          key: crypto.randomUUID(),
-          productId: l.productId,
-          quantity: String(l.quantity),
-          rate: String(l.rate),
-          batchId: '',
-          batchNumber: '',
-          expiresOn: '',
-          serialNumbers: '',
-          warrantyUntil: '',
-          remarks: '',
+        left.map((line) => ({
+          ...emptyLine(),
+          productId: line.productId,
+          quantity: String(line.quantity),
+          // What one of them costs, once its share of the line's discount is off.
+          rate: String(roundMoney(line.rate - line.discount / line.quantity, 4)),
         })),
       );
     }
@@ -759,26 +812,20 @@ export function StockEntry({
     lineAttention.attend('last', { focus: true });
   };
 
-  // Every stocked product of the firm, fetched once.
+  // Every product of the firm, fetched once; only what is kept in stock can be moved, so
+  // that is all that is offered.
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', '', '', false],
     queryFn: () => listProducts('', '', false),
   });
 
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', warehouseId],
-    queryFn: () => fetchStockValuation(warehouseId, '', true),
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
-
+  const onHand = useOnHand(warehouseId);
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
-      (products.data ?? []).map((product) =>
-        productOption(product, onHand.get(product.id) ?? 0, thumbnails),
-      ),
+      (products.data ?? [])
+        .filter((product) => product.itemType === ItemType.stock)
+        .map((product) => productOption(product, onHand(product.id), thumbnails)),
     [products.data, onHand, thumbnails],
   );
 
@@ -792,6 +839,7 @@ export function StockEntry({
       (product) => product.id === productId && product.tracksBatches,
     );
 
+  const batchRules = useBatchRules();
   const serialsOn = useSerialNumbersEnabled();
   const serialised = (productId: string): boolean =>
     serialsOn &&
@@ -829,11 +877,19 @@ export function StockEntry({
   );
   const validLines = lines.filter((l) => l.productId !== '');
 
+  /**
+   * What goods coming in are taken to cost: the last purchase, as on a purchase itself.
+   * Left blank they would come in at nothing, and drag the average down with them.
+   */
+  const costOf = (product: ProductSummary | undefined): string =>
+    showRate && product?.cost ? String(product.cost) : '';
+
   // One more of the scanned product, on its line or a new one.
   const scanned = (product: ProductSummary): number => {
     const next = addScanned(lines, product, () => ({
       ...emptyLine(),
       productId: product.id,
+      rate: costOf(product),
     }));
     setLines(next.lines);
     return next.quantity;
@@ -842,6 +898,7 @@ export function StockEntry({
   /** What choosing a product does to a line: the batch and units of another go. */
   const productPatch = (productId: string): Partial<DraftLine> => ({
     productId,
+    rate: costOf((products.data ?? []).find((product) => product.id === productId)),
     batchId: '',
     batchNumber: '',
     expiresOn: '',
@@ -869,6 +926,41 @@ export function StockEntry({
       lines.findIndex((line) => line.key === key),
       patch,
     );
+  };
+
+  /** Makes one line into several, each out of a batch of its own. */
+  const splitLine = (key: string, shares: readonly BatchShare[]): void =>
+    setLines((current) =>
+      current.flatMap((line) => {
+        if (line.key !== key) return [line];
+
+        const sign = Number(line.quantity) < 0 ? -1 : 1;
+
+        return shares.map((share, part) => ({
+          ...line,
+          key: part === 0 ? line.key : crypto.randomUUID(),
+          batchId: share.batchId,
+          batchNumber: share.batchNumber,
+          quantity: String(sign * share.quantity),
+          serialNumbers: share.serialNumbers.join('\n'),
+        }));
+      }),
+    );
+
+  /** Lets go of the batches and units some lines took, which were of another shelf. */
+  const forgetShelf = (which: (line: DraftLine) => boolean): void =>
+    setLines((current) =>
+      current.map((line) =>
+        which(line) ? { ...line, batchId: '', batchNumber: '', serialNumbers: '' } : line,
+      ),
+    );
+
+  const moveTo = (id: string): void => {
+    setWarehouseId(id);
+
+    if (id !== warehouseId) {
+      forgetShelf((line) => isCount(type) || !bringsIn(type, line.quantity));
+    }
   };
 
   const form = useRef<HTMLFormElement>(null);
@@ -904,7 +996,32 @@ export function StockEntry({
             warrantyUntil: line.warrantyUntil || null,
           }));
 
-        if (entered.length === 0 || !warehouseId || (transfer && !destinationId)) {
+        // Said rather than passed over: a Save that does nothing reads as broken.
+        if (!warehouseId || (transfer && !destinationId)) {
+          setProblem(
+            transfer ? t('transfers.chooseWarehouses') : t('adjustment.chooseWarehouse'),
+          );
+          return;
+        }
+
+        if (!lines.some((line) => line.productId)) {
+          setProblem(t('transfers.addAProduct'));
+          return;
+        }
+
+        // A count may be nought and an adjustment below it, so only a blank one is missing.
+        const unfilled = lineWithoutQuantity(
+          lines,
+          (line) => line.quantity.trim() !== '',
+        );
+
+        if (unfilled >= 0) {
+          setProblem(
+            t('stock.quantityMissing', {
+              product: codeOf(products.data, lines[unfilled]?.productId),
+            }),
+          );
+          lineAttention.attend(unfilled, { focus: 'quantity' });
           return;
         }
 
@@ -914,6 +1031,31 @@ export function StockEntry({
               ? t('notes.chooseCustomer')
               : t('notes.chooseSupplier'),
           );
+          return;
+        }
+
+        // Asked for here where the server would refuse it: goods coming in where the firm
+        // numbers its own batches, and goods going out or counted whichever it does.
+        const unnumbered = lines.find(
+          (line) =>
+            line.quantity.trim() !== '' &&
+            batched(line.productId) &&
+            line.batchId === '' &&
+            line.batchNumber.trim() === '' &&
+            !(bringsIn(type, line.quantity) && !isCount(type) && batchRules.autoNumbers),
+        );
+
+        if (unnumbered) {
+          setProblem(
+            t('stock.batchMissing', {
+              product: codeOf(products.data, unnumbered.productId),
+            }),
+          );
+          return;
+        }
+
+        if (reasonRequired && narration.trim() === '') {
+          setProblem(t('stock.reasonNeeded'));
           return;
         }
 
@@ -937,7 +1079,7 @@ export function StockEntry({
 
         <InvoiceCard>
           <InvoiceFields>
-            <div className="col-span-2 min-w-0">
+            <div className="invoice-party">
               <Field label={t('stock.type')}>
                 {lockedType === undefined ? (
                   <SearchSelect
@@ -948,6 +1090,9 @@ export function StockEntry({
                       if (!isTransfer(next)) {
                         setDestinationId('');
                       }
+                      // A number written on goods coming in is not one picked off a shelf.
+                      if (opensBatches(next) !== opensBatches(type))
+                        forgetShelf(() => true);
                     }}
                     label={t('stock.type')}
                     options={STOCK_TYPES.filter(
@@ -973,6 +1118,7 @@ export function StockEntry({
               <Field
                 label={transfer ? t('stock.fromWarehouse') : t('stock.warehouse')}
                 required
+                className="invoice-pick"
               >
                 {fixedWarehouseId ? (
                   <input
@@ -984,10 +1130,10 @@ export function StockEntry({
                     className="field-input"
                   />
                 ) : (
-                  <QuickAdd kind="warehouse" onCreated={setWarehouseId}>
+                  <QuickAdd kind="warehouse" onCreated={moveTo}>
                     <SearchSelect
                       value={warehouseId}
-                      onChange={setWarehouseId}
+                      onChange={moveTo}
                       label={t('stock.warehouse')}
                       placeholder={t('stock.choose')}
                       options={warehouses.map((warehouse) => ({
@@ -1001,7 +1147,7 @@ export function StockEntry({
             )}
 
             {transfer && (
-              <Field label={t('stock.toWarehouse')} required>
+              <Field label={t('stock.toWarehouse')} required className="invoice-pick">
                 <SearchSelect
                   value={destinationId}
                   onChange={setDestinationId}
@@ -1016,7 +1162,7 @@ export function StockEntry({
 
             {party && (
               <div
-                className="col-span-2 min-w-0"
+                className="invoice-party"
                 data-party-field
                 {...shortcutProps('customer')}
               >
@@ -1058,11 +1204,8 @@ export function StockEntry({
               />
             )}
 
-            <div
-              className="col-span-2 min-w-0 md:col-end-[-1]"
-              {...shortcutProps('scan')}
-            >
-              <BarcodeScan asField products={products.data ?? []} onScan={scanned} />
+            <div className="invoice-scan" {...shortcutProps('scan')}>
+              <BarcodeScan goodsOnly products={products.data ?? []} onScan={scanned} />
             </div>
           </InvoiceFields>
         </InvoiceCard>
@@ -1116,7 +1259,10 @@ export function StockEntry({
                 {lines.map((line, index) => (
                   <tr key={line.key} data-line-row className="border-t border-line">
                     <LineNumberCell number={index + 1} />
-                    <td data-label={t('stock.product')} className="min-w-64 px-2 py-1">
+                    <td
+                      data-label={t('stock.product')}
+                      className="line-product px-2 py-1"
+                    >
                       <SearchSelect
                         value={line.productId}
                         onChange={(productId) =>
@@ -1137,6 +1283,7 @@ export function StockEntry({
                     />
                     {showRate && columns.shows('rate') && (
                       <NumberCell
+                        holds="price"
                         concealed={!line.productId}
                         label={t('stock.rate')}
                         value={line.rate}
@@ -1151,6 +1298,10 @@ export function StockEntry({
                             line={line}
                             type={type}
                             warehouseId={warehouseId}
+                            taken={lines
+                              .filter((other) => other.key !== line.key && other.batchId)
+                              .map((other) => other.batchId)}
+                            onSplit={(shares) => splitLine(line.key, shares)}
                             onChange={(patch) => update(line.key, patch)}
                           />
                         ) : (
@@ -1184,6 +1335,7 @@ export function StockEntry({
                     {columns.shows('remarks') && (
                       <td data-label={t('stock.remarks')} className="px-2 py-1">
                         <input
+                          aria-label={t('stock.remarks')}
                           value={line.remarks}
                           onChange={(event) =>
                             update(line.key, { remarks: event.target.value })
@@ -1213,13 +1365,13 @@ export function StockEntry({
                   {
                     key: 'quantity',
                     label: quantityLabel,
-                    value: formatQuantity(totalQuantity),
+                    value: quantityText(totalQuantity),
                   },
                   ...(showRate && columns.shows('rate')
                     ? [
                         {
                           key: 'rate',
-                          label: t('stock.rate'),
+                          label: t('stock.valuationTotal'),
                           value: moneyAlways(totalValuation),
                         },
                       ]
@@ -1236,11 +1388,7 @@ export function StockEntry({
           </InvoiceLines>
         </InvoiceCard>
 
-        <InvoiceFooter
-          className={
-            party ? 'xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]' : 'xl:grid-cols-1'
-          }
-        >
+        <InvoiceFooter>
           {party ? (
             <PartyCard
               icon={<IconUser className="size-[18px]" />}
@@ -1267,6 +1415,7 @@ export function StockEntry({
                 value={narration}
                 onChange={setNarration}
                 label={reasonRequired ? t('stock.reason') : t('stock.narration')}
+                required={reasonRequired}
               />
             </PartyCard>
           ) : (
@@ -1279,6 +1428,7 @@ export function StockEntry({
                 value={narration}
                 onChange={setNarration}
                 label={reasonRequired ? t('stock.reason') : t('stock.narration')}
+                required={reasonRequired}
               />
             </FooterSection>
           )}
@@ -1286,32 +1436,16 @@ export function StockEntry({
           <FooterSection
             highlight
             icon={<IconReceipt className="size-5" />}
-            title={t('invoice.bill')}
+            title={t('invoice.summary')}
           >
-            <div className="flex flex-col gap-2">
-              <ValueField
-                label={t('invoice.itemsCount')}
-                value={String(validLines.length)}
-              />
-              <ValueField label={quantityLabel} value={formatQuantity(totalQuantity)} />
-              {showRate && (
-                <ValueField
-                  label={t('stock.valuationTotal')}
-                  value={moneyAlways(totalValuation)}
-                />
-              )}
-              <div
-                data-bill-total
-                className="mt-1 flex items-baseline justify-between border-t border-line pt-2"
-              >
-                <span className="font-semibold text-ink">
-                  {showRate ? t('invoice.total') : quantityLabel}
-                </span>
-                <span className="font-mono text-lg font-bold text-ink">
-                  {showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity)}
-                </span>
-              </div>
-            </div>
+            <FigureRow label={t('invoice.itemsCount')} value={validLines.length} />
+            {showRate && (
+              <FigureRow label={quantityLabel} value={quantityText(totalQuantity)} />
+            )}
+            <BillTotal
+              label={showRate ? t('stock.valuationTotal') : quantityLabel}
+              value={showRate ? moneyAlways(totalValuation) : quantityText(totalQuantity)}
+            />
           </FooterSection>
         </InvoiceFooter>
       </InvoiceBody>
@@ -1336,6 +1470,7 @@ export function StockEntry({
         }
         hints={
           <ShortcutHints
+            buying={type === StockDocumentType.receiptNote}
             actions={[
               ...(party ? (['customer'] as const) : []),
               'scan',
@@ -1346,7 +1481,7 @@ export function StockEntry({
         }
         total={{
           label: showRate ? t('invoice.total') : quantityLabel,
-          amount: showRate ? moneyAlways(totalValuation) : formatQuantity(totalQuantity),
+          amount: showRate ? moneyAlways(totalValuation) : quantityText(totalQuantity),
         }}
         primary={{
           label: busy
@@ -1392,30 +1527,55 @@ export function StockEntryWindow({
 }
 
 /**
+ * Whether a line puts goods on the shelf rather than taking them off it.
+ *
+ * Asked of the line and not only of the document: an adjustment corrects both ways, so
+ * one of its lines may open a batch while the next takes goods out of one.
+ */
+function bringsIn(type: number, quantity: string): boolean {
+  return opensBatches(type) && !(Number(quantity) < 0);
+}
+
+/** What takes goods to be used: a customer's delivery, or a department's supplies. */
+const USED_UP: readonly number[] = [
+  StockDocumentType.deliveryNote,
+  StockDocumentType.materialIssue,
+];
+
+/**
  * The batch a line moves: chosen from stock, or named on the way in.
  *
  * Two different questions, so two different controls. Taking goods out means picking
  * one of the lots that are actually there, with what is left of each and what it cost
  * shown against it — the choice section 10 asks for, made for the user when only one
- * lot comes back. Bringing goods in means writing down the number on the carton, or
- * leaving it blank for the server to generate the next one.
+ * lot comes back, or when the goods are going to be used. Bringing goods in means
+ * writing down the number on the carton, or leaving it blank for the server to generate
+ * the next one.
  */
 function BatchCell({
   line,
   type,
   warehouseId,
+  taken,
+  onSplit,
   onChange,
 }: {
   readonly line: DraftLine;
   readonly type: number;
   readonly warehouseId: string;
+  /** The batches the other lines move. */
+  readonly taken: readonly string[];
+  /** Shares the line out over several batches, each on a line of its own. */
+  readonly onSplit: (shares: readonly BatchShare[]) => void;
   readonly onChange: (patch: Partial<DraftLine>) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const naming = opensBatches(type);
+  const rules = useBatchRules();
+  const picksBatches = useSettings((state) => state.enableAutoBatch);
+  const naming = bringsIn(type, line.quantity);
+  const seesCost = useSeesCost();
 
-  // Only where a choice has to be made. A receipt names its own lot, so asking the
-  // server what is in stock would be a round trip nobody reads.
+  // Only where a choice has to be made. A receipt names its own lot.
   const batches = useQuery<readonly BatchStockRow[], ApiError>({
     queryKey: ['product-batches', line.productId, warehouseId],
     queryFn: () => fetchProductBatches(line.productId, warehouseId),
@@ -1426,55 +1586,89 @@ function BatchCell({
 
   // Section 10: one batch in stock is chosen for the user, several are offered. A
   // picker with one lot on the shelf should not have to tell the system which lot.
+  // Goods a customer or a department takes are the soonest to expire, as on a sale;
+  // what is damaged or moved elsewhere is a lot somebody has in their hand, so is asked.
   // Guarded rather than given a dependency list, because the guard is the same
   // condition either way and a list would have to name a closure that changes on
   // every render.
   useEffect(() => {
-    const only = available.length === 1 ? available[0] : undefined;
+    if (naming || line.batchId) return;
 
-    if (!naming && !line.batchId && only) {
-      onChange({ batchId: only.batchId });
+    // Units picked before their batch name it; what it is held under is read off the shelf.
+    const chosen = line.batchNumber
+      ? available.find((batch) => batch.batchNumber === line.batchNumber)
+      : available.length === 1
+        ? available[0]
+        : picksBatches && USED_UP.includes(type)
+          ? available.find((batch) => isSellable(batch) && !taken.includes(batch.batchId))
+          : undefined;
+
+    if (chosen) {
+      onChange({ batchId: chosen.batchId, batchNumber: chosen.batchNumber });
     }
   });
 
   if (naming) {
     return (
-      <div className="flex items-center gap-1">
-        <input
-          value={line.batchNumber}
-          onChange={(event) => onChange({ batchNumber: event.target.value })}
-          placeholder={t('stock.batchAuto')}
-          className="field-input-sm w-28 font-mono text-xs"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-            const rnd = Math.floor(100 + Math.random() * 900);
-            onChange({ batchNumber: `BAT-${todayStr}-${rnd}` });
-          }}
-          className="btn-secondary btn-xs px-1.5 py-0.5 text-[10px]"
-          title={t('stock.batchAutoPrompt')}
-        >
-          Auto
-        </button>
-        <input
-          type="date"
-          value={line.expiresOn}
-          onChange={(event) => onChange({ expiresOn: event.target.value })}
-          title={t('stock.expiresOn')}
-          className="field-input-sm w-36 text-xs"
-        />
+      <div className="flex flex-wrap items-center gap-1">
+        {isCount(type) ? (
+          // A count is of a lot that is there to be counted, so it is never numbered.
+          <div className="w-full sm:w-64">
+            <BatchPick
+              productId={line.productId}
+              warehouseId={warehouseId}
+              value={line.batchNumber}
+              byNumber
+              includeEmpty
+              pickOnly
+              onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
+            />
+          </div>
+        ) : (
+          <BatchNumberInput
+            productId={line.productId}
+            warehouseId={warehouseId}
+            value={line.batchNumber}
+            onChange={(batchNumber) => onChange({ batchNumber, batchId: '' })}
+            className="w-32"
+          />
+        )}
+        {rules.expiry && !isCount(type) && (
+          <input
+            type="date"
+            value={line.expiresOn}
+            onChange={(event) => onChange({ expiresOn: event.target.value })}
+            title={t('stock.expiresOn')}
+            aria-label={t('stock.expiresOn')}
+            className="field-input-sm w-36 text-xs"
+          />
+        )}
       </div>
     );
   }
 
   if (batches.isSuccess && available.length === 0) {
-    return <span className="text-xs text-amber-600">{t('stock.noBatchesInStock')}</span>;
+    return (
+      <span className="text-xs text-amber-700 dark:text-amber-400">
+        {t('stock.noBatchesInStock')}
+      </span>
+    );
   }
 
+  const shortage = shortageOf({
+    batches: available,
+    chosen: line.batchNumber,
+    quantity: Math.abs(Number(line.quantity) || 0),
+    serials: parseSerials(line.serialNumbers),
+    taken: available
+      .filter((batch) => taken.includes(batch.batchId))
+      .map((batch) => batch.batchNumber),
+    // A customer is not given what has expired; everything else may still move it.
+    expiredToo: type !== StockDocumentType.deliveryNote,
+  });
+
   return (
-    <div className="w-full sm:w-64">
+    <div className="flex w-full flex-col gap-1 sm:w-64">
       {/*
         The same picker the products use. A warehouse holding forty batches of one
         product is ordinary, and picking the right one means reading the quantity
@@ -1483,20 +1677,34 @@ function BatchCell({
       */}
       <SearchSelect
         value={line.batchId}
-        onChange={(batchId) => onChange({ batchId })}
+        onChange={(batchId) =>
+          onChange({
+            batchId,
+            batchNumber:
+              available.find((batch) => batch.batchId === batchId)?.batchNumber ?? '',
+            // Units belong to a batch, so the ones picked from another do not carry over.
+            serialNumbers: '',
+          })
+        }
         options={available.map((batch) => ({
           value: batch.batchId,
           label: batch.batchNumber,
-          detail: t('stock.batchAvailable', {
-            quantity: trim(batch.quantity),
-            rate: trim(batch.unitCost),
-          }),
+          detail: [
+            seesCost
+              ? t('stock.batchAvailable', {
+                  quantity: quantityText(batch.quantity),
+                  rate: unitCost(batch.unitCost),
+                })
+              : t('stock.batchLeft', { quantity: quantityText(batch.quantity) }),
+            ...(batch.quantity > 0 && !isSellable(batch) ? [t('stock.expired')] : []),
+          ].join(' · '),
           ...(batch.expiresOn ? { meta: batch.expiresOn } : {}),
         }))}
         size="sm"
         label={t('stock.batch')}
         placeholder={t('stock.chooseBatch')}
       />
+      {shortage && <BatchShort shortage={shortage} onSplit={onSplit} />}
     </div>
   );
 }
@@ -1524,19 +1732,20 @@ function SerialCell({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const naming = opensBatches(type);
+  const counting = isCount(type);
+  const naming = bringsIn(type, line.quantity);
   const quantity = Math.abs(Number(line.quantity) || 0);
 
   return (
     <div className="flex flex-col gap-1">
       <SerialLineSummary
         chosen={parseSerials(line.serialNumbers)}
-        quantity={quantity}
+        quantity={counting ? null : quantity}
         onOpen={() => setOpen(true)}
       />
 
       {/* A warranty belongs to units arriving; units going out carry theirs. */}
-      {naming && (
+      {naming && !counting && (
         <input
           type="date"
           value={line.warrantyUntil}
@@ -1552,15 +1761,20 @@ function SerialCell({
           productId={line.productId}
           productLabel={productLabel}
           warehouseId={warehouseId}
-          direction={naming ? 'in' : 'out'}
+          direction={counting ? 'count' : naming ? 'in' : 'out'}
           chosen={parseSerials(line.serialNumbers)}
           quantity={quantity}
+          batchNumber={naming && !counting ? '' : line.batchNumber}
+          oneBatch={!naming || counting}
           onClose={() => setOpen(false)}
-          onDone={(serials, total) => {
+          onDone={(serials, total, batchNumber) => {
             const sign = Number(line.quantity) < 0 ? -1 : 1;
             onChange({
               serialNumbers: serials.join('\n'),
-              quantity: String(sign * total),
+              // The units say which batch they are of, where it was not chosen first.
+              ...((!naming || counting) && !line.batchNumber && { batchNumber }),
+              // What was counted is not how many units the count names.
+              ...(counting ? {} : { quantity: String(sign * total) }),
             });
             setOpen(false);
           }}
@@ -1580,6 +1794,7 @@ function SerialCell({
  * rather than deleting.
  */
 function StockDocumentView({
+  heading,
   documentId,
   busy,
   error,
@@ -1589,6 +1804,8 @@ function StockDocumentView({
   onInvoice,
   onOpenInvoice,
 }: {
+  /** The screen it was opened from, for the bar along the top. */
+  readonly heading: string;
   readonly documentId: string;
   readonly busy: boolean;
   readonly error: string | null;
@@ -1603,6 +1820,7 @@ function StockDocumentView({
   const { t } = useTranslation();
   const thumbnails = useProductThumbnails();
   const can = useSession((state) => state.can);
+  const seesCost = useSeesCost();
   const godownsOn = useGodownsOn();
   const [reason, setReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -1615,24 +1833,39 @@ function StockDocumentView({
   if (query.isPending) {
     return (
       <section className="page" aria-busy="true">
+        <PageHeading title={heading} />
         <div className="skeleton h-7 w-64 rounded" />
         <ReportSkeleton rows={4} />
       </section>
     );
   }
 
-  if (query.isError || !query.data) {
-    return <Alert tone="error">{query.error?.detail ?? t('stock.notFound')}</Alert>;
+  if (query.isError) {
+    return (
+      <section className="page">
+        <PageHeading title={heading} />
+        <LoadFailed query={query} />
+      </section>
+    );
   }
 
   const document = query.data;
+  const right = stockRight(document.type);
+  const mayOpenInvoice = can(
+    document.type === StockDocumentType.deliveryNote
+      ? 'sales:invoice:view'
+      : 'purchase:invoice:view',
+  );
 
-  // Shown only where the document actually moved a batch. A column of empty cells on
-  // every unbatched receipt would say nothing, on every document, forever.
+  // Shown only where the document has something to say in them. A column of empty cells
+  // on every unbatched receipt would say nothing, on every document, forever.
   const batchedDocument = document.lines.some((line) => line.batchNumber);
+  const rated = seesCost && document.lines.some((line) => line.rate !== 0);
+  const remarked = document.lines.some((line) => line.remarks);
 
   return (
     <section className="page">
+      <PageHeading title={heading} />
       <header className="page-header sm:items-center">
         <div className="min-w-0">
           <h2 className="page-title">
@@ -1647,10 +1880,32 @@ function StockDocumentView({
             {document.partyName ? `· ${document.partyName} ` : ''}·{' '}
             {t(statusKey(document.status))}
           </p>
+          {(document.referenceNumber || document.narration) && (
+            <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {document.referenceNumber && (
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-muted">{t('stock.reference')}</dt>
+                  <dd className="text-ink">{document.referenceNumber}</dd>
+                </div>
+              )}
+              {document.narration && (
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-muted">
+                    {t(
+                      document.type === StockDocumentType.damagedStock
+                        ? 'stock.reason'
+                        : 'stock.narration',
+                    )}
+                  </dt>
+                  <dd className="text-ink">{document.narration}</dd>
+                </div>
+              )}
+            </dl>
+          )}
           {namesParty(document.type) &&
             document.status === StockDocumentStatus.posted && (
               <p className="text-xs">
-                {document.invoiceNumber ? (
+                {document.invoiceNumber && mayOpenInvoice ? (
                   <button
                     type="button"
                     onClick={() => onOpenInvoice(document)}
@@ -1658,6 +1913,8 @@ function StockDocumentView({
                   >
                     {t('notes.billedBy', { number: document.invoiceNumber })}
                   </button>
+                ) : document.invoiceNumber ? (
+                  t('notes.billedBy', { number: document.invoiceNumber })
                 ) : (
                   <span className="text-amber-700 dark:text-amber-300">
                     {t('notes.notBilled')}
@@ -1688,18 +1945,19 @@ function StockDocumentView({
               </button>
             )}
 
-          {document.status === StockDocumentStatus.draft && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onPost(document.id)}
-              className="btn-primary"
-            >
-              {t('stock.post')}
-            </button>
-          )}
+          {document.status === StockDocumentStatus.draft &&
+            (can(`${right}:create`) || can(`${right}:approve`)) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onPost(document.id)}
+                className="btn-primary"
+              >
+                {t('stock.post')}
+              </button>
+            )}
 
-          {document.status === StockDocumentStatus.posted && (
+          {document.status === StockDocumentStatus.posted && can(`${right}:delete`) && (
             <button
               type="button"
               disabled={busy}
@@ -1752,7 +2010,7 @@ function StockDocumentView({
         </form>
       )}
 
-      <Panel title={t('stock.lines')} stacks>
+      <Panel title={t('stock.lines')}>
         <table className="line-table">
           <thead className="bg-surface-2 text-[13px] text-ink-muted">
             <tr>
@@ -1763,11 +2021,17 @@ function StockDocumentView({
               <th className="px-3 py-2 text-end font-semibold">
                 {t('stock.inStockUnits')}
               </th>
-              <th className="px-3 py-2 text-end font-semibold">{t('stock.rate')}</th>
+              {rated && (
+                <th className="px-3 py-2 text-end font-semibold">{t('stock.rate')}</th>
+              )}
               {batchedDocument && (
                 <th className="px-3 py-2 text-start font-semibold">{t('stock.batch')}</th>
               )}
-              <th className="px-3 py-2 text-start font-semibold">{t('stock.remarks')}</th>
+              {remarked && (
+                <th className="px-3 py-2 text-start font-semibold">
+                  {t('stock.remarks')}
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -1784,38 +2048,49 @@ function StockDocumentView({
                   >
                     <span className="font-mono">{line.productCode}</span>{' '}
                     {line.productDescription}
+                    {(line.serialNumbers ?? []).length > 0 && (
+                      <span className="block font-mono text-xs break-words text-ink-muted">
+                        {(line.serialNumbers ?? []).join(', ')}
+                      </span>
+                    )}
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('stock.quantity')} className="cell-numeric">
-                  {trim(line.quantity)}
+                  {quantityText(line.quantity)}
                 </td>
                 <td data-label={t('stock.unit')} className="px-3 py-1.5">
                   {line.unitCode}
                 </td>
                 <td data-label={t('stock.inStockUnits')} className="cell-numeric">
-                  {trim(line.stockQuantity)} {line.stockUnitCode}
+                  {quantityText(line.stockQuantity)} {line.stockUnitCode}
                 </td>
-                <td data-label={t('stock.rate')} className="cell-numeric">
-                  {line.rate === 0 ? '' : trim(line.rate)}
-                </td>
+                {rated && (
+                  <td data-label={t('stock.rate')} className="cell-numeric">
+                    {line.rate === 0 ? '' : unitCost(line.rate)}
+                  </td>
+                )}
                 {batchedDocument && (
                   <td data-label={t('stock.batch')} className="px-3 py-1.5">
                     {/* A row with a gap rather than a margin on an inline span: see
                         `ProfitAndLossPage` — in Arabic the margin lands on the wrong
                         side and the batch number runs into its expiry. */}
-                    <span className="flex flex-wrap items-baseline gap-2">
-                      <span>{line.batchNumber ?? ''}</span>
-                      {line.expiresOn && (
-                        <span className="text-xs text-ink-muted">
-                          {t('stock.expiresOn')} {line.expiresOn}
-                        </span>
-                      )}
-                    </span>
+                    {line.batchNumber && (
+                      <span className="flex flex-wrap items-baseline gap-2">
+                        <span>{line.batchNumber}</span>
+                        {line.expiresOn && (
+                          <span className="text-xs text-ink-muted">
+                            {t('stock.expiresOn')} <bdi>{line.expiresOn}</bdi>
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </td>
                 )}
-                <td data-label={t('stock.remarks')} className="px-3 py-1.5">
-                  {line.remarks ?? ''}
-                </td>
+                {remarked && (
+                  <td data-label={t('stock.remarks')} className="px-3 py-1.5">
+                    {line.remarks ?? ''}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -1826,8 +2101,8 @@ function StockDocumentView({
         {document.movements.length === 0 ? (
           <p className="px-3 py-4 text-sm text-ink-muted">{t('stock.noMovements')}</p>
         ) : (
-          <table className="table">
-            <thead className="bg-surface-3">
+          <table className="line-table">
+            <thead className="bg-surface-2 text-[13px] text-ink-muted">
               <tr>
                 <th className="px-3 py-2 text-start font-semibold">
                   {t('stock.product')}
@@ -1840,16 +2115,24 @@ function StockDocumentView({
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.quantity')}
                 </th>
-                <th className="px-3 py-2 text-end font-semibold">
-                  {t('stock.unitCost')}
-                </th>
-                <th className="px-3 py-2 text-end font-semibold">{t('stock.value')}</th>
+                {seesCost && (
+                  <>
+                    <th className="px-3 py-2 text-end font-semibold">
+                      {t('stock.unitCost')}
+                    </th>
+                    <th className="px-3 py-2 text-end font-semibold">
+                      {t('stock.value')}
+                    </th>
+                  </>
+                )}
                 <th className="px-3 py-2 text-end font-semibold">
                   {t('stock.balanceAfter')}
                 </th>
-                <th className="px-3 py-2 text-end font-semibold">
-                  {t('stock.averageAfter')}
-                </th>
+                {seesCost && (
+                  <th className="px-3 py-2 text-end font-semibold">
+                    {t('stock.averageAfter')}
+                  </th>
+                )}
                 {batchedDocument && (
                   <th className="px-3 py-2 text-start font-semibold">
                     {t('stock.batch')}
@@ -1863,22 +2146,45 @@ function StockDocumentView({
                   key={`${movement.productCode}-${movement.warehouseName}-${index}`}
                   className="border-t border-line"
                 >
-                  <td className="px-3 py-1.5 font-mono">{movement.productCode}</td>
-                  {godownsOn && <td className="px-3 py-1.5">{movement.warehouseName}</td>}
+                  <td data-label={t('stock.product')} className="px-3 py-1.5 font-mono">
+                    {movement.productCode}
+                  </td>
+                  {godownsOn && (
+                    <td data-label={t('stock.warehouse')} className="px-3 py-1.5">
+                      {movement.warehouseName}
+                    </td>
+                  )}
                   <td
+                    data-label={t('stock.quantity')}
                     className={clsx(
                       'cell-numeric',
                       movement.quantity < 0 ? 'text-red-700 dark:text-red-300' : '',
                     )}
                   >
-                    {trim(movement.quantity)}
+                    {quantityText(movement.quantity)}
                   </td>
-                  <td className="cell-numeric">{trim(movement.unitCost)}</td>
-                  <td className="cell-numeric">{moneyAlways(movement.value)}</td>
-                  <td className="cell-numeric">{trim(movement.balanceQuantity)}</td>
-                  <td className="cell-numeric">{trim(movement.balanceAverageCost)}</td>
+                  {seesCost && (
+                    <>
+                      <td data-label={t('stock.unitCost')} className="cell-numeric">
+                        {unitCost(movement.unitCost)}
+                      </td>
+                      <td data-label={t('stock.value')} className="cell-numeric">
+                        {moneyAlways(movement.value)}
+                      </td>
+                    </>
+                  )}
+                  <td data-label={t('stock.balanceAfter')} className="cell-numeric">
+                    {quantityText(movement.balanceQuantity)}
+                  </td>
+                  {seesCost && (
+                    <td data-label={t('stock.averageAfter')} className="cell-numeric">
+                      {unitCost(movement.balanceAverageCost)}
+                    </td>
+                  )}
                   {batchedDocument && (
-                    <td className="px-3 py-1.5">{movement.batchNumber ?? ''}</td>
+                    <td data-label={t('stock.batch')} className="px-3 py-1.5">
+                      {movement.batchNumber ?? ''}
+                    </td>
                   )}
                 </tr>
               ))}
@@ -1935,16 +2241,7 @@ function statusKey(status: number): string {
   }
 }
 
-/**
- * Formats a quantity without the trailing zeros a fixed scale would add.
- *
- * Quantities are kept to six places so any unit can express itself, but a shop
- * counting in whole pieces should see 12 rather than 12.000000.
- */
-export function trim(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-}
-
+/** A filter with its caption over it. */
 export function Labelled({
   label,
   children,
@@ -1960,26 +2257,18 @@ export function Labelled({
   );
 }
 
+/** A heading over a `.line-table`, whose rows are cards of their own on a phone. */
 function Panel({
   title,
-  stacks = false,
   children,
 }: {
   readonly title: string;
-  /** Holds a `.line-table`, whose rows are cards of their own on a phone. */
-  readonly stacks?: boolean;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold text-ink-muted uppercase">{title}</h3>
-      <div
-        className={
-          stacks
-            ? 'overflow-x-auto sm:max-h-[70vh] sm:overflow-y-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card'
-            : 'table-wrap max-h-[70vh] overflow-y-auto'
-        }
-      >
+      <div className="overflow-x-auto sm:max-h-[70vh] sm:overflow-y-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
         {children}
       </div>
     </div>

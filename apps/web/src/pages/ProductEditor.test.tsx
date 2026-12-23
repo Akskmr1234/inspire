@@ -88,6 +88,108 @@ describe('when the product loads', () => {
   });
 });
 
+describe('a service', () => {
+  it('says it is one, and asks for nothing that only goods on a shelf have', async () => {
+    const user = userEvent.setup();
+    getProduct.mockResolvedValue({
+      ...product,
+      description: 'Screen repair',
+      itemType: 2,
+    });
+    renderPage(<ProductEditor productId="p1" onClose={() => undefined} />);
+
+    await screen.findByText(/Screen repair/);
+    expect(screen.getAllByText('Service').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: /opening stock/i })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Details' }));
+    expect(screen.getByLabelText('Rack')).toBeTruthy();
+    expect(screen.queryByLabelText('Reorder level')).toBeNull();
+    expect(screen.queryByLabelText('Serial / IMEI')).toBeNull();
+  });
+});
+
+describe('for somebody who may only look products up', () => {
+  const priced = {
+    ...product,
+    barcodes: [
+      {
+        id: 'b1',
+        barcode: '6291',
+        cost: 0,
+        retailRate: 12,
+        wholesaleRate: 11,
+        maximumRetailPrice: 14,
+      },
+    ],
+  };
+
+  it('is all there to read and none of it to change', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    getProduct.mockResolvedValue(priced);
+    renderPage(<ProductEditor productId="p1" onClose={onClose} />, '/', [
+      'inventory:product:view',
+    ]);
+
+    await screen.findByText('Your role can view this but not change it.');
+    expect(screen.getByLabelText('Retail rate').matches(':disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Details' }));
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: /Barcodes/ }));
+    expect(screen.getByText('6291')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+
+    // Nothing was typed, so closing it asks nothing.
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('leaves out what the goods cost, rather than saying they cost nothing', async () => {
+    getProduct.mockResolvedValue(priced);
+    const { unmount } = renderPage(
+      <ProductEditor productId="p1" onClose={() => undefined} />,
+      '/',
+      ['inventory:product:view'],
+    );
+
+    await screen.findByLabelText('Retail rate');
+    expect(screen.queryByText('Cost')).toBeNull();
+    expect(screen.queryByLabelText('Profit %')).toBeNull();
+    unmount();
+
+    renderPage(<ProductEditor productId="p1" onClose={() => undefined} />, '/', [
+      'inventory:product:view',
+      'inventory:report:view',
+    ]);
+    await screen.findByLabelText('Retail rate');
+    expect(screen.getAllByText('Cost').length).toBeGreaterThan(0);
+  });
+
+  it('offers opening stock to whoever keeps the stock', async () => {
+    getProduct.mockResolvedValue(product);
+    const { unmount } = renderPage(
+      <ProductEditor productId="p1" onClose={() => undefined} />,
+      '/',
+      ['inventory:product:view'],
+    );
+    await screen.findByLabelText('Retail rate');
+    expect(screen.queryByRole('tab', { name: 'Opening Stock' })).toBeNull();
+    unmount();
+
+    renderPage(<ProductEditor productId="p1" onClose={() => undefined} />, '/', [
+      'inventory:product:view',
+      'inventory:stock-adjustment:view',
+    ]);
+    await screen.findByLabelText('Retail rate');
+    expect(screen.getByRole('tab', { name: 'Opening Stock' })).toBeTruthy();
+  });
+});
+
 describe('when it will not load', () => {
   it('says why and still offers the way back to the list', async () => {
     const user = userEvent.setup();

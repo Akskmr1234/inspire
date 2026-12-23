@@ -66,6 +66,73 @@ public sealed class PurchaseOrderTests
     }
 
     [Fact]
+    public void A_draft_is_corrected_as_a_whole_and_keeps_its_number()
+    {
+        PurchaseOrder order = Draft().Value;
+        (Product product, UnitOfMeasure unit) = Made();
+        Ledger other = PartyNamed(LedgerKind.Supplier);
+
+        order.AddLine(product, unit, 10m, 10m, 50m, Assessed(500m, 0m)).IsSuccess.ShouldBeTrue();
+
+        string number = order.Number;
+
+        order.Revise(Year, Date.AddDays(2), other, StoreNamed("WH-2"), TaxMode.NonTax, Date.AddDays(9))
+            .IsSuccess.ShouldBeTrue();
+
+        // The lines are entered again by whoever corrects it, so none may be left over.
+        order.Number.ShouldBe(number);
+        order.Lines.ShouldBeEmpty();
+        order.Date.ShouldBe(Date.AddDays(2));
+        order.ExpectedOn.ShouldBe(Date.AddDays(9));
+        order.SupplierLedgerId.ShouldBe(other.Id);
+        order.Mode.ShouldBe(TaxMode.NonTax);
+    }
+
+    [Fact]
+    public void A_confirmed_order_is_not_corrected()
+    {
+        PurchaseOrder order = Confirmed(10m, 50m);
+
+        order.Revise(Year, Date, PartyNamed(LedgerKind.Supplier), StoreNamed("WH-2"), TaxMode.Tax, null)
+            .Error.Code.ShouldBe("PurchaseOrder.NotEditable");
+
+        order.Lines.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void A_correction_is_held_to_what_a_new_order_is()
+    {
+        PurchaseOrder order = Draft().Value;
+
+        order.Revise(Year, Date, PartyNamed(LedgerKind.Bank), StoreNamed("WH-2"), TaxMode.Tax, null)
+            .Error.Code.ShouldBe("PurchaseOrder.NotASupplier");
+
+        order.Revise(
+                Year, Date, PartyNamed(LedgerKind.Supplier), StoreNamed("WH-2"), TaxMode.Tax, Date.AddDays(-1))
+            .Error.Code.ShouldBe("PurchaseOrder.ExpectedBeforeOrdered");
+    }
+
+    [Fact]
+    public void An_order_is_not_moved_into_another_year()
+    {
+        // Its number was taken from this year's series.
+        PurchaseOrder order = Draft().Value;
+
+        FinancialYear next = FinancialYear.Create(
+            Tenant, FirmKey, "2027", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), [])
+            .Value;
+
+        order.Revise(
+                next,
+                new DateOnly(2027, 1, 5),
+                PartyNamed(LedgerKind.Supplier),
+                StoreNamed("WH-2"),
+                TaxMode.Tax,
+                null)
+            .Error.Code.ShouldBe("PurchaseOrder.YearChanged");
+    }
+
+    [Fact]
     public void Nothing_can_be_invoiced_against_a_draft()
     {
         PurchaseOrder order = Draft().Value;
@@ -326,6 +393,9 @@ public sealed class PurchaseOrderTests
             document,
             LedgerNamed("CARRIAGE", LedgerKind.AdditionalCharge),
             isAddition: true).Value;
+
+    private static Warehouse StoreNamed(string code) =>
+        Warehouse.Create(Tenant, FirmKey, code, $"Store {code}").Value;
 
     private static Ledger PartyNamed(LedgerKind kind) =>
         LedgerNamed(kind == LedgerKind.Supplier ? "2200" : "1200", kind);

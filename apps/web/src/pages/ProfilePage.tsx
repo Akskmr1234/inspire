@@ -563,14 +563,15 @@ function PasswordCard(): React.JSX.Element {
           onChange={(e) => setConfirm(e.target.value)}
         />
         {mismatch && (
-          <p className="field-hint text-red-600">{t('changePassword.mismatch')}</p>
+          <p className="field-hint text-red-600 dark:text-red-400">
+            {t('changePassword.mismatch')}
+          </p>
         )}
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-ink-muted">
+      <label className="field-check text-ink-muted">
         <input
           type="checkbox"
-          className="field-check"
           checked={show}
           onChange={(e) => setShow(e.target.checked)}
         />
@@ -605,6 +606,10 @@ function SessionsCard({
 
   const end = useMutation<void, ApiError, MySession>({
     mutationFn: (session) => endSession(session.sessionId),
+    onMutate: () => {
+      setNotice(null);
+      others.reset();
+    },
     onSuccess: async (_, session) => {
       if (session.isCurrent) {
         await signOut();
@@ -617,6 +622,10 @@ function SessionsCard({
 
   const others = useMutation<{ readonly ended: number }, ApiError>({
     mutationFn: endOtherSessions,
+    onMutate: () => {
+      setNotice(null);
+      end.reset();
+    },
     onSuccess: async ({ ended }) => {
       setNotice(t('profile.othersEnded', { count: ended }));
       await refresh();
@@ -952,7 +961,11 @@ function AccessTab({ account }: { readonly account: MyAccount }): React.JSX.Elem
                       key={resource}
                       className="flex flex-col gap-1.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <span className="text-sm text-ink">{humanise(resource)}</span>
+                      <span className="text-sm text-ink">
+                        {t(`roles.rights.${module}.${resource}`, {
+                          defaultValue: humanise(resource),
+                        })}
+                      </span>
                       <span className="flex flex-wrap gap-1">
                         {verbs.map((verb) => (
                           <span key={verb} className="badge-neutral">

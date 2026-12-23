@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ReportSkeleton } from '@/components/ReportFrame';
 import { PageHeading } from '@/components/PageHeading';
 import { StatusBadge } from '@/components/StatusBadge';
+import { Locked, LockedNotice } from '@/components/Locked';
 import { ArabicNameField } from '@/components/ArabicNameField';
 import { MasterPicker } from '@/components/MasterPicker';
 import { PhotoSlots } from '@/components/PhotoSlots';
@@ -14,6 +15,7 @@ import type { ApiError } from '@/lib/api';
 import {
   addProductBarcode,
   getProduct,
+  ItemType,
   removeProductBarcode,
   saveProductTab,
   setProductFlag,
@@ -21,6 +23,7 @@ import {
 } from '@/lib/products';
 import { listMaster, type UnitSummary } from '@/lib/inventory';
 import { currentDecimals, moneyAlways } from '@/lib/money';
+import { useMay, useSeesCost } from '@/lib/rights';
 import { SearchSelect } from '@/components/SearchSelect';
 import { OpeningStockTab } from '@/components/product/OpeningStockTab';
 import {
@@ -30,6 +33,7 @@ import {
 } from '@/components/product/PendingSaves';
 import { useConfirm } from '@/components/ConfirmPrompt';
 import { useSettings, useTaxOn } from '@/stores/settings';
+import { useBatchRules } from '@/components/BatchPick';
 import { useSerialNumbersEnabled } from '@/components/SerialNumbers';
 
 type EditorTab = 'description' | 'details' | 'barcodes' | 'openingStock' | 'photos';
@@ -305,6 +309,7 @@ function EditorBody({
   const places = currentDecimals();
 
   const can = useSession((state) => state.can);
+  const mayEdit = can('inventory:product:edit');
   const [tab, setTab] = useState<EditorTab>(initialTab);
   const [form, setForm] = useState<ProductForm>(() => formFrom(product, places));
   const [error, setError] = useState<string | null>(null);
@@ -395,14 +400,32 @@ function EditorBody({
     it is simply not to be reordered — so it is amber rather than filed with the
     withdrawn ones in grey, exactly as the list draws it.
   */
-  const status = product.isActive ? (
-    product.isDiscontinued ? (
-      <StatusBadge tone="warn" label={t('products.discontinued')} />
-    ) : (
-      <StatusBadge tone="success" label={t('masters.active')} />
-    )
-  ) : (
-    <StatusBadge tone="neutral" label={t('masters.withdrawn')} struck />
+  const stocked = product.itemType === ItemType.stock;
+  const opensStock = stocked && can('inventory:stock-adjustment:view');
+  const status = (
+    <span className="inline-flex items-center gap-1.5">
+      {/* What kind of item it is can't be changed once it exists, so it is said here
+          rather than asked for among the fields. */}
+      {!stocked && (
+        <StatusBadge
+          tone="info"
+          label={
+            product.itemType === ItemType.service
+              ? t('products.itemService')
+              : t('products.itemNonStock')
+          }
+        />
+      )}
+      {product.isActive ? (
+        product.isDiscontinued ? (
+          <StatusBadge tone="warn" label={t('products.discontinued')} />
+        ) : (
+          <StatusBadge tone="success" label={t('masters.active')} />
+        )
+      ) : (
+        <StatusBadge tone="neutral" label={t('masters.withdrawn')} struck />
+      )}
+    </span>
   );
 
   const editing = tab === 'description' || tab === 'details';
@@ -418,7 +441,9 @@ function EditorBody({
             <span className="hidden sm:inline-flex">{status}</span>
 
             {saved && (
-              <span className="text-xs text-emerald-600">{t('products.saved')}</span>
+              <span className="text-xs text-emerald-700 dark:text-emerald-400">
+                {t('products.saved')}
+              </span>
             )}
 
             {/*
@@ -476,9 +501,11 @@ function EditorBody({
         <Tab active={tab === 'barcodes'} onClick={() => setTab('barcodes')}>
           {t('products.tabBarcodes')} ({product.barcodes.length})
         </Tab>
-        <Tab active={tab === 'openingStock'} onClick={() => setTab('openingStock')}>
-          {t('products.tabOpeningStock')}
-        </Tab>
+        {opensStock && (
+          <Tab active={tab === 'openingStock'} onClick={() => setTab('openingStock')}>
+            {t('products.tabOpeningStock')}
+          </Tab>
+        )}
         <Tab active={tab === 'photos'} onClick={() => setTab('photos')}>
           {t('photos.title')}
         </Tab>
@@ -496,15 +523,24 @@ function EditorBody({
               saveAll();
             }}
           >
-            {tab === 'description' ? (
-              <DescriptionFields product={product} units={units} form={form} set={set} />
-            ) : (
-              <DetailsFields
-                form={form}
-                set={set}
-                deviceAttributes={enableDeviceAttributes}
-              />
-            )}
+            <LockedNotice right="inventory:product:edit" />
+            <Locked right="inventory:product:edit" className="space-y-6">
+              {tab === 'description' ? (
+                <DescriptionFields
+                  product={product}
+                  units={units}
+                  form={form}
+                  set={set}
+                />
+              ) : (
+                <DetailsFields
+                  form={form}
+                  set={set}
+                  stocked={stocked}
+                  deviceAttributes={enableDeviceAttributes}
+                />
+              )}
+            </Locked>
           </form>
         )}
 
@@ -514,9 +550,11 @@ function EditorBody({
           <BarcodesTab product={product} run={run} busy={action.isPending} />
         </div>
 
-        <div hidden={tab !== 'openingStock'}>
-          <OpeningStockTab product={product} units={units} />
-        </div>
+        {opensStock && (
+          <div hidden={tab !== 'openingStock'}>
+            <OpeningStockTab product={product} units={units} />
+          </div>
+        )}
 
         {tab === 'photos' && (
           <PhotoSlots
@@ -527,7 +565,7 @@ function EditorBody({
               // The sales catalog shows the new thumbnail next time it is opened.
               await queryClient.invalidateQueries({ queryKey: ['product-thumbnails'] });
             }}
-            canEdit={can('inventory:product:edit')}
+            canEdit={mayEdit}
           />
         )}
       </PendingSavesContext.Provider>
@@ -537,7 +575,7 @@ function EditorBody({
       <div className="page-actions">
         {/* The two flags mean different things and are routinely confused, so they
             are two buttons with their own words rather than one toggle. */}
-        {tab === 'details' && (
+        {tab === 'details' && mayEdit && (
           <>
             <button
               type="button"
@@ -571,21 +609,29 @@ function EditorBody({
           </>
         )}
 
-        <button
-          type="button"
-          onClick={() => ask(t('common.confirmClose'), onClose)}
-          className="btn-secondary"
-        >
-          {t('common.cancel')}
-        </button>
-        <button
-          type="button"
-          onClick={saveAll}
-          disabled={!canSave}
-          className="btn-primary"
-        >
-          {save.isPending ? t('common.saving') : t('products.save')}
-        </button>
+        {mayEdit ? (
+          <>
+            <button
+              type="button"
+              onClick={() => ask(t('common.confirmClose'), onClose)}
+              className="btn-secondary"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={saveAll}
+              disabled={!canSave}
+              className="btn-primary"
+            >
+              {save.isPending ? t('common.saving') : t('products.save')}
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={onClose} className="btn-secondary">
+            {t('common.close')}
+          </button>
+        )}
       </div>
     </section>
   );
@@ -609,6 +655,7 @@ function DescriptionFields({
   const { t } = useTranslation();
   const places = currentDecimals();
   const taxOn = useTaxOn();
+  const seesCost = useSeesCost();
 
   // The units that convert to this product's stock unit. Offering the rest would let
   // somebody buy in kilograms what is stocked in litres, and the server would refuse
@@ -750,9 +797,14 @@ function DescriptionFields({
             ]}
           />
         </Field>
-        {money('cost')}
-        {percent('corPercentage')}
-        {percent('profitPercentage')}
+        {/* What it costs, and the two percentages that would give it back. */}
+        {seesCost && (
+          <>
+            {money('cost')}
+            {percent('corPercentage')}
+            {percent('profitPercentage')}
+          </>
+        )}
         {money('retailRate')}
         {money('wholesaleRate')}
         {money('otherRate')}
@@ -766,14 +818,20 @@ function DescriptionFields({
 function DetailsFields({
   form,
   set,
+  stocked,
   deviceAttributes,
 }: {
   readonly form: ProductForm;
   readonly set: (patch: Partial<ProductForm>) => void;
+  /** Whether it is kept on a shelf: a service is neither reordered nor tracked. */
+  readonly stocked: boolean;
   readonly deviceAttributes: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const serialsOn = useSerialNumbersEnabled();
+  const batchRules = useBatchRules();
+  // Read once: unticking the box must not take it away before the change is saved.
+  const [wasBatched] = useState(form.tracksBatches);
 
   const text = (key: keyof ProductForm, label: string): React.JSX.Element => (
     <Field key={key} label={label}>
@@ -807,49 +865,55 @@ function DetailsFields({
         </Section>
       )}
 
-      <Section title={t('products.orderLevels')}>
-        <NumberField
-          label={t('products.minimumLevel')}
-          value={form.minimumLevel}
-          onChange={(value) => set({ minimumLevel: value })}
-        />
-        <NumberField
-          label={t('products.reorderLevel')}
-          value={form.reorderLevel}
-          onChange={(value) => set({ reorderLevel: value })}
-        />
-        <NumberField
-          label={t('products.maximumLevel')}
-          value={form.maximumLevel}
-          onChange={(value) => set({ maximumLevel: value })}
-        />
-
-        <Field label={t('products.movement')}>
-          <SearchSelect
-            value={form.movement}
-            onChange={(value) => set({ movement: value })}
-            label={t('products.movement')}
-            options={[
-              { value: '0', label: t('products.movementUnclassified') },
-              { value: '1', label: t('products.movementFast') },
-              { value: '2', label: t('products.movementNormal') },
-              { value: '3', label: t('products.movementSlow') },
-              { value: '4', label: t('products.movementDead') },
-            ]}
+      {stocked && (
+        <Section title={t('products.orderLevels')}>
+          <NumberField
+            label={t('products.minimumLevel')}
+            value={form.minimumLevel}
+            onChange={(value) => set({ minimumLevel: value })}
           />
-        </Field>
-      </Section>
+          <NumberField
+            label={t('products.reorderLevel')}
+            value={form.reorderLevel}
+            onChange={(value) => set({ reorderLevel: value })}
+          />
+          <NumberField
+            label={t('products.maximumLevel')}
+            value={form.maximumLevel}
+            onChange={(value) => set({ maximumLevel: value })}
+          />
+
+          <Field label={t('products.movement')}>
+            <SearchSelect
+              value={form.movement}
+              onChange={(value) => set({ movement: value })}
+              label={t('products.movement')}
+              options={[
+                { value: '0', label: t('products.movementUnclassified') },
+                { value: '1', label: t('products.movementFast') },
+                { value: '2', label: t('products.movementNormal') },
+                { value: '3', label: t('products.movementSlow') },
+                { value: '4', label: t('products.movementDead') },
+              ]}
+            />
+          </Field>
+        </Section>
+      )}
 
       <Section title={t('products.tracking')}>
-        <Check
-          label={t('products.tracksBatches')}
-          checked={form.tracksBatches}
-          onChange={(value) => set({ tracksBatches: value })}
-        />
+        {/* A product already on batches keeps the box with batch management off, so it
+            can still be seen to be, and taken off them once its stock is gone. */}
+        {stocked && (batchRules.managed || wasBatched) && (
+          <Check
+            label={t('products.tracksBatches')}
+            checked={form.tracksBatches}
+            onChange={(value) => set({ tracksBatches: value })}
+          />
+        )}
         {/* Both at once is allowed and normal: a handset arrives in a batch and still
             carries its own IMEI. Offered only where the firm has switched serial
             numbers on in Settings. */}
-        {serialsOn && (
+        {stocked && serialsOn && (
           <Check
             label={t('products.tracksSerialNumbers')}
             checked={form.tracksSerialNumbers}
@@ -867,7 +931,7 @@ function DetailsFields({
           onChange={(value) => set({ hideInPos: value })}
         />
 
-        {form.tracksBatches && (
+        {form.tracksBatches && batchRules.expiry && (
           <NumberField
             label={t('products.shelfLifeDays')}
             value={form.shelfLifeDays}
@@ -929,6 +993,8 @@ function BarcodesTab({
   readonly busy: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const mayEdit = useMay('inventory:product')('edit');
+  const seesCost = useSeesCost();
   const [barcode, setBarcode] = useState('');
   const [cost, setCost] = useState('');
   const [retailRate, setRetailRate] = useState('');
@@ -954,65 +1020,67 @@ function BarcodesTab({
 
   return (
     <div className="space-y-4">
-      <form
-        data-no-confirm=""
-        className="panel toolbar"
-        onSubmit={(event) => {
-          event.preventDefault();
+      {mayEdit && (
+        <form
+          data-no-confirm=""
+          className="panel toolbar"
+          onSubmit={(event) => {
+            event.preventDefault();
 
-          if (!barcode.trim()) {
-            return;
-          }
+            if (!barcode.trim()) {
+              return;
+            }
 
-          run(async () => {
-            await addProductBarcode(product.id, {
-              barcode: barcode.trim(),
-              // Null rather than zero when left blank: null means "price as the
-              // product does", and zero would mean "free".
-              cost: optional(cost),
-              retailRate: optional(retailRate),
-              wholesaleRate: optional(wholesaleRate),
-              maximumRetailPrice: optional(maximumRetailPrice),
+            run(async () => {
+              await addProductBarcode(product.id, {
+                barcode: barcode.trim(),
+                // Null rather than zero when left blank: null means "price as the
+                // product does", and zero would mean "free".
+                cost: optional(cost),
+                retailRate: optional(retailRate),
+                wholesaleRate: optional(wholesaleRate),
+                maximumRetailPrice: optional(maximumRetailPrice),
+              });
             });
-          });
 
-          setBarcode('');
-          setCost('');
-          setRetailRate('');
-          setWholesaleRate('');
-          setMaximumRetailPrice('');
-        }}
-      >
-        <Compact
-          label={t('products.barcode')}
-          value={barcode}
-          onChange={setBarcode}
-          barcode
-        />
-        <Compact label={t('products.cost')} value={cost} onChange={setCost} numeric />
-        <Compact
-          label={t('products.retailRate')}
-          value={retailRate}
-          onChange={setRetailRate}
-          numeric
-        />
-        <Compact
-          label={t('products.wholesaleRate')}
-          value={wholesaleRate}
-          onChange={setWholesaleRate}
-          numeric
-        />
-        <Compact
-          label={t('products.maximumRetailPrice')}
-          value={maximumRetailPrice}
-          onChange={setMaximumRetailPrice}
-          numeric
-        />
+            setBarcode('');
+            setCost('');
+            setRetailRate('');
+            setWholesaleRate('');
+            setMaximumRetailPrice('');
+          }}
+        >
+          <Compact
+            label={t('products.barcode')}
+            value={barcode}
+            onChange={setBarcode}
+            barcode
+          />
+          <Compact label={t('products.cost')} value={cost} onChange={setCost} numeric />
+          <Compact
+            label={t('products.retailRate')}
+            value={retailRate}
+            onChange={setRetailRate}
+            numeric
+          />
+          <Compact
+            label={t('products.wholesaleRate')}
+            value={wholesaleRate}
+            onChange={setWholesaleRate}
+            numeric
+          />
+          <Compact
+            label={t('products.maximumRetailPrice')}
+            value={maximumRetailPrice}
+            onChange={setMaximumRetailPrice}
+            numeric
+          />
 
-        <button type="submit" disabled={busy} className="btn-primary">
-          {t('masters.add')}
-        </button>
-      </form>
+          <button type="submit" disabled={busy} className="btn-primary">
+            {t('masters.add')}
+          </button>
+        </form>
+      )}
 
       <div className="table-wrap max-h-[70vh] overflow-y-auto">
         <table className="table">
@@ -1021,7 +1089,9 @@ function BarcodesTab({
               <th className="px-3 py-2 text-start font-semibold">
                 {t('products.barcode')}
               </th>
-              <th className="px-3 py-2 text-end font-semibold">{t('products.cost')}</th>
+              {seesCost && (
+                <th className="px-3 py-2 text-end font-semibold">{t('products.cost')}</th>
+              )}
               <th className="px-3 py-2 text-end font-semibold">
                 {t('products.retailRate')}
               </th>
@@ -1045,23 +1115,25 @@ function BarcodesTab({
               product.barcodes.map((row) => (
                 <tr key={row.id} className="border-t border-line">
                   <td className="px-3 py-1.5 font-mono">{row.barcode}</td>
-                  <td className="cell-numeric">{moneyAlways(row.cost)}</td>
+                  {seesCost && <td className="cell-numeric">{moneyAlways(row.cost)}</td>}
                   <td className="cell-numeric">{moneyAlways(row.retailRate)}</td>
                   <td className="cell-numeric">{moneyAlways(row.wholesaleRate)}</td>
                   <td className="cell-numeric">{moneyAlways(row.maximumRetailPrice)}</td>
                   <td className="px-3 py-1.5 text-end">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-ink-muted transition hover:border-line-strong hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-                      onClick={() =>
-                        run(async () => {
-                          await removeProductBarcode(product.id, row.id);
-                        })
-                      }
-                    >
-                      {t('products.removeBarcode')}
-                    </button>
+                    {mayEdit && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-ink-muted transition hover:border-line-strong hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-40"
+                        onClick={() =>
+                          run(async () => {
+                            await removeProductBarcode(product.id, row.id);
+                          })
+                        }
+                      >
+                        {t('products.removeBarcode')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))
@@ -1224,7 +1296,7 @@ function Compact({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={clsx(
-          'field-input-sm w-full sm:w-32',
+          'field-input w-full sm:w-32',
           numeric && 'text-end',
           barcode && 'field-barcode sm:w-44',
         )}

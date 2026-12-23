@@ -98,6 +98,10 @@ public sealed record ReceivableAge(int FromDays, int? ToDays, decimal Amount);
 /// The period's sales by employee, for whoever may see everyone's sales; null for a
 /// salesman, who sees only his own bills.
 /// </param>
+/// <param name="ReceivablesOnAccount">
+/// What stands on customers' accounts without being in an open bill, negative where it is
+/// in their favour: with the ages it comes to what they owe.
+/// </param>
 public sealed record DashboardChartsResponse(
     DateOnly AsAt,
     string Currency,
@@ -108,7 +112,8 @@ public sealed record DashboardChartsResponse(
     IReadOnlyList<RankedSales>? TopCategories,
     IReadOnlyList<ReceivableAge>? Receivables,
     DateOnly? From = null,
-    IReadOnlyList<EmployeeSales>? Employees = null);
+    IReadOnlyList<EmployeeSales>? Employees = null,
+    decimal ReceivablesOnAccount = 0m);
 
 /// <summary>Which charts the caller may read, by the report each comes from.</summary>
 /// <param name="Sales">The sales register: daily sales, payment modes and the rankings.</param>
@@ -120,7 +125,16 @@ public sealed record DashboardChartsResponse(
 /// <param name="Employees">
 /// Everyone's sales, employee by employee: for whoever may see the bills others entered.
 /// </param>
-public sealed record DashboardChartAccess(bool Sales, bool Purchases, bool Accounts, bool Employees = false)
+/// <param name="SalesEnteredBy">
+/// Whose bills the sales charts add up: the caller's own, where they may open no others -
+/// as their sales register does - or null for everyone's.
+/// </param>
+public sealed record DashboardChartAccess(
+    bool Sales,
+    bool Purchases,
+    bool Accounts,
+    bool Employees = false,
+    UserId? SalesEnteredBy = null)
 {
     /// <summary>Gets a value indicating whether there is anything at all to read.</summary>
     public bool Any => Sales || Purchases || Accounts;
@@ -217,13 +231,18 @@ public sealed class GetDashboardChartsQueryHandler
 
         // As the dashboard's tiles have it: whoever may open the bills may see what they
         // add up to, and the books need the accounts' own permission.
-        // Everyone's sales by employee only to whoever may open the bills others entered:
-        // a salesman who sees only his own would otherwise read his colleagues' takings.
+        // Everyone's sales only to whoever may open the bills others entered: a salesman
+        // who sees only his own would otherwise read his colleagues' takings, employee by
+        // employee or all in one. Whoever reads the books has them all in the ledgers, and
+        // in the sales register, already.
+        bool seesEveryones = Holds(DocumentVisibility.SeeEveryonesSales);
+
         DashboardChartAccess access = new(
             Sales: Holds("sales:invoice:view"),
             Purchases: Holds("purchase:invoice:view"),
             Accounts: Holds("accounting:report:view"),
-            Employees: Holds("sales:invoice:view") && Holds(DocumentVisibility.SeeEveryonesSales));
+            Employees: Holds("sales:invoice:view") && seesEveryones,
+            SalesEnteredBy: seesEveryones || Holds("accounting:report:view") ? null : _currentUser.UserId);
 
         DateOnly asAt = request.To ?? request.AsAt ?? DateOnly.FromDateTime(_clock.UtcNow.UtcDateTime);
         string currency = firm.Value.BaseCurrency.Code;
@@ -246,23 +265,33 @@ public sealed class GetDashboardChartsQueryHandler
         DashboardChartsResponse charts = await _charts.ReadAsync(
             firm.Value.Id, asAt, request.From, access, cancellationToken);
 
-        IReadOnlyList<ReceivableAge>? receivables = access.Accounts
-            ? await AgeReceivablesAsync(firm.Value.Id, asAt, cancellationToken)
+        (IReadOnlyList<ReceivableAge> Ages, decimal OnAccount)? receivables = access.Accounts
+            ? await AgeReceivablesAsync(firm.Value.Id, asAt, currency, cancellationToken)
             : null;
 
-        return Result.Success(charts with { Currency = currency, Receivables = receivables, From = periodStart });
+        return Result.Success(charts with
+        {
+            Currency = currency,
+            Receivables = receivables?.Ages,
+            ReceivablesOnAccount = receivables?.OnAccount ?? 0m,
+            From = periodStart,
+        });
     }
 
     /// <summary>
     /// What customers owe, cut as the age-wise debtors report cuts it: what is not yet
-    /// due, then 1-30, 31-60, 61-90 and over 90 days past the due date.
+    /// due, then 1-30, 31-60, 61-90 and over 90 days past the due date, and what stands on
+    /// account besides.
     /// </summary>
-    private async Task<IReadOnlyList<ReceivableAge>> AgeReceivablesAsync(
+    private async Task<(IReadOnlyList<ReceivableAge> Ages, decimal OnAccount)> AgeReceivablesAsync(
         FirmId firmId,
         DateOnly asAt,
+        string currency,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<OutstandingBillRow> rows = await _bills.ReadAsync(
+            firmId, Domain.Accounting.BillType.Receivable, asAt, null, cancellationToken);
+        IReadOnlyList<PartyBalanceRow> balances = await _bills.ReadBalancesAsync(
             firmId, Domain.Accounting.BillType.Receivable, asAt, null, cancellationToken);
 
         IReadOnlyList<int> bounds = AgingBuckets.Default;
@@ -287,6 +316,6 @@ public sealed class GetDashboardChartsQueryHandler
 
         ages.Add(new ReceivableAge(from, null, amounts[^1]));
 
-        return ages;
+        return (ages, PartyPositions.From(rows, balances, currency).Sum(party => party.OnAccount));
     }
 }

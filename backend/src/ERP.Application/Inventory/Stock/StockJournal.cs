@@ -157,7 +157,7 @@ internal static class StockJournal
         }
 
         Result posted = AddLine(
-            journal, inventoryLedger.Value, inventory, $"{document.Type} {document.Number}");
+            journal, inventoryLedger.Value, inventory, $"{document.Type.AsHeading()} {document.Number}");
 
         if (posted.IsFailure)
         {
@@ -176,7 +176,7 @@ internal static class StockJournal
             // The other side, so the sign is inverted: goods into stock come out of
             // whatever account paid for them.
             Result counterPosted = AddLine(
-                journal, counter.Value, -amount, $"{document.Type} {document.Number}");
+                journal, counter.Value, -amount, $"{document.Type.AsHeading()} {document.Number}");
 
             if (counterPosted.IsFailure)
             {
@@ -193,6 +193,11 @@ internal static class StockJournal
     /// stock found on a first count that nobody has ever costed - and a zero line would
     /// be refused by the voucher, which is right: it would print as a row saying an
     /// account was untouched.
+    /// <para>
+    /// Rounded by the voucher, to its currency's own scale. Rounded to two places here, a
+    /// firm keeping its books in dinars had its stock posted a few fils away from what
+    /// moved.
+    /// </para>
     /// </remarks>
     private static Result AddLine(
         Voucher journal,
@@ -208,7 +213,7 @@ internal static class StockJournal
         Result<VoucherLine> line = journal.AddLine(
             ledgerId,
             amount > 0m ? EntrySide.Debit : EntrySide.Credit,
-            Math.Abs(decimal.Round(amount, 2, MidpointRounding.AwayFromZero)),
+            Math.Abs(amount),
             narration);
 
         return line.IsFailure ? Result.Failure(line.Error) : Result.Success();

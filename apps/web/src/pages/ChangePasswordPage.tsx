@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { Field } from '@/components/Form';
 import { Spinner } from '@/components/ReportFrame';
 import { ApiError } from '@/lib/api';
 import { useSession } from '@/stores/session';
@@ -137,10 +138,7 @@ export function ChangePasswordPage(): React.JSX.Element {
 
         <form onSubmit={(event) => void submit(event)}>
           <div className="space-y-4">
-            <div>
-              <label htmlFor="currentPassword" className="field-label">
-                {t('changePassword.current')}
-              </label>
+            <Field label={t('changePassword.current')} required htmlFor="currentPassword">
               <input
                 id="currentPassword"
                 type="password"
@@ -150,13 +148,10 @@ export function ChangePasswordPage(): React.JSX.Element {
                 autoComplete="current-password"
                 required
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="newPassword" className="field-label">
-                  {t('changePassword.new')}
-                </label>
+              <Field label={t('changePassword.new')} required htmlFor="newPassword">
                 <input
                   id="newPassword"
                   type="password"
@@ -169,12 +164,13 @@ export function ChangePasswordPage(): React.JSX.Element {
                   required
                 />
                 <p className="field-hint">{t('changePassword.policy')}</p>
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="confirmPassword" className="field-label">
-                  {t('changePassword.confirm')}
-                </label>
+              <Field
+                label={t('changePassword.confirm')}
+                required
+                htmlFor="confirmPassword"
+              >
                 <input
                   id="confirmPassword"
                   type="password"
@@ -186,7 +182,7 @@ export function ChangePasswordPage(): React.JSX.Element {
                   maxLength={12}
                   required
                 />
-              </div>
+              </Field>
             </div>
           </div>
 

@@ -123,6 +123,14 @@ public sealed class SalesProfitReader : ISalesProfitReader
             .Select(batch => new { batch.Id, batch.Number, batch.PurchaseRate, batch.SellingRate })
             .ToDictionaryAsync(batch => batch.Id, cancellationToken);
 
+        var firm = await _context.Firms
+            .Where(row => row.Id == firmId)
+            .Select(row => new { row.BaseCurrency })
+            .FirstOrDefaultAsync(cancellationToken);
+        int places = (firm?.BaseCurrency ?? default).DecimalPlaces;
+
+        decimal Rounded(decimal value) => Math.Round(value, places, MidpointRounding.AwayFromZero);
+
         List<SalesProfitRow> rows =
         [
             .. totals
@@ -130,8 +138,8 @@ public sealed class SalesProfitReader : ISalesProfitReader
                 {
                     var name = productNames.GetValueOrDefault(pair.Key.Product);
                     var batch = pair.Key.Batch is { } id ? byBatch.GetValueOrDefault(id) : null;
-                    decimal sales = Round(pair.Value.Sales);
-                    decimal cost = Round(pair.Value.Cost);
+                    decimal sales = Rounded(pair.Value.Sales);
+                    decimal cost = Rounded(pair.Value.Cost);
 
                     return new SalesProfitRow(
                         pair.Key.Product.Value,
@@ -151,10 +159,6 @@ public sealed class SalesProfitReader : ISalesProfitReader
                 .ThenBy(row => row.BatchNumber, StringComparer.OrdinalIgnoreCase),
         ];
 
-        var firm = await _context.Firms
-            .Where(row => row.Id == firmId)
-            .Select(row => new { row.BaseCurrency })
-            .FirstOrDefaultAsync(cancellationToken);
         string currency = firm is null ? string.Empty : firm.BaseCurrency.Code;
 
         decimal totalSales = rows.Sum(row => row.Sales);
@@ -174,6 +178,4 @@ public sealed class SalesProfitReader : ISalesProfitReader
         totals.TryGetValue(key, out (decimal Quantity, decimal Sales, decimal Cost) so);
         totals[key] = (so.Quantity + quantity, so.Sales + sales, so.Cost + cost);
     }
-
-    private static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 }

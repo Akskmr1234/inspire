@@ -1,7 +1,10 @@
 using ERP.Application.Abstractions.Storage;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Data;
+using ERP.Domain.Accounting;
+using ERP.Domain.Taxation;
 using ERP.Domain.Tenancy;
+using ERP.Infrastructure.Auditing;
 using ERP.Infrastructure.Persistence.Seeding;
 using ERP.SharedKernel.Files;
 using ERP.SharedKernel.Results;
@@ -27,100 +30,121 @@ namespace ERP.Infrastructure.Persistence;
 /// </remarks>
 public sealed class DataReset : IDataReset
 {
-    private static readonly string[] Transactions =
+    /// <summary>The ledgers of the firm's own: everything but the chart's and the Primary parties.</summary>
+    /// <remarks>By kind as well as by code: a party may hold a code that setup has given an account since.</remarks>
+    private const string OwnLedgers =
+        "firm_id = @firm AND NOT is_primary AND (kind = ANY(@personal) OR NOT (code = ANY(@kept)))";
+
+    /// <summary>The kinds that are people, whom setup never makes: they go whatever their code.</summary>
+    private static readonly LedgerKind[] PersonalKinds =
+        [LedgerKind.Customer, LedgerKind.Supplier, LedgerKind.Employee, LedgerKind.Agent];
+
+    private static readonly Step[] Transactions =
     [
         // Links back to other documents first, so the documents can go in any order.
-        "UPDATE sales_invoices SET returns_invoice_id = NULL WHERE firm_id = @firm",
+        new("UPDATE sales_invoices SET returns_invoice_id = NULL WHERE firm_id = @firm"),
 
         // Before the invoices that billed them; their lines go with them.
-        "DELETE FROM job_cards WHERE firm_id = @firm",
-        "DELETE FROM rmas WHERE firm_id = @firm",
-        "DELETE FROM edit_requests WHERE firm_id = @firm",
-        "UPDATE purchase_invoices SET returns_invoice_id = NULL WHERE firm_id = @firm",
+        new("DELETE FROM job_cards WHERE firm_id = @firm", "jobCards"),
+        new("DELETE FROM rmas WHERE firm_id = @firm", "rmas"),
+        new("DELETE FROM edit_requests WHERE firm_id = @firm", "approvals"),
+        new("UPDATE purchase_invoices SET returns_invoice_id = NULL WHERE firm_id = @firm"),
         // Returns are kept in tables of their own, and name the invoices they return.
-        "DELETE FROM sales_returns WHERE firm_id = @firm",
-        "DELETE FROM sales_invoices WHERE firm_id = @firm",
-        "DELETE FROM purchase_returns WHERE firm_id = @firm",
-        "DELETE FROM purchase_invoices WHERE firm_id = @firm",
-        "DELETE FROM sales_orders WHERE firm_id = @firm",
-        "DELETE FROM purchase_orders WHERE firm_id = @firm",
+        new("DELETE FROM sales_returns WHERE firm_id = @firm", "salesInvoices"),
+        new("DELETE FROM sales_invoices WHERE firm_id = @firm", "salesInvoices"),
+        new("DELETE FROM purchase_returns WHERE firm_id = @firm", "purchaseInvoices"),
+        new("DELETE FROM purchase_invoices WHERE firm_id = @firm", "purchaseInvoices"),
+        new("DELETE FROM sales_orders WHERE firm_id = @firm", "orders"),
+        new("DELETE FROM purchase_orders WHERE firm_id = @firm", "orders"),
 
         // Before the stock documents its dispatch and receipt point at; its lines go with it.
-        "DELETE FROM stock_transfer_requests WHERE firm_id = @firm",
-        "DELETE FROM cheques WHERE firm_id = @firm",
-        "DELETE FROM bills WHERE firm_id = @firm",
-        "DELETE FROM stock_ledger_entries WHERE firm_id = @firm",
-        """
-        DELETE FROM stock_document_line_serials WHERE stock_document_line_id IN (
-            SELECT line.id FROM stock_document_lines line
-            JOIN stock_documents document ON document.id = line.stock_document_id
-            WHERE document.firm_id = @firm)
-        """,
-        "DELETE FROM serial_numbers WHERE firm_id = @firm",
-        "DELETE FROM stock_documents WHERE firm_id = @firm",
-        "DELETE FROM batch_balances WHERE firm_id = @firm",
-        "DELETE FROM stock_balances WHERE firm_id = @firm",
-        "DELETE FROM batches WHERE firm_id = @firm",
-        "DELETE FROM vouchers WHERE firm_id = @firm",
+        new("DELETE FROM stock_transfer_requests WHERE firm_id = @firm", "transfers"),
+        new("DELETE FROM cheques WHERE firm_id = @firm", "cheques"),
+        new("DELETE FROM bills WHERE firm_id = @firm"),
+        new("DELETE FROM stock_ledger_entries WHERE firm_id = @firm"),
+        new("""
+            DELETE FROM stock_document_line_serials WHERE stock_document_line_id IN (
+                SELECT line.id FROM stock_document_lines line
+                JOIN stock_documents document ON document.id = line.stock_document_id
+                WHERE document.firm_id = @firm)
+            """),
+        new("DELETE FROM serial_numbers WHERE firm_id = @firm", "serialNumbers"),
+        new("DELETE FROM stock_documents WHERE firm_id = @firm", "stockDocuments"),
+        new("DELETE FROM batch_balances WHERE firm_id = @firm"),
+        new("DELETE FROM stock_balances WHERE firm_id = @firm"),
+        new("DELETE FROM batches WHERE firm_id = @firm", "batches"),
+        new("DELETE FROM vouchers WHERE firm_id = @firm", "vouchers"),
+        // The till's shifts add up sales that are gone, and a day closed on them would keep
+        // the till shut for the rest of it.
+        new("DELETE FROM pos_shifts WHERE firm_id = @firm", "tillShifts"),
+        new("DELETE FROM pos_day_closes WHERE firm_id = @firm"),
         // Opening stock brought in from another system is a transaction like any other;
         // its links go with it, so the next import enters it again.
-        "DELETE FROM import_links WHERE firm_id = @firm AND kind = 'stock'",
-        "UPDATE numbering_series SET next_number = starting_number WHERE firm_id = @firm",
+        new("DELETE FROM import_links WHERE firm_id = @firm AND kind = 'stock'"),
+        new("UPDATE numbering_series SET next_number = starting_number WHERE firm_id = @firm"),
     ];
 
-    private static readonly string[] Masters =
+    private static readonly Step[] Masters =
     [
         // Every record imported from another system is cleared below, so nothing it was
         // linked to is left: a fresh import starts from nothing.
-        "DELETE FROM import_links WHERE firm_id = @firm",
-        "DELETE FROM bills_of_materials WHERE firm_id = @firm",
-        "DELETE FROM products WHERE firm_id = @firm",
-        "UPDATE categories SET parent_id = NULL WHERE firm_id = @firm",
+        new("DELETE FROM import_links WHERE firm_id = @firm"),
+        new("DELETE FROM bills_of_materials WHERE firm_id = @firm", "billsOfMaterials"),
+        new("DELETE FROM products WHERE firm_id = @firm", "products"),
+        new("UPDATE categories SET parent_id = NULL WHERE firm_id = @firm"),
         // The Primary category and brand stay: new records are filed under them.
-        "DELETE FROM categories WHERE firm_id = @firm AND NOT is_primary",
-        "DELETE FROM brands WHERE firm_id = @firm AND NOT is_primary",
-        "UPDATE units_of_measure SET base_unit_id = NULL WHERE firm_id = @firm",
-        "DELETE FROM units_of_measure WHERE firm_id = @firm",
+        new("DELETE FROM categories WHERE firm_id = @firm AND NOT is_primary", "categories"),
+        new("DELETE FROM brands WHERE firm_id = @firm AND NOT is_primary", "brands"),
+        new("UPDATE units_of_measure SET base_unit_id = NULL WHERE firm_id = @firm"),
+        new("DELETE FROM units_of_measure WHERE firm_id = @firm", "units"),
         // As is the Primary warehouse: stock always has somewhere to be.
-        "DELETE FROM warehouses WHERE firm_id = @firm AND NOT is_primary",
-        """
-        UPDATE warehouses SET is_default = true, is_active = true
-        WHERE firm_id = @firm AND is_primary
-          AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_default)
-        """,
-        """
-        DELETE FROM additional_ledgers WHERE firm_id = @firm AND ledger_id IN (
-            SELECT id FROM ledgers WHERE firm_id = @firm AND NOT (code = ANY(@kept) OR is_primary))
-        """,
-        """
-        DELETE FROM inventory_account_assignments WHERE ledger_id IN (
-            SELECT id FROM ledgers WHERE firm_id = @firm AND NOT (code = ANY(@kept) OR is_primary))
-        """,
-        """
-        DELETE FROM tax_account_assignments WHERE ledger_id IN (
-            SELECT id FROM ledgers WHERE firm_id = @firm AND NOT (code = ANY(@kept) OR is_primary))
-        """,
+        new("DELETE FROM warehouses WHERE firm_id = @firm AND NOT is_primary", "warehouses"),
+        new("""
+            UPDATE warehouses SET is_default = true, is_active = true
+            WHERE firm_id = @firm AND is_primary
+              AND NOT EXISTS (SELECT 1 FROM warehouses WHERE firm_id = @firm AND is_default)
+            """),
+        // The rates setup created stay, and one of them is what new products start with.
+        new("DELETE FROM tax_slabs WHERE firm_id = @firm AND NOT is_primary AND NOT (code = ANY(@rates))", "taxRates"),
+        new("""
+            UPDATE tax_slabs SET is_default = true, is_active = true
+            WHERE id = (
+                SELECT id FROM tax_slabs WHERE firm_id = @firm
+                ORDER BY code = @usualRate DESC, is_primary, percentage DESC LIMIT 1)
+              AND NOT EXISTS (SELECT 1 FROM tax_slabs WHERE firm_id = @firm AND is_default)
+            """),
+        new($"DELETE FROM additional_ledgers WHERE firm_id = @firm AND ledger_id IN (SELECT id FROM ledgers WHERE {OwnLedgers})"),
+        new($"DELETE FROM inventory_account_assignments WHERE ledger_id IN (SELECT id FROM ledgers WHERE {OwnLedgers})"),
+        new($"DELETE FROM tax_account_assignments WHERE ledger_id IN (SELECT id FROM ledgers WHERE {OwnLedgers})"),
         // The Primary customer and supplier stay, as the Primary category and brand do.
-        "DELETE FROM ledgers WHERE firm_id = @firm AND NOT (code = ANY(@kept) OR is_primary)",
-        "UPDATE ledgers SET opening_balance = 0 WHERE firm_id = @firm",
+        new($"DELETE FROM ledgers WHERE {OwnLedgers}", "parties"),
+        new("UPDATE ledgers SET opening_balance = 0, area_id = NULL, route_id = NULL WHERE firm_id = @firm"),
+        // With the customers on them and the drivers who drove them.
+        new("DELETE FROM territories WHERE firm_id = @firm", "areas"),
         // The masters start again from nothing, so their automatic codes start again
         // from 10000; a code still held by a kept record is stepped over as ever.
-        "DELETE FROM master_code_sequences WHERE firm_id = @firm",
+        new("DELETE FROM master_code_sequences WHERE firm_id = @firm"),
     ];
+
+    /// <summary>How long one step may take: a busy firm's documents go a line at a time.</summary>
+    private static readonly TimeSpan LongestStep = TimeSpan.FromMinutes(10);
 
     private readonly ErpDbContext _context;
     private readonly ITenantContext _tenantContext;
     private readonly IFileStore _files;
+    private readonly AuditTrail _audit;
 
     /// <summary>Initialises a new instance of the <see cref="DataReset"/> class.</summary>
     /// <param name="context">The database context.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="files">Where photographs are kept, when file storage is on.</param>
-    public DataReset(ErpDbContext context, ITenantContext tenantContext, IFileStore files)
+    /// <param name="audit">The audit trail, which plain SQL goes past unless told.</param>
+    public DataReset(ErpDbContext context, ITenantContext tenantContext, IFileStore files, AuditTrail audit)
     {
         _context = context;
         _tenantContext = tenantContext;
         _files = files;
+        _audit = audit;
     }
 
     /// <inheritdoc />
@@ -141,7 +165,8 @@ public sealed class DataReset : IDataReset
                 "Firm.NotFound", "The selected firm no longer exists."));
         }
 
-        string[] kept = KeptLedgers(firm);
+        string[] kept = KeptLedgers();
+        string[] rates = KeptRates();
 
         Dictionary<string, int> transactions = new(StringComparer.Ordinal)
         {
@@ -150,19 +175,31 @@ public sealed class DataReset : IDataReset
             ["orders"] = await _context.SalesOrders.CountAsync(x => x.FirmId == firmId, cancellationToken)
                 + await _context.PurchaseOrders.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["stockDocuments"] = await _context.StockDocuments.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["transfers"] = await _context.StockTransferRequests.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["jobCards"] = await _context.JobCards.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["rmas"] = await _context.Rmas.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["vouchers"] = await _context.Vouchers.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["cheques"] = await _context.Cheques.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["tillShifts"] = await _context.PosShifts.CountAsync(x => x.FirmId == firmId, cancellationToken),
         };
 
         Dictionary<string, int> masters = new(StringComparer.Ordinal)
         {
             ["products"] = await _context.Products.CountAsync(x => x.FirmId == firmId, cancellationToken),
             ["parties"] = await _context.Ledgers.CountAsync(
-                x => x.FirmId == firmId && !kept.Contains(x.Code) && !x.IsPrimary, cancellationToken),
+                x => x.FirmId == firmId
+                    && !x.IsPrimary
+                    && (PersonalKinds.Contains(x.Kind) || !kept.Contains(x.Code)),
+                cancellationToken),
             ["warehouses"] = await _context.Warehouses.CountAsync(
                 x => x.FirmId == firmId && !x.IsPrimary, cancellationToken),
-            ["categories"] = await _context.Categories.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["categories"] = await _context.Categories.CountAsync(
+                x => x.FirmId == firmId && !x.IsPrimary, cancellationToken),
+            ["brands"] = await _context.Brands.CountAsync(x => x.FirmId == firmId && !x.IsPrimary, cancellationToken),
             ["units"] = await _context.UnitsOfMeasure.CountAsync(x => x.FirmId == firmId, cancellationToken),
+            ["taxRates"] = await _context.TaxSlabs.CountAsync(
+                x => x.FirmId == firmId && !x.IsPrimary && !rates.Contains(x.Code), cancellationToken),
+            ["areas"] = await _context.Territories.CountAsync(x => x.FirmId == firmId, cancellationToken),
         };
 
         return Result.Success(new DataResetPreview(firm.Name, firm.Code, transactions, masters));
@@ -206,16 +243,13 @@ public sealed class DataReset : IDataReset
                 $"Type the firm's name, '{firm.Name}', to confirm. Nothing was cleared."));
         }
 
-        string[] kept = KeptLedgers(firm);
-
-        string[] statements = scope == DataResetScope.Everything
-            ? [.. Transactions, .. Masters]
-            : Transactions;
+        Step[] steps = scope == DataResetScope.Everything ? [.. Transactions, .. Masters] : Transactions;
 
         // The photographs of whatever goes are in file storage, not in the rows; note what
         // is there now, so what the reset takes with it can be deleted afterwards.
         HashSet<string> filesBefore = await StoredFilesAsync(firmId, cancellationToken);
 
+        _context.Database.SetCommandTimeout(LongestStep);
         IExecutionStrategy strategy = _context.Database.CreateExecutionStrategy();
 
         Dictionary<string, int> removed = await strategy.ExecuteAsync(async () =>
@@ -225,26 +259,21 @@ public sealed class DataReset : IDataReset
 
             Dictionary<string, int> counts = new(StringComparer.Ordinal);
 
-            foreach (string sql in statements)
+            foreach (Step step in steps)
             {
                 int rows = await _context.Database.ExecuteSqlRawAsync(
-                    sql,
-                    [
-                        new NpgsqlParameter("firm", firmId.Value),
-                        new NpgsqlParameter("kept", kept),
-                    ],
-                    cancellationToken);
+                    step.Sql, Parameters(firm), cancellationToken);
 
-                if (rows > 0 && sql.TrimStart().StartsWith("DELETE", StringComparison.Ordinal))
+                if (rows > 0 && step.Kind is { } kind)
                 {
-                    string table = TableOf(sql);
-                    counts[table] = counts.GetValueOrDefault(table) + rows;
+                    counts[kind] = counts.GetValueOrDefault(kind) + rows;
                 }
             }
 
-            if (scope == DataResetScope.Everything)
+            if (scope == DataResetScope.Everything
+                && await RemoveOwnGroupsAsync(firmId, cancellationToken) is > 0 and int groups)
             {
-                counts["account_groups"] = await RemoveOwnGroupsAsync(firmId, cancellationToken);
+                counts["accountGroups"] = groups;
             }
 
             await transaction.CommitAsync(cancellationToken);
@@ -262,10 +291,30 @@ public sealed class DataReset : IDataReset
             }
         }
 
-        return Result.Success(new DataResetResult(
-            scope,
-            removed.Where(pair => pair.Value > 0).ToDictionary(pair => pair.Key, pair => pair.Value)));
+        await _audit.RecordAsync(
+            "Clear data",
+            nameof(DataReset),
+            firmId.Value,
+            firm.Name,
+            "Delete",
+            [
+                KeyValuePair.Create<string, object?>("Scope", scope.ToString()),
+                .. removed.Select(pair => KeyValuePair.Create<string, object?>(pair.Key, pair.Value)),
+            ],
+            CancellationToken.None);
+
+        return Result.Success(new DataResetResult(scope, removed));
     }
+
+    /// <summary>What the steps are told: the firm, and what setup created for it.</summary>
+    private static object[] Parameters(Firm firm) =>
+    [
+        new NpgsqlParameter("firm", firm.Id.Value),
+        new NpgsqlParameter("kept", KeptLedgers()),
+        new NpgsqlParameter("personal", PersonalKinds.Select(kind => (int)kind).ToArray()),
+        new NpgsqlParameter("rates", KeptRates()),
+        new NpgsqlParameter("usualRate", ChartOfAccountsTemplate.TaxRatesFor(firm.TaxRegime)[^1].Code),
+    ];
 
     /// <summary>Every photograph of the firm's that is kept in file storage.</summary>
     private async Task<HashSet<string>> StoredFilesAsync(FirmId firmId, CancellationToken cancellationToken)
@@ -304,18 +353,26 @@ public sealed class DataReset : IDataReset
     }
 
     /// <summary>The ledgers the chart of accounts seeded, which a reset keeps.</summary>
-    private static string[] KeptLedgers(Firm firm) =>
+    /// <remarks>
+    /// Those of every tax system, not only the one the firm is under now: a firm that changed
+    /// from one to the other still has its first tax's heads posting to those accounts.
+    /// </remarks>
+    private static string[] KeptLedgers() =>
     [
         .. ChartOfAccountsTemplate.CommonLedgers.Select(ledger => ledger.Code),
-        .. ChartOfAccountsTemplate.TaxLedgersFor(firm.TaxRegime).Select(ledger => ledger.Code),
+        .. Enum.GetValues<TaxRegime>()
+            .SelectMany(ChartOfAccountsTemplate.TaxLedgersFor)
+            .Select(ledger => ledger.Code),
     ];
 
-    private static string TableOf(string sql)
-    {
-        string[] words = sql.Split((char[])[' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries);
-
-        return words.Length > 2 ? words[2] : sql;
-    }
+    /// <summary>The tax rates setup created, of every tax system as the ledgers are.</summary>
+    private static string[] KeptRates() =>
+    [
+        .. Enum.GetValues<TaxRegime>()
+            .SelectMany(ChartOfAccountsTemplate.TaxRatesFor)
+            .Select(rate => rate.Code)
+            .Distinct(),
+    ];
 
     /// <summary>Removes the groups the firm added, deepest first, keeping the seeded tree.</summary>
     /// <remarks>
@@ -356,4 +413,9 @@ public sealed class DataReset : IDataReset
             total += rows;
         }
     }
+
+    /// <summary>One statement of a reset.</summary>
+    /// <param name="Sql">What it runs.</param>
+    /// <param name="Kind">What it removes, as the person clearing it knows it; none where they would not.</param>
+    private sealed record Step(string Sql, string? Kind = null);
 }

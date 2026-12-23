@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMasterCursor } from '@/stores/settings';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { OpeningSideField } from '@/components/OpeningSideField';
 import { Modal } from '@/components/Modal';
 import { Field, NumberField, SelectField, TextField } from '@/components/Form';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -47,13 +48,15 @@ function useInvalidateLedgers(): () => Promise<void> {
   };
 }
 
-export function useAccountGroups(): ReturnType<
-  typeof useQuery<readonly AccountGroupSummary[], ApiError>
-> {
+export function useAccountGroups(
+  /** Off for somebody who may not read them, who would only be refused. */
+  enabled = true,
+): ReturnType<typeof useQuery<readonly AccountGroupSummary[], ApiError>> {
   return useQuery<readonly AccountGroupSummary[], ApiError>({
     queryKey: ['account-groups'],
     queryFn: listAccountGroups,
     staleTime: 60 * 1000,
+    enabled,
   });
 }
 
@@ -103,15 +106,16 @@ export function LedgerEditor({
           <Spinner /> {t('common.loading')}
         </p>
       ) : existing.isError ? (
-        <p className="alert-error">{existing.error.detail}</p>
+        <p role="alert" className="alert-error">
+          {existing.error.detail}
+        </p>
       ) : (
-        <>
-          <LedgerForm
-            existing={existing.data ?? null}
-            onClose={onClose}
-            {...(kind === undefined ? {} : { fixedKind: kind })}
-            {...(onSaved ? { onSaved } : {})}
-          />
+        <LedgerForm
+          existing={existing.data ?? null}
+          onClose={onClose}
+          {...(kind === undefined ? {} : { fixedKind: kind })}
+          {...(onSaved ? { onSaved } : {})}
+        >
           {/* An employee's photographs, once the employee exists to hang them on. */}
           {existing.data?.kind === LedgerKind.employee && (
             <EmployeePhotos
@@ -119,13 +123,13 @@ export function LedgerEditor({
               canEdit={can('accounting:ledger:edit')}
             />
           )}
-        </>
+        </LedgerForm>
       )}
     </Modal>
   );
 }
 
-/** An employee's photographs, beneath the form that edits the employee. */
+/** An employee's photographs, under the fields that describe them. */
 function EmployeePhotos({
   ledgerId,
   canEdit,
@@ -136,7 +140,7 @@ function EmployeePhotos({
   const { t } = useTranslation();
 
   return (
-    <section className="mt-4 space-y-2 border-t border-line pt-4">
+    <section className="space-y-2 border-t border-line pt-4">
       <h3 className="text-xs font-semibold tracking-wider text-ink-muted uppercase">
         {t('photos.title')}
       </h3>
@@ -162,11 +166,14 @@ function LedgerForm({
   onClose,
   fixedKind,
   onSaved,
+  children,
 }: {
   readonly existing: LedgerDetail | null;
   readonly onClose: () => void;
   readonly fixedKind?: number;
   readonly onSaved?: (ledger: LedgerDetail) => void;
+  /** Under the fields and above the buttons. */
+  readonly children?: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useTranslation();
   // A new record starts where Settings says - the employee or agent screen's, or the
@@ -273,7 +280,7 @@ function LedgerForm({
           {t('ledgerMaster.editedElsewhere', { name: existing.name })}
         </p>
         <div className="form-actions">
-          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose}>
             {t('common.close')}
           </button>
         </div>
@@ -293,8 +300,16 @@ function LedgerForm({
         if (canSave) save.mutate();
       }}
     >
-      {save.isError && <p className="alert-error">{save.error.detail}</p>}
-      {toggle.isError && <p className="alert-error">{toggle.error.detail}</p>}
+      {save.isError && (
+        <p role="alert" className="alert-error">
+          {save.error.detail}
+        </p>
+      )}
+      {toggle.isError && (
+        <p role="alert" className="alert-error">
+          {toggle.error.detail}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
@@ -356,17 +371,8 @@ function LedgerForm({
           value={opening}
           onChange={setOpening}
           min={0}
-          step="0.01"
         />
-        <SelectField<number>
-          label={t('ledgerMaster.openingSide')}
-          value={side}
-          onChange={setSide}
-          options={[
-            { value: EntrySide.debit, label: t('reports.debit') },
-            { value: EntrySide.credit, label: t('reports.credit') },
-          ]}
-        />
+        <OpeningSideField value={side} onChange={setSide} />
         {showContact && (
           <>
             <TextField
@@ -398,28 +404,26 @@ function LedgerForm({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-        {existing ? (
+      {children}
+
+      <div className="form-actions">
+        {existing && (
           <button
             type="button"
-            className="btn-ghost btn-sm text-red-600 dark:text-red-400"
+            className="btn-ghost me-auto text-red-600 dark:text-red-400"
             disabled={toggle.isPending}
             onClick={() => toggle.mutate()}
           >
             {existing.isActive ? t('ledgerMaster.withdraw') : t('ledgerMaster.restore')}
           </button>
-        ) : (
-          <span />
         )}
-        <div className="flex gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-          <button type="submit" className="btn-primary btn-sm" disabled={!canSave}>
-            {save.isPending && <Spinner />}
-            {save.isPending ? t('common.saving') : t('common.save')}
-          </button>
-        </div>
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <button type="submit" className="btn-primary" disabled={!canSave}>
+          {save.isPending && <Spinner />}
+          {save.isPending ? t('common.saving') : t('common.save')}
+        </button>
       </div>
     </form>
   );
@@ -478,7 +482,11 @@ export function GroupEditor({
           if (canSave) save.mutate();
         }}
       >
-        {save.isError && <p className="alert-error">{save.error.detail}</p>}
+        {save.isError && (
+          <p role="alert" className="alert-error">
+            {save.error.detail}
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
             label={t('ledgerMaster.groupName')}
@@ -526,10 +534,10 @@ export function GroupEditor({
           />
         </div>
         <div className="form-actions">
-          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="submit" className="btn-primary btn-sm" disabled={!canSave}>
+          <button type="submit" className="btn-primary" disabled={!canSave}>
             {save.isPending && <Spinner />}
             {save.isPending ? t('common.saving') : t('common.save')}
           </button>

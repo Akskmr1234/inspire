@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { MasterFrame, RowAction } from '@/components/MasterFrame';
+import { MasterFrame, RowAction, type MasterAction } from '@/components/MasterFrame';
 import { ArabicNameField } from '@/components/ArabicNameField';
 import {
   CheckField,
@@ -12,6 +12,7 @@ import {
   SelectField,
   TextField,
 } from '@/components/Form';
+import { OpeningSideField } from '@/components/OpeningSideField';
 import { SearchSelect } from '@/components/SearchSelect';
 import type { GridColumn } from '@/components/DataGrid';
 import {
@@ -32,8 +33,11 @@ import {
   useTerritories,
   type StateSummary,
 } from '@/lib/places';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ActiveBadge } from '@/components/StatusBadge';
-import type { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
+import { EntrySide, openingOwed } from '@/lib/ledgers';
+import { moneyAlways } from '@/lib/money';
 import {
   collect,
   maxLength,
@@ -42,12 +46,13 @@ import {
   required,
   useValidation,
 } from '@/lib/validation';
+import { useSession } from '@/stores/session';
 import { useSettings, useTaxOn, useMasterCursor } from '@/stores/settings';
 import {
-  savePrintSetup,
+  changePrintSetup,
   usePrintSetup,
+  usePrintSetupQuery,
   type CustomerPrint,
-  type PrintSetup,
 } from '@/lib/printing';
 
 /**
@@ -109,6 +114,7 @@ export function CustomersPage(): React.JSX.Element {
     },
     {
       key: 'mobile',
+      yields: 3,
       header: t('customers.mobile'),
       value: (row) => row.contact.mobileNumber ?? '',
     },
@@ -154,21 +160,29 @@ export function CustomersPage(): React.JSX.Element {
     },
     {
       key: 'creditDays',
+      yields: 1,
       header: t('customers.creditDays'),
       value: (row) => row.terms.creditDays ?? '',
       numeric: true,
     },
     {
       key: 'creditLimit',
+      yields: 2,
       header: t('customers.creditLimit'),
       value: (row) => row.terms.creditLimit ?? '',
       numeric: true,
+      // No limit is a blank, not a nought: a limit of nothing means cash only.
+      render: (row) =>
+        row.terms.creditLimit === null ? '' : moneyAlways(row.terms.creditLimit),
     },
     {
       key: 'openingBalance',
       header: t('customers.openingBalance'),
-      value: (row) => row.openingBalance,
+      // Below nought where they had paid in advance.
+      value: (row) => openingOwed(row.openingBalance, row.openingSide, EntrySide.debit),
       numeric: true,
+      render: (row) =>
+        moneyAlways(openingOwed(row.openingBalance, row.openingSide, EntrySide.debit)),
       hiddenByDefault: true,
     },
     {
@@ -224,13 +238,6 @@ export function CustomersPage(): React.JSX.Element {
         <span className="inline-flex gap-1.5">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() =>
-              navigate(`/accounting/ledger-statement?ledger=${row.customerId}`)
-            }
-          />
-          <RowAction
             label={row.isActive ? t('masters.withdraw') : t('masters.restore')}
             tone={row.isActive ? 'danger' : 'neutral'}
             disabled={busy}
@@ -241,6 +248,21 @@ export function CustomersPage(): React.JSX.Element {
             }
           />
         </span>
+      ),
+    },
+    {
+      key: 'statement',
+      header: '',
+      value: () => '',
+      requiredPermission: 'accounting:report:view',
+      render: (row) => (
+        <RowAction
+          label={t('ledgerMaster.statement')}
+          disabled={false}
+          onClick={() =>
+            navigate(`/accounting/ledger-statement?ledger=${row.customerId}`)
+          }
+        />
       ),
     },
   ];
@@ -257,6 +279,7 @@ export function CustomersPage(): React.JSX.Element {
 
   return (
     <MasterFrame<CustomerSummary>
+      right="sales:customer"
       title={t('nav.customers')}
       addTitle={t('masters.newCustomer')}
       editTitle={t('customers.edit')}
@@ -299,15 +322,25 @@ interface CustomerDraft {
   creditDays: string;
   creditLimit: string;
   openingBalance: string;
+  openingSide: number;
   sendsSms: boolean;
-  printTemplate: string;
-  printCopies: string;
-  printPreview: '' | 'yes' | 'no';
 }
+
+/** How a customer's documents print, as typed: blank where they follow the settings. */
+interface PrintDraft {
+  template: string;
+  copies: string;
+  preview: '' | 'yes' | 'no';
+}
+
+const printDraft = (print: CustomerPrint | undefined): PrintDraft => ({
+  template: print?.template ?? '',
+  copies: print?.copies ? String(print.copies) : '',
+  preview: print?.preview === true ? 'yes' : print?.preview === false ? 'no' : '',
+});
 
 function draftFrom(
   existing: CustomerSummary | undefined,
-  print: CustomerPrint | undefined,
   defaultCountry: string,
 ): CustomerDraft {
   const profile = existing?.profile;
@@ -341,15 +374,16 @@ function draftFrom(
         ? ''
         : String(existing.terms.creditLimit),
     openingBalance: existing ? String(existing.openingBalance) : '',
+    openingSide: existing?.openingSide ?? EntrySide.debit,
     sendsSms: profile?.sendsSms ?? false,
-    printTemplate: print?.template ?? '',
-    printCopies: print?.copies ? String(print.copies) : '',
-    printPreview: print?.preview === true ? 'yes' : print?.preview === false ? 'no' : '',
   };
 }
 
-/** The country most of a firm's customers are in, which a new one most likely is too. */
-function usualCountry(rows: readonly CustomerSummary[]): string {
+/**
+ * The country a new customer is most likely in: where most of the firm's customers are,
+ * and before any of them says, where the firm itself trades.
+ */
+function usualCountry(rows: readonly CustomerSummary[], firmCountry: string): string {
   const counts = new Map<string, number>();
 
   for (const row of rows) {
@@ -357,7 +391,7 @@ function usualCountry(rows: readonly CustomerSummary[]): string {
     if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
   }
 
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? firmCountry;
 }
 
 /** Scales a picture down to a small JPEG, which is all a customer card needs. */
@@ -406,7 +440,7 @@ function CustomerForm({
   rows,
   existing,
 }: {
-  readonly run: (action: () => Promise<void>) => void;
+  readonly run: (action: MasterAction) => void;
   readonly busy: boolean;
   readonly rows: readonly CustomerSummary[];
   readonly existing?: CustomerSummary;
@@ -419,7 +453,16 @@ function CustomerForm({
   const settings = useSettings();
   const regime = settings.taxRegime;
   const queryClient = useQueryClient();
-  const { setup: printSetup } = usePrintSetup();
+  // Kept with the firm's print settings, which take their own right to change.
+  const printSetup = usePrintSetupQuery();
+  const mayPrintApart = useSession((state) => state.can)('printing:template:edit');
+  const setsPrint = mayPrintApart && printSetup.data !== undefined;
+  // Only what is changed here: the rest shows, and stays, as it is saved for them.
+  const [print, setPrint] = useState<Partial<PrintDraft>>({});
+  const shownPrint: PrintDraft = {
+    ...printDraft(existing && printSetup.data?.customerPrint[existing.customerId]),
+    ...print,
+  };
   const countries = useCountries();
   const allStates = useStates();
   const areas = useTerritories(TerritoryKind.area);
@@ -437,11 +480,7 @@ function CustomerForm({
   );
 
   const [draft, setDraft] = useState<CustomerDraft>(() => ({
-    ...draftFrom(
-      existing,
-      existing ? printSetup.customerPrint[existing.customerId] : undefined,
-      usualCountry(rows),
-    ),
+    ...draftFrom(existing, usualCountry(rows, settings.country)),
     code: existing?.code ?? suggested,
   }));
 
@@ -482,7 +521,7 @@ function CustomerForm({
       openingBalance: numeric(values.openingBalance, t('customers.openingInvalid'), {
         min: 0,
       }),
-      printCopies: numeric(values.printCopies, t('customers.copiesInvalid'), {
+      printCopies: numeric(shownPrint.copies, t('customers.copiesInvalid'), {
         min: 1,
         integer: true,
       }),
@@ -502,31 +541,27 @@ function CustomerForm({
 
   // Saved with the firm's print setup, so every counter prints their documents alike.
   const savePrint = async (customerId: string): Promise<void> => {
-    const wanted: CustomerPrint = {
-      template: draft.printTemplate,
-      copies: draft.printCopies.trim() === '' ? null : Number(draft.printCopies),
-      preview: draft.printPreview === '' ? null : draft.printPreview === 'yes',
-    };
-    const current = printSetup.customerPrint[customerId];
-    const blank = !wanted.template && wanted.copies === null && wanted.preview === null;
+    if (Object.keys(print).length === 0) return;
 
-    if (
-      (blank && current === undefined) ||
-      (current !== undefined &&
-        current.template === wanted.template &&
-        current.copies === wanted.copies &&
-        current.preview === wanted.preview)
-    ) {
-      return;
-    }
+    await changePrintSetup(queryClient, (setup) => {
+      const { [customerId]: saved, ...others } = setup.customerPrint;
+      const wanted: PrintDraft = { ...printDraft(saved), ...print };
+      const copies = wanted.copies.trim();
+      const follows = !wanted.template && copies === '' && wanted.preview === '';
 
-    const customerPrint = { ...printSetup.customerPrint };
-    if (blank) delete customerPrint[customerId];
-    else customerPrint[customerId] = wanted;
-
-    const next: PrintSetup = { ...printSetup, customerPrint };
-    await savePrintSetup(next);
-    void queryClient.invalidateQueries({ queryKey: ['print-setup'] });
+      return {
+        customerPrint: follows
+          ? others
+          : {
+              ...others,
+              [customerId]: {
+                template: wanted.template,
+                copies: copies === '' ? null : Number(copies),
+                preview: wanted.preview === '' ? null : wanted.preview === 'yes',
+              },
+            },
+      };
+    });
   };
 
   const savePhoto = async (customerId: string): Promise<void> => {
@@ -590,6 +625,7 @@ function CustomerForm({
           taxDetails,
           profile,
           openingBalance,
+          openingSide: draft.openingSide,
         });
 
         await savePrint(existing.customerId);
@@ -607,12 +643,21 @@ function CustomerForm({
         taxDetails,
         profile,
         openingBalance,
+        openingSide: draft.openingSide,
       });
 
-      if (created?.customerId) {
-        await savePrint(created.customerId);
-        await savePhoto(created.customerId);
-      }
+      const { customerId } = created;
+      const extras = await Promise.allSettled([
+        savePrint(customerId),
+        savePhoto(customerId),
+      ]);
+      const refused = extras.find((extra) => extra.status === 'rejected');
+
+      // The customer is there all the same. Kept open over this, the window would add
+      // them a second time.
+      return refused
+        ? t('customers.extrasNotSaved', { reason: failureText(refused.reason) })
+        : undefined;
     });
   };
 
@@ -871,18 +916,30 @@ function CustomerForm({
           value={draft.openingBalance}
           onChange={(value) => set('openingBalance', value)}
           error={errors['openingBalance']}
-          placeholder="0.00"
+          placeholder={moneyAlways(0)}
+        />
+
+        <OpeningSideField
+          value={draft.openingSide}
+          onChange={(side) => set('openingSide', side)}
         />
 
         <Section title={t('customers.sectionPrint')} />
 
+        {printSetup.isError && (
+          <div className="col-span-full">
+            <LoadFailed query={printSetup} />
+          </div>
+        )}
+
         <SelectField
           label={t('settings.customerInvoiceTemplate')}
-          value={draft.printTemplate}
-          onChange={(value) => set('printTemplate', value)}
+          disabled={!setsPrint}
+          value={shownPrint.template}
+          onChange={(template) => setPrint({ ...print, template })}
           options={[
             { value: '', label: t('printing.followSettings') },
-            ...printSetup.templates.map((template) => ({
+            ...(printSetup.data?.templates ?? []).map((template) => ({
               value: template.id,
               label: `${template.name} (${template.paper})`,
             })),
@@ -891,18 +948,20 @@ function CustomerForm({
 
         <NumberField
           label={t('customers.printCopies')}
+          disabled={!setsPrint}
           min={1}
           step="1"
-          value={draft.printCopies}
-          onChange={(value) => set('printCopies', value)}
+          value={shownPrint.copies}
+          onChange={(copies) => setPrint({ ...print, copies })}
           error={errors['printCopies']}
           placeholder={t('printing.followSettings')}
         />
 
         <SelectField<'' | 'yes' | 'no'>
           label={t('customers.printPreview')}
-          value={draft.printPreview}
-          onChange={(value) => set('printPreview', value)}
+          disabled={!setsPrint}
+          value={shownPrint.preview}
+          onChange={(preview) => setPrint({ ...print, preview })}
           options={[
             { value: '', label: t('printing.followSettings') },
             { value: 'yes', label: t('customers.previewFirst') },
@@ -954,7 +1013,7 @@ function CustomerForm({
             {shownPhoto && (
               <button
                 type="button"
-                className="btn-ghost btn-sm text-red-600"
+                className="btn-ghost btn-sm text-red-600 dark:text-red-400"
                 onClick={() => setPhoto(null)}
               >
                 {t('customers.removePhoto')}

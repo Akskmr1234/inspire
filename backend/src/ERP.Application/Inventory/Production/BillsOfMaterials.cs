@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Results;
@@ -175,6 +176,7 @@ public sealed class BillOfMaterialsHandlers
     private readonly IProductRepository _products;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICostVisibility _costs;
 
     /// <summary>Initialises a new instance of the <see cref="BillOfMaterialsHandlers"/> class.</summary>
     /// <param name="bills">The bill repository.</param>
@@ -182,18 +184,21 @@ public sealed class BillOfMaterialsHandlers
     /// <param name="products">The product repository.</param>
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="costs">Whether the caller may see what the materials cost.</param>
     public BillOfMaterialsHandlers(
         IBillOfMaterialsRepository bills,
         IBillOfMaterialsReader reader,
         IProductRepository products,
         ITenantContext tenantContext,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ICostVisibility costs)
     {
         _bills = bills;
         _reader = reader;
         _products = products;
         _tenantContext = tenantContext;
         _unitOfWork = unitOfWork;
+        _costs = costs;
     }
 
     /// <inheritdoc />
@@ -312,9 +317,18 @@ public sealed class BillOfMaterialsHandlers
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return _tenantContext.FirmId is not { } firmId
-            ? Result.Failure<IReadOnlyList<BillOfMaterialsSummary>>(NoFirm())
-            : Result.Success(await _reader.ListAsync(firmId, request.IncludeInactive, cancellationToken));
+        if (_tenantContext.FirmId is not { } firmId)
+        {
+            return Result.Failure<IReadOnlyList<BillOfMaterialsSummary>>(NoFirm());
+        }
+
+        IReadOnlyList<BillOfMaterialsSummary> bills = await _reader.ListAsync(
+            firmId, request.IncludeInactive, cancellationToken);
+
+        return Result.Success<IReadOnlyList<BillOfMaterialsSummary>>(
+            await _costs.SeesCostAsync(cancellationToken)
+                ? bills
+                : [.. bills.Select(bill => bill with { EstimatedCost = 0m })]);
     }
 
     /// <inheritdoc />
@@ -332,9 +346,18 @@ public sealed class BillOfMaterialsHandlers
         BillOfMaterialsDetail? found = await _reader.FindAsync(
             firmId, BillOfMaterialsId.From(request.BillOfMaterialsId), cancellationToken);
 
-        return found is null
-            ? Result.Failure<BillOfMaterialsDetail>(NotFound())
-            : Result.Success(found);
+        if (found is null)
+        {
+            return Result.Failure<BillOfMaterialsDetail>(NotFound());
+        }
+
+        return Result.Success(await _costs.SeesCostAsync(cancellationToken)
+            ? found
+            : found with
+            {
+                Summary = found.Summary with { EstimatedCost = 0m },
+                Components = [.. found.Components.Select(component => component with { UnitCost = 0m })],
+            });
     }
 
     private static Error NoFirm() =>

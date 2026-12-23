@@ -35,6 +35,7 @@ public sealed class StockPositionReader : IStockPositionReader
                 group.Key.WarehouseId,
                 group.Key.BatchId,
                 Quantity = group.Sum(entry => entry.Quantity),
+                Value = group.Sum(entry => entry.Value.Amount),
             })
             .Where(position => position.Quantity != 0m)
             .ToListAsync(cancellationToken);
@@ -45,6 +46,7 @@ public sealed class StockPositionReader : IStockPositionReader
             .Take(1)
             .ToListAsync(cancellationToken);
         string currency = currencies.Count > 0 ? currencies[0].Code : string.Empty;
+        int places = currencies.FirstOrDefault().DecimalPlaces;
 
         if (positions.Count == 0)
         {
@@ -77,10 +79,19 @@ public sealed class StockPositionReader : IStockPositionReader
             costs[(row.ProductId, row.WarehouseId)] = row.BalanceAverageCost;
         }
 
+        // A batch stands at what was paid for it, which is what a sale out of it costs: the
+        // product's average would value a dear lot and a cheap one alike, and the two would
+        // not come to what the books hold.
+        decimal CostOf(ProductId product, WarehouseId warehouse, BatchId? batch, decimal quantity, decimal value) =>
+            batch is not null && quantity > 0m
+                ? decimal.Round(value / quantity, StockBalance.CostScale, MidpointRounding.AwayFromZero)
+                : costs.GetValueOrDefault((product, warehouse));
+
         Lookups names = await LookupsAsync(
             firmId,
             [.. positions.Select(position => position.ProductId).Distinct()],
             [.. positions.Select(position => position.BatchId).OfType<BatchId>().Distinct()],
+            places,
             cancellationToken);
 
         List<StockPositionRow> rows = [];
@@ -94,7 +105,12 @@ public sealed class StockPositionReader : IStockPositionReader
                     position.WarehouseId,
                     position.BatchId,
                     position.Quantity,
-                    costs.GetValueOrDefault((position.ProductId, position.WarehouseId)),
+                    CostOf(
+                        position.ProductId,
+                        position.WarehouseId,
+                        position.BatchId,
+                        position.Quantity,
+                        position.Value),
                     receivedOn: null,
                     asOn));
             }
@@ -129,7 +145,12 @@ public sealed class StockPositionReader : IStockPositionReader
 
             foreach (var position in positions.Where(position => position.Quantity > 0m))
             {
-                decimal cost = costs.GetValueOrDefault((position.ProductId, position.WarehouseId));
+                decimal cost = CostOf(
+                    position.ProductId,
+                    position.WarehouseId,
+                    position.BatchId,
+                    position.Quantity,
+                    position.Value);
                 List<(DateOnly Date, decimal Quantity)> newestFirst = byPosition.GetValueOrDefault(
                     (position.ProductId, position.WarehouseId, position.BatchId)) ?? [];
 
@@ -261,6 +282,7 @@ public sealed class StockPositionReader : IStockPositionReader
         FirmId firmId,
         List<ProductId> productIds,
         List<BatchId> batchIds,
+        int places,
         CancellationToken cancellationToken)
     {
         var products = await _context.Products.AsNoTracking()
@@ -317,7 +339,8 @@ public sealed class StockPositionReader : IStockPositionReader
                     row.Name,
                     row.BranchId?.Value,
                     row.BranchId is { } branch ? branches.GetValueOrDefault(branch, string.Empty) : string.Empty)),
-            batches.ToDictionary(batch => batch.Id, batch => (batch.Number, batch.ExpiresOn)));
+            batches.ToDictionary(batch => batch.Id, batch => (batch.Number, batch.ExpiresOn)),
+            places);
     }
 
     private sealed record ProductName(string Code, string Name, string Category, string Brand, string Unit);
@@ -328,7 +351,8 @@ public sealed class StockPositionReader : IStockPositionReader
     private sealed record Lookups(
         Dictionary<ProductId, ProductName> Products,
         Dictionary<WarehouseId, GodownName> Godowns,
-        Dictionary<BatchId, (string Number, DateOnly? ExpiresOn)> Batches)
+        Dictionary<BatchId, (string Number, DateOnly? ExpiresOn)> Batches,
+        int Places)
     {
         public StockPositionRow Row(
             ProductId productId,
@@ -362,7 +386,7 @@ public sealed class StockPositionReader : IStockPositionReader
                 product.Unit,
                 quantity,
                 cost,
-                decimal.Round(quantity * cost, 2, MidpointRounding.AwayFromZero),
+                decimal.Round(quantity * cost, Places, MidpointRounding.AwayFromZero),
                 receivedOn,
                 receivedOn is { } date ? asOn.DayNumber - date.DayNumber : null);
         }

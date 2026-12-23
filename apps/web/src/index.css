@@ -96,8 +96,11 @@
 
   --font-sans:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Codes and figures. It has no Arabic letters, and a typewriter's Arabic, each letter
+     the same width, is close to unreadable - so those come from the Arabic face. */
   --font-mono:
-    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    'JetBrains Mono Variable', 'Noto Sans Arabic Variable', ui-monospace, SFMono-Regular,
+    Menlo, Consolas, monospace;
 
   /* Arabic needs a font stack that actually has the glyphs, and a slightly
      larger size: at the same point size Arabic script reads smaller than Latin
@@ -279,7 +282,8 @@
     --app-line-strong: oklch(0.845 0.012 260);
     --app-ink: oklch(0.2 0.024 260);
     --app-ink-muted: oklch(0.48 0.022 260);
-    --app-ink-subtle: oklch(0.62 0.018 260);
+    /* The faintest ink that is still text: 4.5:1 or better on every surface here. */
+    --app-ink-subtle: oklch(0.53 0.02 260);
 
     /* The header, sidebar and any floating panel sit on a translucent version of
        the surface with a blur behind them, so content scrolling underneath is
@@ -332,7 +336,7 @@
     --app-line-strong: oklch(0.355 0.027 264);
     --app-ink: oklch(0.97 0.005 264);
     --app-ink-muted: oklch(0.75 0.018 264);
-    --app-ink-subtle: oklch(0.62 0.02 264);
+    --app-ink-subtle: oklch(0.66 0.02 264);
 
     --app-glass: oklch(0.195 0.022 264 / 0.85);
 
@@ -372,6 +376,41 @@
 
   html[dir='rtl'] body {
     font-family: var(--font-arabic);
+  }
+
+  /*
+    Records keyed in English, on a screen that reads right to left.
+
+    Set in the page's direction, whatever has no letters of its own to go by moves to
+    the wrong side: -200.13 is drawn 200.13-, a company's full stop goes before its
+    name, @admin becomes admin@, and a date swaps its ends. So a cell, a field and a
+    figure each take their direction from what they hold, first letter first, and
+    anything with no letters - a figure, a date - reads left to right as it always
+    does. Arabic is not affected: its first letter is Arabic.
+
+    The side things are aligned to stays with the page. `start` and `end` would follow
+    the text instead, and a column of names would be ragged at both edges - so in this
+    direction they are the sides themselves: see the two utilities by the same names.
+  */
+  html[dir='rtl'],
+  [dir='rtl'] :is(input, textarea, select) {
+    text-align: right;
+  }
+
+  [dir='rtl']
+    :is(td, dd, input, textarea, select, option, .tabular-nums, .font-mono, .bidi-text) {
+    unicode-bidi: plaintext;
+  }
+
+  /* It is not inherited, so a name in a box of its own inside the cell - under a tree's
+     arrow, over its code - and the hint inside an empty field are each told as well. */
+  [dir='rtl'] :is(td, dd, .bidi-text) :is(span, div, p, a, button, b, strong, small),
+  [dir='rtl'] ::placeholder {
+    unicode-bidi: plaintext;
+  }
+
+  [dir='rtl'] [dir='ltr'] {
+    text-align: left;
   }
 
   body {
@@ -565,7 +604,7 @@
     rather than squeezing it into a column a word wide beside them.
   */
   .page-header {
-    @apply flex flex-wrap items-start justify-between gap-x-4 gap-y-3;
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-3;
   }
 
   /*
@@ -607,27 +646,9 @@
     box-shadow: 0 -6px 16px -8px rgb(15 23 42 / 0.18);
   }
 
-  /*
-    The two halves of a document's arithmetic, kept on one right edge.
-
-    A line table ends in a narrow column of row actions, so the money column stops
-    eighty pixels short of the table's edge — and the totals underneath, which are
-    the sum of exactly that column, were flush with the table instead. Two columns
-    of figures, one directly under the other, disagreeing by eighty pixels: the
-    reader's eye runs down the Net column and falls off the end of it.
-
-    These are a pair. The gutter is the action column's width, so the totals land on
-    the money above them; change one and change the other, or they part company
-    again. The trailing header is end-aligned like its cells rather than left at the
-    browser's centred default, so a caption put there later lands where the column
-    reads.
-  */
+  /* Where a line is taken off: the button and no more, the rest being the product's. */
   .line-action-column {
-    @apply w-20 text-end;
-  }
-
-  .line-totals {
-    @apply pe-20;
+    @apply w-14 text-end;
   }
 
   /*
@@ -649,6 +670,12 @@
     @apply w-full text-sm;
   }
 
+  /* Captioned as every list and report is, so a table does not change its voice
+     between the list of bills and the lines of one. */
+  .line-table thead th {
+    @apply text-[11px] font-semibold tracking-wider text-ink-muted uppercase;
+  }
+
   /* Clear of the header and the totals row held over the lines, when a line is
      scrolled to: a scanned one, or one just added. */
   .line-table tbody tr {
@@ -657,6 +684,39 @@
 
   .line-number-column {
     @apply w-10;
+  }
+
+  /*
+    A line's product, and the boxes its figures are typed into, by the room the lines
+    have rather than by the window: beside the menu a small laptop has a good deal less
+    than its width, and at the roomier sizes the total ran off the card. The product, a
+    count and a percentage give way; a price keeps room for the last digit of
+    1234567.50, which is not a figure to be read with its end cut off.
+  */
+  .line-product {
+    @apply min-w-40 sm:w-[30%];
+  }
+
+  .field-input-sm.line-count {
+    @apply w-20;
+  }
+
+  .field-input-sm.line-amount {
+    @apply w-24;
+  }
+
+  .field-input-sm.line-price {
+    @apply w-28;
+  }
+
+  @container lines (width >= 72rem) {
+    .line-product {
+      @apply min-w-64;
+    }
+
+    .field-input-sm.line-count {
+      @apply w-24;
+    }
   }
 
   /*
@@ -678,14 +738,144 @@
   }
 
   /*
+    The boxes along the top of a document: who, when, how they pay, the number, the
+    warehouse, the scan box.
+
+    Each takes a share of the row in twenty-fourths, not a column of an even grid. Eight
+    even columns cut the year off the date and the name off the warehouse at a laptop's
+    width, while the number beside them had room to spare. The shares still line the rows
+    up under one another, a row short of its full width is stretched over it, and the scan
+    box takes all that its row has left. They go by the window's own width, which beside
+    the menu is a good deal less than the screen's.
+  */
+  .invoice-fields {
+    --fields-gap: 0.625rem;
+    @apply flex flex-wrap items-start;
+    gap: 0.75rem var(--fields-gap);
+  }
+
+  .invoice-fields > * {
+    --share: 12;
+    min-width: 0;
+    /* A twentieth of a pixel under its share, so rounding never pushes the last box of
+       a full row onto the next. */
+    flex: 1 1
+      calc((100% + var(--fields-gap)) * var(--share) / 24 - var(--fields-gap) - 0.05px);
+  }
+
+  .invoice-fields > :is(.invoice-party, .invoice-scan) {
+    --share: 24;
+  }
+
+  @container (width >= 40rem) {
+    .invoice-fields > * {
+      --share: 6;
+      max-width: calc((100% + var(--fields-gap)) * var(--share) / 16 - var(--fields-gap));
+    }
+
+    .invoice-fields > .invoice-party {
+      --share: 12;
+    }
+
+    .invoice-fields > .invoice-scan {
+      --share: 6;
+      flex-grow: 100;
+      max-width: none;
+    }
+  }
+
+  @container (width >= 62rem) {
+    .invoice-fields > * {
+      --share: 3;
+    }
+
+    .invoice-fields > .invoice-party {
+      --share: 6;
+    }
+
+    .invoice-fields > .invoice-pick {
+      --share: 4;
+    }
+
+    /* As wide as its digits and its calendar, or the year loses its end. */
+    .invoice-fields > :has(input[type='date']) {
+      --share: 3.5;
+    }
+
+    .invoice-fields > .invoice-scan {
+      --share: 4;
+    }
+  }
+
+  /*
+    The cards at the foot of an invoice, by the room they have beside the menu: in one
+    row where each can hold its figures, two and two where they cannot, and one under
+    another on a phone. Of three, the last - the bill - takes the whole second row
+    rather than half of it and a hole.
+  */
+  .invoice-foot {
+    @apply grid gap-3;
+  }
+
+  @container foot (width >= 40rem) {
+    .invoice-foot {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .invoice-foot[data-cards='3'] > :last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container foot (width >= 45rem) {
+    .invoice-foot[data-cards='2'] {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+
+    .invoice-foot[data-cards='3'] {
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+
+    .invoice-foot[data-cards='3'] > :last-child {
+      grid-column: auto;
+    }
+  }
+
+  @container foot (width >= 60rem) {
+    .invoice-foot[data-cards='4'] {
+      grid-template-columns:
+        minmax(0, 0.85fr) minmax(0, 1.15fr) minmax(0, 1.1fr)
+        minmax(0, 1fr);
+    }
+  }
+
+  /* A caption beside its box rather than over it, in line with the charges under it. */
+  .field.field-beside {
+    @apply flex-row items-center gap-2;
+  }
+
+  .field.field-beside > .field-label {
+    @apply mb-0 min-w-20 flex-1 text-sm font-normal text-ink;
+  }
+
+  .field.field-beside > :not(.field-label) {
+    @apply w-36 min-w-0;
+  }
+
+  /*
     The invoice's own fields, a size smaller on a short screen: the boxes, the buttons
     joined to them, and the gap under each caption. Here rather than on each control,
     because the pickers, the date and the scan box are drawn by components shared
     with every other form, which keep their full height.
   */
   @media (width >= 64rem) and (height < 56rem) {
+    .invoice-fields {
+      row-gap: 0.5rem;
+    }
+
     .invoice-fields .field-input {
-      @apply min-h-9 py-1.5;
+      @apply min-h-9;
+      padding-block: calc(0.375rem - var(--tall-line, 0rem));
     }
 
     .invoice-fields :is(.btn-primary, .btn-secondary, .btn-ghost) {
@@ -698,17 +888,18 @@
   }
 
   /*
-    No arrows in an invoice's figure boxes. They step a quantity by one and a rate by
-    one whole unit - nobody's way of entering either - and they took a third of a
-    narrow box and covered the figure in it on hover. The arrow keys still step.
+    No arrows in a box a figure is typed into, on any screen. They step a quantity by
+    one and a rate by one whole unit - nobody's way of entering either - and they took
+    a third of a narrow box, kept its figure off the edge the others are lined up on,
+    and covered it on hover. The arrow keys still step.
   */
-  .invoice-window input[type='number'] {
+  input[type='number'] {
     appearance: textfield;
     -moz-appearance: textfield;
   }
 
-  .invoice-window input[type='number']::-webkit-inner-spin-button,
-  .invoice-window input[type='number']::-webkit-outer-spin-button {
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
@@ -720,6 +911,30 @@
   */
   .filter-bar {
     @apply rounded-xl border border-line bg-surface-2 px-3 py-2.5 sm:px-4;
+  }
+
+  /* A report's filters on one side and its views on the other, one under the other once
+     they no longer fit on a line. */
+  .filter-row {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+
+  /* The choice between ways of looking at one report: a pill per view, the chosen one
+     raised. */
+  .view-switch {
+    @apply ms-auto inline-flex max-w-full flex-wrap items-center gap-0.5
+           rounded-xl border border-line bg-surface-3 p-1 max-sm:ms-0 max-sm:w-full;
+  }
+
+  .view-switch-option {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1
+           text-xs font-semibold whitespace-nowrap text-ink-muted transition
+           hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-500/40
+           max-sm:min-h-9 max-sm:flex-1;
+
+    &.is-chosen {
+      @apply bg-surface text-ink shadow-xs;
+    }
   }
 
   .page-title {
@@ -746,8 +961,10 @@
     @apply truncate text-sm font-semibold tracking-tight text-ink sm:text-base;
   }
 
+  /* Has what the title leaves, and no more: when there is not room for both it is this
+     that is cut, not the name of the screen. */
   .topbar-subtitle {
-    @apply truncate text-xs text-ink-muted;
+    @apply truncate text-xs text-ink-muted sm:flex-1 sm:basis-0;
   }
 
   /*
@@ -810,9 +1027,14 @@
     @apply mb-3 break-inside-avoid;
   }
 
-  /* A table of its own, the payment types' say, spans every column. */
+  /* A table of its own, the payment types' say, spans every column. The columns above
+     end without the margin of the box at their foot, so it keeps its own distance. */
   .settings-group-wide {
     column-span: all;
+  }
+
+  .settings-group-wide:not(:first-child) {
+    @apply mt-3;
   }
 
   /* The group's heading on a band of the surface below it, with the theme's colour as
@@ -873,6 +1095,11 @@
     @apply grid items-start gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3;
   }
 
+  /* A tick box is shorter than the field beside it, and stands level with its middle. */
+  :is(.form-grid, .form-grid-3) > .field:has(> .field-check) {
+    @apply self-center;
+  }
+
   /*
     A screen's own filters, in a card of their own above the list.
 
@@ -916,6 +1143,12 @@
 
   .modal-fullscreen .modal-body .form-actions {
     @apply fixed inset-x-0 bottom-0 m-0;
+  }
+
+  /* A bar that also says why something was refused is taller, and the content under it
+     can still be scrolled clear. */
+  .modal-fullscreen .modal-body:has(.form-actions [role='alert']) {
+    @apply pb-44;
   }
 
   .divider {
@@ -984,12 +1217,57 @@
 
   .field-input {
     @apply min-h-10;
+    padding-block: calc(0.5rem - var(--tall-line, 0rem));
   }
 
   /* The same control at grid density, for the line-item tables where a full-height
      input would double the height of every row. */
   .field-input-sm {
-    @apply min-h-8 rounded-lg px-2.5 py-1;
+    @apply min-h-8 rounded-lg px-2.5;
+    padding-block: calc(0.25rem - var(--tall-line, 0rem));
+  }
+
+  /* Among the buttons along a form's foot - why a bill is cancelled, who a job is
+     billed to - a box is as tall as the buttons it stands beside. */
+  .form-actions .field-input-sm {
+    @apply min-h-10 rounded-xl px-3;
+  }
+
+  /*
+    Arabic needs a taller line than Latin does: a mark over a letter and the tail under
+    one reach past a line this tight, and a box cuts off whatever reaches past its line.
+    What the line gains at either side comes off the room above and below it - every rule
+    that sets that room takes it away - so the box, and where its words stand, are the
+    same in both languages.
+  */
+  [dir='rtl'] :is(.field-input, .field-input-sm):not(textarea) {
+    --tall-line: calc(0.85em - 0.625rem);
+    /* As the utilities read it too, so a box that asks for smaller words keeps the line. */
+    --tw-leading: 1.7;
+    line-height: 1.7;
+  }
+
+  /* So do words cut short with an ellipsis; see the utility of the same name, below.
+     Those cut after some lines keep their tails in a sliver of room under the last. */
+  [dir='rtl'] :is(.truncate, .topbar-title, .topbar-subtitle) {
+    min-width: 0;
+  }
+
+  [dir='rtl'] [class*='line-clamp-'] {
+    padding-bottom: 0.15em;
+    margin-bottom: -0.15em;
+  }
+
+  /* Nor does the arrow of a box with suggestions push its figure out of line with the
+     boxes above and below it: the list still opens as it is typed into. */
+  input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+
+  /* The browser keeps 24px clear between a date and its calendar button, which in a box
+     of a dozen to a window is the year. */
+  :is(.field-input, .field-input-sm)::-webkit-calendar-picker-indicator {
+    margin-inline-start: 0.25rem;
   }
 
   /* Custom SVG dropdown chevron for select elements, styled identically to SearchSelect. */
@@ -1035,6 +1313,16 @@
       appearance: base-select;
     }
 
+    /* Drawn this way, its words start at the top of the box rather than the middle, and
+       run on to a second line that the box has no room for. */
+    select:is(.field-input, .field-input-sm):not([multiple], [size]) {
+      align-content: center;
+      white-space: nowrap;
+      /* Cut off short of the chevron, not under it. */
+      overflow: clip;
+      overflow-clip-margin: content-box;
+    }
+
     /* The box keeps its own chevron, drawn as before. */
     select:is(.field-input, .field-input-sm)::picker-icon {
       display: none;
@@ -1044,6 +1332,7 @@
       @apply rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-float;
       margin-block: 0.375rem;
       max-block-size: min(20rem, 60dvh);
+      white-space: normal;
       overflow-y: auto;
       overscroll-behavior: contain;
       transition:
@@ -1111,6 +1400,43 @@
            hover:bg-amber-50 focus:border-amber-500 focus:bg-amber-50 focus:ring-4 focus:ring-amber-400/30
            dark:border-amber-500/70 dark:bg-amber-500/10 dark:hover:bg-amber-500/10
            dark:focus:bg-amber-500/10;
+  }
+
+  /* Its hint in the letters of every other one, which are narrower: whole in the box of
+     a small laptop. */
+  .field-barcode::placeholder {
+    font-family: var(--font-sans);
+    letter-spacing: normal;
+  }
+
+  .scan-field {
+    container: scan / inline-size;
+  }
+
+  /* What the last scan found, at the end of the caption's line. Where the box is one of
+     a row there is no room for it there, and it is said in full under the box, over
+     whatever is below for the moment it shows. */
+  .scan-notice {
+    @apply pointer-events-none absolute truncate text-xs leading-4 font-medium text-brand-700
+           dark:text-brand-300;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0.875rem;
+    max-width: 65%;
+  }
+
+  .scan-notice-refused {
+    @apply text-red-700 dark:text-red-300;
+  }
+
+  @container scan (width < 28rem) {
+    .scan-notice {
+      @apply overflow-visible rounded-lg border border-line bg-surface px-2.5 py-1.5
+             whitespace-normal shadow-float;
+      inset-block-start: calc(100% + 0.25rem);
+      inset-inline-end: 0;
+      width: max-content;
+      max-width: min(20rem, 80vw);
+    }
   }
 
   /* A box the form has something to say about. Red border, red focus ring — never a
@@ -1262,7 +1588,7 @@
   .cell-link {
     @apply inline-flex items-center rounded font-mono text-brand-700 underline-offset-2
            hover:underline dark:text-brand-100
-           max-sm:min-h-9 max-sm:text-sm;
+           max-sm:-my-2 max-sm:min-h-9 max-sm:text-sm;
   }
 
   /* A square button holding a single glyph. Sized to the 40px minimum that makes a
@@ -1332,6 +1658,13 @@
            dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200;
   }
 
+  /* One notice is enough where the screen, or the window over it, already says that it
+     could not be read. See `ReadTrouble`. */
+  body:not(:has([role='dialog'])):has(.load-failed) .read-trouble,
+  body:has([role='dialog'] .load-failed) .read-trouble {
+    display: none !important;
+  }
+
   .alert-success {
     @apply border-emerald-200 bg-emerald-50 text-emerald-800
            dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200;
@@ -1345,6 +1678,13 @@
   .alert-info {
     @apply border-sky-200 bg-sky-50 text-sky-800
            dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200;
+  }
+
+  /* What a long page says once something is saved, or refused. It stays under the top bar
+     however far down the page has been scrolled; at the page's head it was out of sight
+     of whoever had just pressed Save. */
+  .page-notice {
+    @apply sticky top-16 z-20 space-y-2 rounded-xl bg-canvas shadow-raised empty:hidden;
   }
 
   /* ======================================================================
@@ -1442,6 +1782,14 @@
 
   .table tbody td {
     @apply px-3 py-2 text-ink;
+  }
+
+  /* A list has up to a dozen columns and a laptop to fit them on, so its cells stand a
+     little closer than a report's until there is room to spread. */
+  @media (max-width: 95.99rem) {
+    .grid-table :is(thead th, tbody td) {
+      @apply px-2.5;
+    }
   }
 
   .table tbody tr {
@@ -1811,8 +2159,11 @@
   sentence case rather than shouted in capitals, and figures in the text face with
   even-width digits rather than the typewriter one. A key on a keyboard is still set
   as a key. Outside any layer, so it wins over the utilities a screen wrote inline.
+
+  Not a bill shown before it is printed: that is the paper as it will come out, and in
+  the screen's own faces it was another one.
 */
-.modal-body .uppercase {
+.modal-body .uppercase:not(.printed-document, .printed-document *) {
   text-transform: none;
   letter-spacing: normal;
 }
@@ -1822,7 +2173,11 @@
   color: var(--color-ink);
 }
 
-.modal-body :is(.font-mono:not(kbd), .cell-numeric, .figure) {
+.modal-body
+  :is(.font-mono:not(kbd), .cell-numeric, .figure):not(
+    .printed-document,
+    .printed-document *
+  ) {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
@@ -1836,12 +2191,22 @@
     display: block !important;
   }
 
+  /* The white around the paper is on every page of a long bill, not only over its first
+     line and under its last: a printer cannot reach the edge of a sheet. */
   .print-root .printed-document {
     break-after: page;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   .print-root .printed-document:last-child {
     break-after: auto;
+  }
+
+  /* Draft or cancelled, across every sheet the document runs to: something fixed is
+     printed again on each of its pages. */
+  .print-root .printed-watermark {
+    position: fixed;
   }
 
   /* Ink is white and text is black whatever the reader had on screen. Overriding
@@ -1894,6 +2259,22 @@
     }
   }
 
+  @page arabic {
+    @bottom-right {
+      content: none;
+    }
+
+    @bottom-left {
+      content: 'صفحة ' counter(page) ' من ' counter(pages);
+      font-size: 8pt;
+      color: #4b5563;
+    }
+  }
+
+  :lang(ar) body:not(:has(> .print-root)) {
+    page: arabic;
+  }
+
   html,
   body {
     background: #fff !important;
@@ -1914,9 +2295,46 @@
     display: block !important;
   }
 
+  .print-firm {
+    margin-bottom: 2pt;
+    font-size: 11pt;
+    font-weight: 700;
+  }
+
+  /* The boxes are for choosing; what they are set to is in words under the title. */
+  .filter-bar {
+    display: none !important;
+  }
+
+  /* The strip a tab stands in; the title says which of them this is. */
+  [role='tablist'] {
+    display: none !important;
+  }
+
+  .print-scope {
+    font-size: 9pt;
+    color: var(--app-ink-muted);
+  }
+
+  /* The margins are the sheet's own; the room the screen leaves around and between its
+     boxes is wanted for the figures. */
+  main {
+    padding: 0 !important;
+  }
+
+  .page > :not(:last-child) {
+    margin-block-end: 8pt !important;
+  }
+
+  .page > :has(+ .print-scope) {
+    margin-block-end: 2pt !important;
+  }
+
   /* A scroll container has to become an ordinary block or it prints one screenful
      and silently drops the other forty columns. */
   .table-wrap,
+  .card,
+  .panel,
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-auto {
@@ -1930,8 +2348,10 @@
     display: table-header-group;
   }
 
+  /* Once, under the last row: at the foot of every sheet the total of the whole report
+     read as that of the rows above it. */
   tfoot {
-    display: table-footer-group;
+    display: table-row-group;
   }
 
   th,
@@ -1939,10 +2359,105 @@
     position: static !important;
   }
 
-  tr,
-  .card,
-  .panel {
+  /* Not a box or a row with a table in it: a long one was kept whole by leaving the rest
+     of the sheet before it empty. */
+  :is(tr, .card, .panel, li):not(:has(table)) {
     break-inside: avoid;
+  }
+
+  /*
+    Set close and small, as a printed table is, with no column holding out for room:
+    what runs past the edge of a sheet is not there to be scrolled to.
+  */
+  .table {
+    min-width: 0 !important;
+    font-size: 8.5pt;
+  }
+
+  .table :is(th, td) {
+    min-width: 0 !important;
+    padding: 2.5pt 4pt !important;
+  }
+
+  /* Nor keeping the width it has on screen: six columns of figures at that left the words
+     between them one to a line. */
+  .table thead th {
+    width: auto !important;
+    font-size: 7.5pt;
+    white-space: normal !important;
+  }
+
+  .table-wrap {
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  /* More columns than that go across the sheet the long way. */
+  @page wide {
+    size: landscape;
+  }
+
+  @page arabic-wide {
+    size: landscape;
+
+    @bottom-right {
+      content: none;
+    }
+
+    @bottom-left {
+      content: 'صفحة ' counter(page) ' من ' counter(pages);
+      font-size: 8pt;
+      color: #4b5563;
+    }
+  }
+
+  body:has(main thead tr:first-child > :nth-child(8 of :not(.no-print))):not(
+      :has(> .print-root, > .modal-layer)
+    ),
+  body:has(> .modal-layer thead tr:first-child > :nth-child(8 of :not(.no-print))):not(
+      :has(> .print-root)
+    ) {
+    page: wide;
+
+    &:lang(ar) {
+      page: arabic-wide;
+    }
+  }
+
+  /*
+    A window open over the page is what the reader is looking at, so it is what prints:
+    all of it, once. Fixed in front of a list, it came out on every sheet the list ran
+    to and was cut off at the foot of each. Of two, the one on top.
+  */
+  body:has(> :is(.modal-layer, .invoice-window)) > #root,
+  body > .modal-layer:has(~ .modal-layer),
+  body > .invoice-window:has(~ .modal-layer) {
+    display: none !important;
+  }
+
+  .modal-layer,
+  .modal-layer > [role='dialog'],
+  .modal-body,
+  .modal-body > div,
+  .invoice-window,
+  .invoice-window > div {
+    position: static !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+
+  .modal-layer,
+  .modal-layer > [role='dialog'] {
+    display: block !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .modal-layer .form-actions {
+    display: none !important;
   }
 
   /* A statement's own heading should start a sheet, not sit in the gutter of the
@@ -1963,14 +2478,17 @@
   }
 
   .card,
-  .panel,
-  .table-wrap {
+  .panel {
     border-color: #d1d5db !important;
   }
 
-  /* Controls do not print. The date fields are the exception and are kept: a
-     trial balance with no period on it is a page of figures nobody can file. */
-  button,
+  /*
+    Controls do not print. What a cell says does, whatever pressing it opens: every list
+    of invoices came out with no invoice numbers on it, and a customer's line on the
+    receivables was an empty rule. Nor is a sortable column heading a control here - it
+    is the label the figures under it need.
+  */
+  button:not(.cell-link, .print-text, th button),
   .btn,
   .btn-primary,
   .btn-secondary,
@@ -1980,15 +2498,8 @@
     display: none !important;
   }
 
-  /*
-    A sortable column heading is a button — that is what makes it reachable from
-    the keyboard — so the rule above printed every list in the application with an
-    empty grey band where its headings should be: a customer master on paper as
-    three unlabelled columns of text. The heading is not a control the reader can
-    press; it is the label the figures under it need.
-  */
-  th button {
-    display: inline-flex !important;
+  :is(main, .modal-layer) :is(a, .cell-link, .print-text) {
+    color: inherit !important;
   }
 
   /* The caret beside it is a control's state, and means nothing on a sheet. */
@@ -1996,19 +2507,47 @@
     display: none !important;
   }
 
+  /* A box keeps its place under its caption, and its edge goes light: with no room inside
+     it, what a job card says was printed over the names of what it says. */
   input,
-  select {
-    border: 0 !important;
-    padding: 0 !important;
+  select,
+  textarea {
+    border-color: #d1d5db !important;
     background: transparent !important;
     color: #000 !important;
     font-weight: 600;
+  }
+
+  /* In a table it is a figure like those above and below it. */
+  td :is(input, select, textarea) {
+    border: 0 !important;
+    padding: 0 !important;
   }
 
   /* A URL after every link is noise in a report — these are app routes, useless
      on paper. */
   a[href]::after {
     content: none !important;
+  }
+}
+
+/* Printed in its own colours, where a browser would leave the background out. */
+@utility print-color-exact {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* The sides themselves on a right-to-left page, where a cell takes its direction from
+   its text and `start` would follow it to the other edge of the column. */
+@utility text-start {
+  &:where([dir='rtl'] *) {
+    text-align: right;
+  }
+}
+
+@utility text-end {
+  &:where([dir='rtl'] *) {
+    text-align: left;
   }
 }
 
@@ -2022,6 +2561,18 @@
 }
 
 @layer utilities {
+  /*
+    Words cut short at the end of their line are cut there and nowhere else. `hidden`
+    cuts at all four sides, and in Arabic that took the marks over the line and the
+    tails under it as well.
+  */
+  @supports (overflow: clip) {
+    [dir='rtl'] :is(.truncate, .topbar-title, .topbar-subtitle) {
+      overflow-x: clip;
+      overflow-y: visible;
+    }
+  }
+
   /*
     The caption inside the box: a field's label sits in the top corner of the box it
     names, small and quiet, with the value under it - one rounded box per field,
@@ -2061,6 +2612,20 @@
     pointer-events: none;
   }
 
+  /* Many to a row along the top of a document, the boxes give their words what they can
+     of their width. */
+  .invoice-fields .field-label {
+    inset-inline: calc(0.625rem + 1px);
+  }
+
+  .invoice-fields .field-input:not([class*='ps-']) {
+    padding-inline-start: 0.625rem;
+  }
+
+  .invoice-fields .field-input:not([class*='pe-'], select) {
+    padding-inline-end: 0.625rem;
+  }
+
   /* The field the caption is lifted onto is what it is placed against. */
   :has(
     > .field-label + .field-input,
@@ -2083,8 +2648,8 @@
   .field-label + * > :first-child > :first-child > .field-input:first-child,
   .field-label + * > svg:first-child + .field-input {
     min-height: 3.25rem;
-    padding-top: 1.5rem;
-    padding-bottom: 0.375rem;
+    padding-top: calc(1.5rem - var(--tall-line, 0rem));
+    padding-bottom: calc(0.375rem - var(--tall-line, 0rem));
   }
 
   /*
@@ -2093,7 +2658,8 @@
   */
   :has(
       > .field > .field-label + .field-input,
-      > .field > .field-label + * > .field-input:first-child
+      > .field > .field-label + * > .field-input:first-child,
+      > .field > .field-label + * > svg:first-child + .field-input
     )
     > :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-danger):not(.btn-sm, .btn-xs) {
     min-height: 3.25rem;
@@ -2114,8 +2680,8 @@
       .field-label + * > :first-child > :first-child > .field-input:first-child
     ) {
     min-height: 2.75rem;
-    padding-top: 1.25rem;
-    padding-bottom: 0.25rem;
+    padding-top: calc(1.25rem - var(--tall-line, 0rem));
+    padding-bottom: calc(0.25rem - var(--tall-line, 0rem));
   }
 
   .settings-group-body .field-label {
@@ -2178,7 +2744,7 @@
     }
 
     .line-table tbody tr {
-      @apply mb-2 rounded-xl border border-line bg-surface-2 p-2;
+      @apply relative mb-2 rounded-xl border border-line bg-surface-2 p-2;
       /* The border on the row itself; the hairline between rows would draw twice. */
       border-top-width: 1px;
     }
@@ -2212,7 +2778,7 @@
     }
 
     .line-table tbody td {
-      @apply grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-2 px-0 py-1;
+      @apply grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-x-2 gap-y-0 px-0 py-1;
       min-width: 0;
     }
 
@@ -2228,7 +2794,22 @@
       /* In the face of the captions, not of the cell: a figure's cell is set in
          the monospaced face, and its caption came out in it too. */
       font-family: var(--font-sans);
+      /* Beside everything in the cell: what follows the first item stays under it,
+         rather than starting again below the caption. */
+      grid-row: 1 / span 12;
       @apply text-xs font-medium text-ink-muted;
+    }
+
+    /* Nor does a caption stand over nothing, before a product is chosen. */
+    .line-table tbody td[data-label]:empty {
+      @apply hidden;
+    }
+
+    /* Nor over a box that is waiting for its product. The box is still there to take
+       the cursor, and shows itself when it does. */
+    .line-table tbody td:has([data-concealed]):not(:focus-within) {
+      @apply absolute size-px overflow-hidden p-0;
+      clip-path: inset(50%);
     }
 
     /* The cells that caption nothing sit whole, not in two halves. */
@@ -2257,11 +2838,6 @@
 
     .line-action-column {
       @apply w-auto;
-    }
-
-    /* Nothing to keep clear of: the action column is a row of its own down here. */
-    .line-totals {
-      @apply pe-0;
     }
   }
 

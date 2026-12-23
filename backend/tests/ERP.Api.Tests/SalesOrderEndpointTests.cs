@@ -60,6 +60,112 @@ public sealed class SalesOrderEndpointTests
     }
 
     [Fact]
+    public async Task A_draft_is_corrected_and_keeps_its_number()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        OrderFixtures fixtures = await ArrangeAsync(client);
+
+        Guid orderId = await EnterAsync(client, fixtures, 10m, 50m, 5m);
+
+        SalesOrderDetail before = (await client.GetFromJsonAsync<SalesOrderDetail>(
+            $"{Orders}/{orderId}"))!;
+
+        HttpResponseMessage corrected = await client.PutAsJsonAsync(
+            $"{Orders}/{orderId}",
+            new
+            {
+                Date = Today,
+                CustomerLedgerId = fixtures.CustomerId,
+                fixtures.WarehouseId,
+                ExpectedOn = Today.AddDays(3),
+                ReferenceNumber = "BY-PHONE",
+                Narration = "Two more, at the new price",
+                Lines = new[]
+                {
+                    new { fixtures.ProductId, Quantity = 12m, Rate = 40m, TaxPercentage = 5m, Discount = 30m },
+                    new { fixtures.ProductId, Quantity = 1m, Rate = 10m, TaxPercentage = 0m, Discount = 0m },
+                },
+            });
+
+        corrected.StatusCode.ShouldBe(
+            HttpStatusCode.OK, await corrected.Content.ReadAsStringAsync());
+
+        SalesOrderResponse header =
+            (await corrected.Content.ReadFromJsonAsync<SalesOrderResponse>())!;
+
+        // 12 at 40 less 30, and 1 at 10: 460, with 5% on the first line's 450.
+        header.Number.ShouldBe(before.Header.Number);
+        header.Status.ShouldBe(SalesOrderStatus.Draft);
+        header.Taxable.ShouldBe(460m);
+        header.Tax.ShouldBe(22.5m);
+
+        SalesOrderDetail after = (await client.GetFromJsonAsync<SalesOrderDetail>(
+            $"{Orders}/{orderId}"))!;
+
+        after.ExpectedOn.ShouldBe(Today.AddDays(3));
+        after.ReferenceNumber.ShouldBe("BY-PHONE");
+        after.Narration.ShouldBe("Two more, at the new price");
+        after.Lines.Select(line => line.Quantity).ShouldBe([12m, 1m]);
+        after.Lines.Select(line => line.LineNumber).ShouldBe([1, 2]);
+        after.Lines[0].Discount.ShouldBe(30m);
+
+        // And it goes on as any draft does.
+        (await client.PostAsJsonAsync($"{Orders}/{orderId}/confirm", new { }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_confirmed_order_is_not_corrected()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        OrderFixtures fixtures = await ArrangeAsync(client);
+
+        Guid orderId = await ConfirmedAsync(client, fixtures, 10m, 50m, 0m);
+
+        HttpResponseMessage refused = await client.PutAsJsonAsync(
+            $"{Orders}/{orderId}", Order(fixtures, 4m, 50m, 0m));
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("SalesOrder.NotEditable");
+
+        SalesOrderDetail detail = (await client.GetFromJsonAsync<SalesOrderDetail>(
+            $"{Orders}/{orderId}"))!;
+
+        detail.Lines.ShouldHaveSingleItem().Quantity.ShouldBe(10m);
+    }
+
+    [Fact]
+    public async Task A_correction_that_is_refused_leaves_the_draft_as_it_was()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        OrderFixtures fixtures = await ArrangeAsync(client);
+
+        Guid orderId = await EnterAsync(client, fixtures, 10m, 50m);
+
+        // The discount is more than the line it comes off, found after the old lines went.
+        HttpResponseMessage refused = await client.PutAsJsonAsync(
+            $"{Orders}/{orderId}",
+            new
+            {
+                Date = Today,
+                CustomerLedgerId = fixtures.CustomerId,
+                fixtures.WarehouseId,
+                Lines = new[]
+                {
+                    new { fixtures.ProductId, Quantity = 1m, Rate = 10m, TaxPercentage = 0m, Discount = 11m },
+                },
+            });
+
+        refused.IsSuccessStatusCode.ShouldBeFalse();
+
+        SalesOrderDetail detail = (await client.GetFromJsonAsync<SalesOrderDetail>(
+            $"{Orders}/{orderId}"))!;
+
+        detail.Lines.ShouldHaveSingleItem().Quantity.ShouldBe(10m);
+        detail.ExpectedOn.ShouldBe(Today.AddDays(7));
+    }
+
+    [Fact]
     public async Task A_draft_cannot_be_converted_until_it_is_confirmed()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();

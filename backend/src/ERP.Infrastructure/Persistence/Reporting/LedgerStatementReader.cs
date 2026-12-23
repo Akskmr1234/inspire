@@ -26,7 +26,25 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
         FirmId firmId,
         DateOnly from,
         DateOnly to,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await ReadAsync(ledgerId, firmId, from, to, cashOnly: false, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<LedgerStatementData?> ReadCashAsync(
+        LedgerId ledgerId,
+        FirmId firmId,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default) =>
+        await ReadAsync(ledgerId, firmId, from, to, cashOnly: true, cancellationToken);
+
+    private async Task<LedgerStatementData?> ReadAsync(
+        LedgerId ledgerId,
+        FirmId firmId,
+        DateOnly from,
+        DateOnly to,
+        bool cashOnly,
+        CancellationToken cancellationToken)
     {
         var ledger = await _context.Ledgers
             .Where(l => l.Id == ledgerId && l.FirmId == firmId)
@@ -50,35 +68,59 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
         }
 
         // The balance brought forward: the ledger's stored opening position plus
-        // every posting dated before the period.
-        decimal priorPostings = await _context.VoucherLines
-            .Where(line => line.LedgerId == ledgerId)
-            .Join(
-                _context.Vouchers.Where(v =>
-                    v.FirmId == firmId && v.Status == VoucherStatus.Posted && v.Date < from),
-                line => line.VoucherId,
-                voucher => voucher.Id,
-                (line, voucher) => line)
-            .SumAsync(
-                line => line.Side == EntrySide.Debit
-                    ? line.BaseAmount.Amount
-                    : -line.BaseAmount.Amount,
-                cancellationToken);
+        // every posting dated before the period. A list of the postings that moved cash
+        // is not a statement of the account, so it brings nothing forward.
+        decimal openingBalance = 0m;
 
-        decimal storedOpening = ledger.OpeningBalanceSide == EntrySide.Debit
-            ? ledger.OpeningBalance
-            : -ledger.OpeningBalance;
+        if (!cashOnly)
+        {
+            decimal priorPostings = await _context.VoucherLines
+                .Where(line => line.LedgerId == ledgerId)
+                .Join(
+                    _context.Vouchers.Where(v =>
+                        v.FirmId == firmId && v.Status == VoucherStatus.Posted && v.Date < from),
+                    line => line.VoucherId,
+                    voucher => voucher.Id,
+                    (line, voucher) => line)
+                .SumAsync(
+                    line => line.Side == EntrySide.Debit
+                        ? line.BaseAmount.Amount
+                        : -line.BaseAmount.Amount,
+                    cancellationToken);
+
+            decimal storedOpening = ledger.OpeningBalanceSide == EntrySide.Debit
+                ? ledger.OpeningBalance
+                : -ledger.OpeningBalance;
+
+            openingBalance = storedOpening + priorPostings;
+        }
+
+        IQueryable<Voucher> vouchers = _context.Vouchers.Where(v =>
+            v.FirmId == firmId
+            && v.Status == VoucherStatus.Posted
+            && v.Date >= from
+            && v.Date <= to);
+
+        if (cashOnly)
+        {
+            // The same rule the cash flow statement counts by: a voucher with a line on
+            // any cash or bank account. See CashFlowReader.
+            IQueryable<LedgerId> cashLedgers = _context.Ledgers
+                .Where(l =>
+                    l.FirmId == firmId
+                    && (l.Kind == LedgerKind.Cash || l.Kind == LedgerKind.Bank))
+                .Select(l => l.Id);
+
+            vouchers = vouchers.Where(v => _context.VoucherLines.Any(line =>
+                line.VoucherId == v.Id && cashLedgers.Contains(line.LedgerId)));
+        }
 
         // The postings themselves, joined to their voucher for the date, number, and
         // narration fallback.
         var postings = await _context.VoucherLines
             .Where(line => line.LedgerId == ledgerId)
             .Join(
-                _context.Vouchers.Where(v =>
-                    v.FirmId == firmId
-                    && v.Status == VoucherStatus.Posted
-                    && v.Date >= from
-                    && v.Date <= to),
+                vouchers,
                 line => line.VoucherId,
                 voucher => voucher.Id,
                 (line, voucher) => new
@@ -160,7 +202,7 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
             ledger.Code,
             ledger.Name,
             ledger.GroupName,
-            storedOpening + priorPostings,
+            openingBalance,
             result);
     }
 }

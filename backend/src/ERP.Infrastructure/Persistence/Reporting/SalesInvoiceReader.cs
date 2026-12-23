@@ -56,11 +56,13 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
             return PagedResult.Empty<SalesInvoiceSummary>(page, pageSize);
         }
 
-        // Newest first, and the number breaks a tie: several documents share a date on
-        // any busy day, and a list whose order changed between one page and the next
-        // would show the same row twice and skip another.
+        // Newest first, the last entered of a day at its top. The number breaks a tie: a
+        // list whose order changed between one page and the next would show the same row
+        // twice and skip another. It is not what orders the day, being text: number 10000
+        // comes before number 9999.
         List<SalesInvoiceId> ids = await matching
             .OrderByDescending(invoice => invoice.Date)
+            .ThenByDescending(invoice => invoice.CreatedAtUtc)
             .ThenByDescending(invoice => invoice.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -108,7 +110,7 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
         return new PagedResult<SalesInvoiceSummary>(rows, page, pageSize, total);
     }
 
-    private static IQueryable<SalesInvoice> Narrow(
+    private IQueryable<SalesInvoice> Narrow(
         IQueryable<SalesInvoice> invoices,
         SalesInvoiceFilter filter)
     {
@@ -142,16 +144,19 @@ public sealed class SalesInvoiceReader : ISalesInvoiceReader
             invoices = invoices.Where(invoice => invoice.CreatedBy == enteredBy);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        // Every word has to be somewhere on the document, as the pickers on the screens ask it.
+        foreach (string word in (filter.Search ?? string.Empty).Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            string term = filter.Search.Trim();
+            string term = $"%{word}%";
 
             invoices = invoices.Where(invoice =>
-                EF.Functions.ILike(invoice.Number, $"%{term}%")
-                || (invoice.ReferenceNumber != null
-                    && EF.Functions.ILike(invoice.ReferenceNumber, $"%{term}%"))
-                || (invoice.BillingName != null
-                    && EF.Functions.ILike(invoice.BillingName, $"%{term}%")));
+                EF.Functions.ILike(invoice.Number, term)
+                || (invoice.ReferenceNumber != null && EF.Functions.ILike(invoice.ReferenceNumber, term))
+                || (invoice.BillingName != null && EF.Functions.ILike(invoice.BillingName, term))
+                || _context.Ledgers.Any(ledger =>
+                    ledger.Id == invoice.CustomerLedgerId
+                    && (EF.Functions.ILike(ledger.Name, term) || EF.Functions.ILike(ledger.Code, term))));
         }
 
         return invoices;

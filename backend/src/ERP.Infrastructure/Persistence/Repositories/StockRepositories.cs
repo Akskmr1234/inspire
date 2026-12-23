@@ -1,7 +1,10 @@
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Platform.Approvals;
+using ERP.Domain.Accounting;
 using ERP.Domain.Inventory;
 using ERP.Domain.Platform;
+using ERP.Domain.Purchase;
+using ERP.Domain.Sales;
 using ERP.Domain.Service;
 using ERP.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +28,28 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
             .Include(document => document.Lines)
             .ThenInclude(line => line.Serials)
             .FirstOrDefaultAsync(document => document.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<ProductId, decimal>> AwaitingBillAsync(
+        FirmId firmId,
+        StockDocumentType type,
+        LedgerId partyLedgerId,
+        string orderNumber,
+        CancellationToken cancellationToken = default) =>
+        await _context.StockDocuments
+            .Where(note => note.FirmId == firmId
+                && note.Type == type
+                && note.PartyLedgerId == partyLedgerId
+                && note.ReferenceNumber == orderNumber
+                && note.Status == StockDocumentStatus.Posted
+                && !_context.SalesInvoices.Any(invoice => invoice.DeliveryNoteId == note.Id
+                    && invoice.Status != SalesInvoiceStatus.Cancelled)
+                && !_context.PurchaseInvoices.Any(invoice => invoice.ReceiptNoteId == note.Id
+                    && invoice.Status != PurchaseInvoiceStatus.Cancelled))
+            .SelectMany(note => note.Lines)
+            .GroupBy(line => line.ProductId)
+            .Select(lines => new { Product = lines.Key, Quantity = lines.Sum(line => line.Quantity) })
+            .ToDictionaryAsync(moved => moved.Product, moved => moved.Quantity, cancellationToken);
 
     /// <inheritdoc />
     public void Add(StockDocument document) => _context.StockDocuments.Add(document);
@@ -416,6 +441,31 @@ public sealed class SerialNumberRepository : ISerialNumberRepository
             .ToListAsync(cancellationToken);
 
         return serials.ToDictionary(serial => serial.Id);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(ProductId Product, BatchId? Batch), int>>
+        CountOnShelfAsync(
+            FirmId firmId,
+            WarehouseId warehouseId,
+            IReadOnlyCollection<ProductId> productIds,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(productIds);
+
+        // The two states SerialNumber.IsAvailable names, spelt out for the database.
+        var counted = await _context.SerialNumbers
+            .Where(serial =>
+                serial.FirmId == firmId
+                && serial.WarehouseId == warehouseId
+                && productIds.Contains(serial.ProductId)
+                && (serial.Status == SerialStatus.InStock
+                    || serial.Status == SerialStatus.ReturnedFromCustomer))
+            .GroupBy(serial => new { serial.ProductId, serial.BatchId })
+            .Select(group => new { group.Key.ProductId, group.Key.BatchId, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+
+        return counted.ToDictionary(row => (row.ProductId, row.BatchId), row => row.Count);
     }
 
     /// <inheritdoc />

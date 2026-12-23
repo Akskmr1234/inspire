@@ -53,6 +53,22 @@ public sealed class FirmEndpointTests
     }
 
     [Fact]
+    public async Task A_firm_keeps_its_books_in_a_currency_that_exists()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string code = $"C{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+
+        foreach (string currency in new[] { "XYZ", "RUP", "Q", string.Empty })
+        {
+            HttpResponseMessage refused = await admin.PostAsJsonAsync(
+                Firms, new SaveFirmRequest(code, "No such money", null, currency, null));
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, currency);
+        }
+
+        (await admin.GetFromJsonAsync<List<FirmSummary>>(Firms))!.ShouldNotContain(firm => firm.Code == code);
+    }
+
+    [Fact]
     public async Task Two_firms_cannot_share_a_code()
     {
         HttpClient admin = await _factory.CreateAuthenticatedClientAsync();

@@ -64,10 +64,22 @@ public sealed record PurchaseInvoiceChargeInput(Guid LedgerId, decimal Amount);
 /// <param name="PaymentReference">The payment's own reference: a transfer's transaction ID.</param>
 /// <param name="PaidInFull">Pays the whole total, whatever it comes to, in place of an amount.</param>
 /// <param name="OnlinePaymentType">How an online payment was made.</param>
+/// <param name="Post">
+/// Post it as soon as it is saved, in the same transaction, so a purchase the books refuse
+/// leaves no draft behind. Ignored on a correction, which says so itself.
+/// </param>
+/// <param name="PurchaseOrderId">
+/// The order the purchase was loaded from. What the purchase carries comes off what the order
+/// still has outstanding. Ignored on a correction, which keeps the order it already names.
+/// </param>
+/// <param name="ReceiptNoteId">
+/// The receipt note the purchase was loaded from. The goods came with the note, so posting
+/// pays for them and moves nothing. Ignored on a correction, as the order is.
+/// </param>
 /// <remarks>
-/// A draft, and only a draft. Nothing moves until it is posted, which is a command of its
-/// own - so a purchase can be corrected while it is being keyed off the supplier's
-/// document, and a mistyped rate costs a correction rather than a cancellation.
+/// A draft unless asked otherwise. Nothing moves until it is posted - so a purchase can be
+/// corrected while it is being keyed off the supplier's document, and a mistyped rate costs
+/// a correction rather than a cancellation.
 /// </remarks>
 public sealed record CreatePurchaseInvoiceCommand(
     DateOnly Date,
@@ -86,7 +98,10 @@ public sealed record CreatePurchaseInvoiceCommand(
     Guid? PaidFromLedgerId = null,
     string? PaymentReference = null,
     bool PaidInFull = false,
-    string? OnlinePaymentType = null) : ICommand<PurchaseInvoiceResponse>, ITransactional;
+    string? OnlinePaymentType = null,
+    bool Post = false,
+    Guid? PurchaseOrderId = null,
+    Guid? ReceiptNoteId = null) : ICommand<PurchaseInvoiceResponse>, ITransactional;
 
 /// <summary>A purchase as it now stands.</summary>
 /// <param name="PurchaseInvoiceId">The document.</param>
@@ -152,6 +167,17 @@ public sealed class CreatePurchaseInvoiceCommandValidator
             .NotEmpty()
             .When(c => c.SupplierInvoiceDate is not null)
             .WithMessage("A supplier invoice date needs the number it belongs to.");
+
+        // Goods going back take nothing off an order, and are billed by no note.
+        RuleFor(c => c.PurchaseOrderId)
+            .Null()
+            .When(c => c.Kind == PurchaseDocumentKind.Return)
+            .WithMessage("A return is not raised from an order.");
+
+        RuleFor(c => c.ReceiptNoteId)
+            .Null()
+            .When(c => c.Kind == PurchaseDocumentKind.Return)
+            .WithMessage("A return is not raised from a receipt note.");
 
         RuleFor(c => c.Lines)
             .NotEmpty()

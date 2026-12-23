@@ -333,7 +333,7 @@ public sealed class StockBalance : AggregateRoot<StockBalanceId>, IFirmScoped, I
             occurredAtUtc,
             removed => Error.BusinessRule(
                 "StockBalance.ReceiptConsumed",
-                $"Only {Quantity} of the {removed} received is still on hand, so the "
+                $"Only {Quantity:0.######} of the {removed:0.######} received is still on hand, so the "
                 + "receipt can no longer be reversed. Post an adjustment instead."),
             Error.BusinessRule(
                 "StockBalance.ReversalBelowZero",

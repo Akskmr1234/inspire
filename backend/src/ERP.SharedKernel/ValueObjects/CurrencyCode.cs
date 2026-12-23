@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using ERP.SharedKernel.Results;
 
@@ -70,6 +71,18 @@ public readonly record struct CurrencyCode
         ["UYW"] = 4,
     };
 
+    /// <summary>The money in use under ISO 4217: not its codes for funds, metals or testing.</summary>
+    private static readonly FrozenSet<string> InUse = (
+        "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD "
+        + "CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD "
+        + "GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT "
+        + "LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR "
+        + "NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP "
+        + "STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD "
+        + "XCG XOF XPF YER ZAR ZMW ZWG")
+        .Split(' ')
+        .ToFrozenSet(StringComparer.Ordinal);
+
     private CurrencyCode(string code) => Code = code;
 
     /// <summary>Gets the upper-case ISO 4217 alpha-3 code.</summary>
@@ -82,6 +95,12 @@ public readonly record struct CurrencyCode
     public int DecimalPlaces => Code is not null && NonStandardScales.TryGetValue(Code, out int places)
         ? places
         : 2;
+
+    /// <summary>
+    /// Gets a value indicating whether the code is of money somewhere in use, rather than
+    /// three letters somebody typed. Asked where a currency is chosen for good.
+    /// </summary>
+    public bool IsInUse => Code is not null && InUse.Contains(Code);
 
     /// <summary>
     /// Gets a value indicating whether this instance holds an actual currency

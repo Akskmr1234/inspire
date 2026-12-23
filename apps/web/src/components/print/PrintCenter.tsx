@@ -7,9 +7,13 @@ import {
   profileFor,
   templateFor,
   usePrintSetup,
+  withFirm,
+  type PrintKind,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { useFirmDetails } from '@/lib/myFirm';
+import { shortcutFor, shortcutProps } from '@/lib/shortcuts';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { useSettings } from '@/stores/settings';
 import { PAPER, PrintedDocument } from '@/components/print/PrintedDocument';
@@ -32,16 +36,21 @@ interface Run {
  */
 export function PrintCenter({
   document,
+  kind = document.type,
   onDone,
 }: {
   readonly document: PrintableDocument;
+  /** Whose print settings it takes, where not those of its own kind of document. */
+  readonly kind?: PrintKind;
   /** Called after an automatic print, when the settings say not to preview. */
   readonly onDone?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const { setup, loading } = usePrintSetup();
+  const { setup, loading: readingSetup } = usePrintSetup();
+  const { details: firm, loading: readingFirm } = useFirmDetails();
+  const loading = readingSetup || readingFirm;
   const gulfMode = useSettings((state) => state.gulfMode);
-  const profile = profileFor(setup, document.type, document.mode);
+  const profile = profileFor(setup, kind, document.mode);
 
   // A customer with print settings of their own gets them on the first run.
   const own = document.customerId ? setup.customerPrint[document.customerId] : undefined;
@@ -107,7 +116,7 @@ export function PrintCenter({
           <select
             value={firstTemplate.id}
             onChange={(event) => setTemplateId(event.target.value)}
-            className="field-input-sm"
+            className="field-input"
           >
             {setup.templates.map((template) => (
               <option key={template.id} value={template.id}>
@@ -127,7 +136,7 @@ export function PrintCenter({
             onChange={(event) =>
               setCopies(Math.min(10, Math.max(1, Number(event.target.value) || 1)))
             }
-            className="field-input-sm w-20"
+            className="field-input w-20"
           />
         </label>
 
@@ -166,7 +175,13 @@ export function PrintCenter({
               })}
             </span>
           )}
-          <button type="button" onClick={printNow} className="btn-primary btn-sm">
+          <button
+            type="button"
+            onClick={printNow}
+            {...shortcutProps('print')}
+            title={shortcutFor('print')}
+            className="btn-primary btn-sm"
+          >
             <IconPrinter className="size-4" />
             {t('printing.print')}
           </button>
@@ -177,7 +192,7 @@ export function PrintCenter({
         <FitToWidth>
           <PrintedDocument
             document={document}
-            template={firstTemplate}
+            template={withFirm(firstTemplate, firm)}
             bilingual={bilingual}
           />
         </FitToWidth>
@@ -191,7 +206,7 @@ export function PrintCenter({
               <PrintedDocument
                 key={index}
                 document={document}
-                template={run.template}
+                template={withFirm(run.template, firm)}
                 bilingual={bilingual}
                 copyLabel={
                   setup.copyLabels && run.copies > 1

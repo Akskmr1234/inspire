@@ -45,6 +45,7 @@ public sealed class PurchaseOrderReader : IPurchaseOrderReader
 
         List<PurchaseOrderId> ids = await matching
             .OrderByDescending(order => order.Date)
+            .ThenByDescending(order => order.CreatedAtUtc)
             .ThenByDescending(order => order.Number)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -72,7 +73,7 @@ public sealed class PurchaseOrderReader : IPurchaseOrderReader
         return new PagedResult<PurchaseOrderSummary>(rows, page, pageSize, total);
     }
 
-    private static IQueryable<PurchaseOrder> Narrow(
+    private IQueryable<PurchaseOrder> Narrow(
         IQueryable<PurchaseOrder> orders,
         PurchaseOrderFilter filter)
     {
@@ -96,14 +97,18 @@ public sealed class PurchaseOrderReader : IPurchaseOrderReader
             orders = orders.Where(order => order.SupplierLedgerId == supplier);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        // Every word has to be somewhere on the document, as the pickers on the screens ask it.
+        foreach (string word in (filter.Search ?? string.Empty).Split(
+            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            string term = filter.Search.Trim();
+            string term = $"%{word}%";
 
             orders = orders.Where(order =>
-                EF.Functions.ILike(order.Number, $"%{term}%")
-                || (order.ReferenceNumber != null
-                    && EF.Functions.ILike(order.ReferenceNumber, $"%{term}%")));
+                EF.Functions.ILike(order.Number, term)
+                || (order.ReferenceNumber != null && EF.Functions.ILike(order.ReferenceNumber, term))
+                || _context.Ledgers.Any(ledger =>
+                    ledger.Id == order.SupplierLedgerId
+                    && (EF.Functions.ILike(ledger.Name, term) || EF.Functions.ILike(ledger.Code, term))));
         }
 
         // What a buyer asks for: confirmed orders with something still owed, which is the

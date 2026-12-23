@@ -20,11 +20,16 @@ const loaders: Array<() => Promise<unknown>> = [];
  * stock reports share their column definitions, and brands and categories are the
  * same master with a different noun — so requiring a default export per screen
  * would mean splitting files that belong together.
+ *
+ * The screen's own type is read from the export named, and only that one. Inferring its
+ * props from the module at large took them from whichever export the compiler met first,
+ * so an unrelated import elsewhere could break the build of a screen nobody had touched.
  */
-export function lazyScreen<TProps extends object, TName extends string>(
-  load: () => Promise<Record<TName, ComponentType<TProps>>>,
-  name: TName,
-): React.LazyExoticComponent<ComponentType<TProps>> {
+export function lazyScreen<
+  TName extends string,
+  // As React's own `lazy` asks for it: a screen may take any props, or none.
+  TModule extends Readonly<Record<TName, ComponentType<any>>>,
+>(load: () => Promise<TModule>, name: TName): React.LazyExoticComponent<TModule[TName]> {
   loaders.push(load);
   return lazy(() => load().then((module) => ({ default: module[name] })));
 }

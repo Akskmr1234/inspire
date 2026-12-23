@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using ERP.Application.Inventory.Products;
+using ERP.Domain.Inventory;
 
 namespace ERP.Api.Tests;
 
@@ -333,6 +334,25 @@ public sealed class ProductEndpointTests
     }
 
     [Fact]
+    public async Task A_new_product_starts_with_its_tracking_and_a_service_is_refused_one()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        Fixtures fixtures = await Fixtures.CreateAsync(client);
+
+        HttpResponseMessage phone = await PostTrackedAsync(client, fixtures, "Phone", ItemType.Stock);
+        phone.StatusCode.ShouldBe(HttpStatusCode.Created, await phone.Content.ReadAsStringAsync());
+
+        ProductDetail saved = await ReadAsync(client, await phone.Content.ReadFromJsonAsync<Guid>());
+        saved.TracksBatches.ShouldBeTrue();
+        saved.TracksSerialNumbers.ShouldBeTrue();
+
+        // Refused whole, rather than saved without what was asked for it.
+        HttpResponseMessage repair = await PostTrackedAsync(client, fixtures, "Repair", ItemType.Service);
+        repair.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ListAsync(client, $"Repair {fixtures.Suffix}")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Discontinuing_a_product_is_not_the_same_as_withdrawing_it()
     {
         HttpClient client = await _factory.CreateAuthenticatedClientAsync();
@@ -454,6 +474,18 @@ public sealed class ProductEndpointTests
                 StockUnitId = fixtures.EachId,
                 Code = code,
             });
+
+    private static Task<HttpResponseMessage> PostTrackedAsync(
+        HttpClient client, Fixtures fixtures, string name, ItemType itemType) =>
+        client.PostAsJsonAsync(Products, new
+        {
+            Description = $"{name} {fixtures.Suffix}",
+            fixtures.CategoryId,
+            StockUnitId = fixtures.EachId,
+            ItemType = itemType,
+            TracksBatches = true,
+            TracksSerialNumbers = true,
+        });
 
     private static async Task<Guid> CreateProductAsync(
         HttpClient client,

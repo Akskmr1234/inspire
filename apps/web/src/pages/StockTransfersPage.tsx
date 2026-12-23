@@ -1,27 +1,24 @@
 import { useMemo, useState } from 'react';
 import { IconCheck, IconInbox, IconTruck } from '@/components/icons';
 import { ProductPictureLabel } from '@/components/product/ProductThumbnail';
-import { RemoveLineButton } from '@/components/invoice/InvoiceLayout';
+import { LinesHeading, RemoveLineButton } from '@/components/invoice/InvoiceLayout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { Modal } from '@/components/Modal';
+import { PageHeading } from '@/components/PageHeading';
 import { ReportFrame, ReportSkeleton } from '@/components/ReportFrame';
 import { SearchSelect } from '@/components/SearchSelect';
-import { productOption, stockByProduct } from '@/components/DocumentLines';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { getPolicies, type FirmPolicies } from '@/lib/policies';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
-import {
-  createStockDocument,
-  fetchStockValuation,
-  StockDocumentType,
-  type StockValuationReport,
-} from '@/lib/stock';
+import { createStockDocument, StockDocumentType } from '@/lib/stock';
 import {
   approveStockTransfer,
   cancelStockTransfer,
@@ -38,15 +35,18 @@ import {
   type StockTransferInput,
   type StockTransferSummary,
 } from '@/lib/stockTransfers';
+import { codeOf, lineWithoutQuantity } from '@/lib/lines';
 import { useSession } from '@/stores/session';
+import { useStartingGodown } from '@/stores/settings';
 import {
   Alert,
   Labelled,
   StockEntry,
   StockEntryWindow,
-  trim,
 } from '@/pages/StockOperationsPage';
-import { shortcutProps } from '@/lib/shortcuts';
+import { localMoment, today as currentDay } from '@/lib/dates';
+import { useOnHand } from '@/lib/onHand';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * Transfers between branches.
@@ -66,7 +66,7 @@ export function StockTransfersPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const can = useSession((state) => state.can);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [from, setFrom] = useState(monthStart);
@@ -117,6 +117,7 @@ export function StockTransfersPage(): React.JSX.Element {
 
   const run = (action: () => Promise<string | null>): void => {
     setError(null);
+    setNotice(null);
     mutation.mutate(action);
   };
 
@@ -142,36 +143,40 @@ export function StockTransfersPage(): React.JSX.Element {
       key: 'status',
       header: t('stock.status'),
       value: (row) => t(transferStatusKey(row.status)),
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <TransferStatus status={row.status} />,
     },
     {
       key: 'lines',
+      yields: 3,
       header: t('stock.lines'),
       value: (row) => row.lineCount,
       numeric: true,
     },
     {
       key: 'requested',
+      yields: 4,
       header: t('transfers.requested'),
       value: (row) => row.requestedQuantity,
       numeric: true,
-      render: (row) => trim(row.requestedQuantity),
+      render: (row) => quantityText(row.requestedQuantity),
     },
     {
       key: 'dispatched',
       header: t('transfers.dispatched'),
       value: (row) => row.dispatchedQuantity,
       numeric: true,
-      render: (row) => trim(row.dispatchedQuantity),
+      render: (row) => quantityText(row.dispatchedQuantity),
     },
     {
       key: 'dispatchNumber',
+      yields: 1,
       header: t('transfers.dispatchNumber'),
       value: (row) => row.dispatchNumber ?? '',
       hiddenByDefault: true,
     },
     {
       key: 'receiptNumber',
+      yields: 2,
       header: t('transfers.receiptNumber'),
       value: (row) => row.receiptNumber ?? '',
       hiddenByDefault: true,
@@ -191,7 +196,7 @@ export function StockTransfersPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('reports.to')}>
@@ -199,7 +204,7 @@ export function StockTransfersPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </Labelled>
       <Labelled label={t('stock.status')}>
@@ -207,7 +212,6 @@ export function StockTransfersPage(): React.JSX.Element {
           value={statusFilter === '' ? '' : String(statusFilter)}
           onChange={(next) => setStatusFilter(next === '' ? '' : Number(next))}
           clearable
-          size="sm"
           label={t('stock.status')}
           placeholder={t('transfers.allStatuses')}
           options={TRANSFER_STATUSES.map((status) => ({
@@ -221,7 +225,6 @@ export function StockTransfersPage(): React.JSX.Element {
           value={warehouseFilter}
           onChange={setWarehouseFilter}
           clearable
-          size="sm"
           label={t('stock.warehouse')}
           placeholder={t('stock.allWarehouses')}
           options={places.map((warehouse) => ({
@@ -364,7 +367,7 @@ function TransferView({
   const { t } = useTranslation();
   const thumbnails = useProductThumbnails();
   const can = useSession((state) => state.can);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = currentDay();
 
   const [dialog, setDialog] = useState<
     'edit' | 'approve' | 'reject' | 'cancel' | 'dispatch' | 'receive' | null
@@ -378,6 +381,7 @@ function TransferView({
   if (query.isPending) {
     return (
       <section className="page" aria-busy="true">
+        <PageHeading title={t('nav.stockTransfers')} />
         <div className="skeleton h-7 w-64 rounded" />
         <ReportSkeleton rows={4} />
       </section>
@@ -406,10 +410,11 @@ function TransferView({
 
   return (
     <section className="page">
+      <PageHeading title={t('nav.stockTransfers')} />
       <header className="page-header sm:items-center">
         <div className="min-w-0">
           <h2 className="page-title flex flex-wrap items-center gap-2">
-            {summary.number} <StatusBadge status={status} />
+            {summary.number} <TransferStatus status={status} />
           </h2>
           <p className="text-xs text-ink-muted">
             {summary.date} · {summary.fromWarehouseName} → {summary.toWarehouseName}
@@ -534,16 +539,16 @@ function TransferView({
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('transfers.requested')} className="cell-numeric">
-                  {trim(line.quantity)} {line.unitCode}
+                  {quantityText(line.quantity)} {line.unitCode}
                 </td>
                 <td data-label={t('transfers.approved')} className="cell-numeric">
                   {status === StockTransferStatus.requested
                     ? '—'
-                    : `${trim(line.approvedQuantity)} ${line.stockUnitCode}`}
+                    : `${quantityText(line.approvedQuantity)} ${line.stockUnitCode}`}
                 </td>
                 <td data-label={t('transfers.dispatched')} className="cell-numeric">
                   {line.dispatchedQuantity > 0
-                    ? `${trim(line.dispatchedQuantity)} ${line.stockUnitCode}`
+                    ? `${quantityText(line.dispatchedQuantity)} ${line.stockUnitCode}`
                     : '—'}
                 </td>
                 <td
@@ -552,10 +557,10 @@ function TransferView({
                     'cell-numeric',
                     open &&
                       line.availableAtSource < line.stockQuantity &&
-                      'text-amber-600',
+                      'text-amber-700 dark:text-amber-400',
                   )}
                 >
-                  {trim(line.availableAtSource)} {line.stockUnitCode}
+                  {quantityText(line.availableAtSource)} {line.stockUnitCode}
                 </td>
                 <td data-label={t('stock.remarks')} className="px-3 py-1.5">
                   {line.remarks ?? ''}
@@ -754,9 +759,7 @@ function Steps({ detail }: { readonly detail: StockTransferDetail }): React.JSX.
             {index + 1}. {step.label}
           </div>
           {step.done && step.when && (
-            <div className="text-xs opacity-80">
-              {new Date(step.when).toLocaleString()}
-            </div>
+            <div className="text-xs opacity-80">{localMoment(step.when)}</div>
           )}
           {step.note && <div className="font-mono text-xs">{step.note}</div>}
         </li>
@@ -793,15 +796,10 @@ function RequestForm({
 }): React.JSX.Element {
   const { t } = useTranslation();
 
-  const [date, setDate] = useState(
-    initial?.summary.date ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = useState(initial?.summary.date ?? currentDay());
   const [fromId, setFromId] = useState(initial?.summary.fromWarehouseId ?? '');
-  const [toId, setToId] = useState(
-    initial?.summary.toWarehouseId ??
-      warehouses.find((warehouse) => warehouse.isDefault)?.id ??
-      '',
-  );
+  const startingId = useStartingGodown(warehouses);
+  const [toId, setToId] = useState(initial?.summary.toWarehouseId ?? startingId);
   const [narration, setNarration] = useState(initial?.summary.narration ?? '');
   const [lines, setLines] = useState<readonly RequestLine[]>(() =>
     initial
@@ -823,23 +821,14 @@ function RequestForm({
 
   // What the sending warehouse holds, beside each product: the requester is asking for
   // what is on someone else's shelf, and should see whether it is there.
-  const valuation = useQuery<StockValuationReport, ApiError>({
-    queryKey: ['stock-valuation', 'picker', fromId],
-    queryFn: () => fetchStockValuation(fromId, '', true),
-    enabled: fromId !== '',
-    staleTime: 60 * 1000,
-  });
-
-  const onHand = useMemo(() => stockByProduct(valuation.data?.rows), [valuation.data]);
+  const onHand = useOnHand(fromId, fromId !== '');
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
     () =>
       (products.data ?? [])
         .filter((product) => product.itemType === 1)
-        .map((product) =>
-          productOption(product, onHand.get(product.id) ?? 0, thumbnails),
-        ),
+        .map((product) => productOption(product, onHand(product.id), thumbnails)),
     [products.data, onHand, thumbnails],
   );
 
@@ -868,8 +857,19 @@ function RequestForm({
           return;
         }
 
-        if (entered.length === 0) {
+        if (!lines.some((line) => line.productId)) {
           setProblem(t('transfers.addAProduct'));
+          return;
+        }
+
+        const unfilled = lines[lineWithoutQuantity(lines)];
+
+        if (unfilled) {
+          setProblem(
+            t('stock.quantityMissing', {
+              product: codeOf(products.data, unfilled.productId),
+            }),
+          );
           return;
         }
 
@@ -930,6 +930,7 @@ function RequestForm({
       </div>
 
       <BarcodeScan
+        goodsOnly
         products={products.data ?? []}
         onScan={(product) => {
           const next = addScanned(lines, product, () => ({
@@ -941,6 +942,11 @@ function RequestForm({
         }}
       />
 
+      <LinesHeading
+        title={t('invoice.items')}
+        count={lines.filter((line) => line.productId).length}
+        onAdd={() => setLines((current) => [...current, blankLine()])}
+      />
       <div className="overflow-x-auto sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card">
         <table className="line-table">
           <thead className="bg-surface-2 text-[13px] text-ink-muted">
@@ -968,6 +974,7 @@ function RequestForm({
                 </td>
                 <td data-label={t('transfers.quantityWanted')} className="px-2 py-1">
                   <input
+                    aria-label={t('transfers.quantityWanted')}
                     type="number"
                     step="any"
                     min="0"
@@ -980,6 +987,7 @@ function RequestForm({
                 </td>
                 <td data-label={t('stock.remarks')} className="px-2 py-1">
                   <input
+                    aria-label={t('stock.remarks')}
                     value={line.remarks}
                     onChange={(event) =>
                       update(line.key, { remarks: event.target.value })
@@ -1007,15 +1015,7 @@ function RequestForm({
       {problem && <Alert tone="error">{problem}</Alert>}
 
       <div className="form-actions">
-        <button
-          {...shortcutProps('add-line')}
-          type="button"
-          onClick={() => setLines((current) => [...current, blankLine()])}
-          className="btn-secondary"
-        >
-          {t('stock.addLine')}
-        </button>
-        <button type="button" onClick={onCancel} className="btn-secondary ms-auto">
+        <button type="button" onClick={onCancel} className="btn-secondary">
           {t('products.cancel')}
         </button>
         <button type="submit" disabled={busy} className="btn-primary">
@@ -1101,13 +1101,13 @@ function ApproveForm({
                   </ProductPictureLabel>
                 </td>
                 <td data-label={t('transfers.requested')} className="cell-numeric">
-                  {trim(line.stockQuantity)} {line.stockUnitCode}
+                  {quantityText(line.stockQuantity)} {line.stockUnitCode}
                 </td>
                 <td
                   data-label={t('transfers.availableAtSource')}
                   className="cell-numeric"
                 >
-                  {trim(line.availableAtSource)} {line.stockUnitCode}
+                  {quantityText(line.availableAtSource)} {line.stockUnitCode}
                 </td>
                 <td data-label={t('transfers.approved')} className="px-3 py-1.5 text-end">
                   <input
@@ -1230,28 +1230,21 @@ function ReceiveForm({
   );
 }
 
-function StatusBadge({ status }: { readonly status: number }): React.JSX.Element {
+function TransferStatus({ status }: { readonly status: number }): React.JSX.Element {
   const { t } = useTranslation();
+  const tones: Readonly<Record<number, StatusTone>> = {
+    [StockTransferStatus.requested]: 'info',
+    [StockTransferStatus.approved]: 'warn',
+    [StockTransferStatus.dispatched]: 'brand',
+    [StockTransferStatus.received]: 'success',
+  };
 
   return (
-    <span
-      className={clsx(
-        'rounded px-2 py-0.5 text-xs font-medium',
-        status === StockTransferStatus.requested &&
-          'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-        status === StockTransferStatus.approved &&
-          'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-        status === StockTransferStatus.dispatched &&
-          'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
-        status === StockTransferStatus.received &&
-          'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-        (status === StockTransferStatus.rejected ||
-          status === StockTransferStatus.cancelled) &&
-          'bg-surface-3 text-ink-subtle',
-      )}
-    >
-      {t(transferStatusKey(status))}
-    </span>
+    <StatusBadge
+      tone={tones[status] ?? 'neutral'}
+      label={t(transferStatusKey(status))}
+      struck={status === StockTransferStatus.cancelled}
+    />
   );
 }
 

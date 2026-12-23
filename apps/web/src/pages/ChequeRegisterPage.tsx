@@ -6,6 +6,7 @@ import { DirectionBadge, StatusBadge } from '@/components/ChequeBadges';
 import { request, type ApiError } from '@/lib/api';
 import { CHEQUE_DIRECTIONS, CHEQUE_STATUSES, type ChequeReportLine } from '@/lib/cheques';
 import { SearchSelect } from '@/components/SearchSelect';
+import { today } from '@/lib/dates';
 
 interface ChequeRegister {
   readonly from: string;
@@ -17,10 +18,6 @@ interface ChequeRegister {
   /** Keyed by the status's wire value as a string, e.g. `{ "1": 4, "3": 2 }`. */
   readonly countByStatus: Readonly<Record<string, number>>;
   readonly currencies: readonly string[];
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function startOfMonth(): string {
@@ -105,7 +102,7 @@ export function ChequeRegisterPage(): React.JSX.Element {
           type="date"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -115,7 +112,7 @@ export function ChequeRegisterPage(): React.JSX.Element {
           type="date"
           value={to}
           onChange={(event) => setTo(event.target.value)}
-          className="field-input-sm"
+          className="field-input"
         />
       </label>
 
@@ -125,7 +122,6 @@ export function ChequeRegisterPage(): React.JSX.Element {
           value={direction}
           onChange={setDirection}
           clearable
-          size="sm"
           label={t('cheques.direction.label')}
           placeholder={t('cheques.allDirections')}
           options={CHEQUE_DIRECTIONS.map((option) => ({
@@ -141,7 +137,6 @@ export function ChequeRegisterPage(): React.JSX.Element {
           value={status}
           onChange={setStatus}
           clearable
-          size="sm"
           label={t('cheques.status.label')}
           placeholder={t('cheques.allStatuses')}
           options={CHEQUE_STATUSES.map((option) => ({
@@ -151,7 +146,7 @@ export function ChequeRegisterPage(): React.JSX.Element {
         />
       </label>
 
-      <button type="submit" disabled={query.isFetching} className="btn-primary btn-sm">
+      <button type="submit" disabled={query.isFetching} className="btn-primary">
         {query.isFetching && <Spinner />}
         {query.isFetching ? t('reports.running') : t('reports.run')}
       </button>

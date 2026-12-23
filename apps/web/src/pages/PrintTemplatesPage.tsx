@@ -1,29 +1,41 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
 import clsx from 'clsx';
+import { IconUpload } from '@/components/icons';
+import { LoadFailed } from '@/components/LoadFailed';
+import { Locked, LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { FitToWidth } from '@/components/print/FitToWidth';
 import { PrintedDocument } from '@/components/print/PrintedDocument';
 import type { ApiError } from '@/lib/api';
+import { useFirmDetails, useMyFirm } from '@/lib/myFirm';
 import {
   BUILT_IN_TEMPLATES,
-  savePrintSetup,
-  usePrintSetup,
+  changePrintSetup,
+  hasOwnCompany,
+  usePrintSetupQuery,
+  withFirm,
   type PaperSize,
+  type PrintCompany,
   type PrintDocumentType,
-  type PrintSetup,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
+import { today } from '@/lib/dates';
+import { useSession } from '@/stores/session';
+
+/** What it takes to change a layout. */
+const RIGHT = 'printing:template:edit';
 
 const PAPERS: readonly PaperSize[] = ['A4', 'A5', '80mm', '58mm'];
 
 /** A document to design against, so the preview shows every part a template can show. */
 function sampleDocument(
   type: PrintDocumentType,
+  currency: string,
   t: (key: string) => string,
 ): PrintableDocument {
   const voucher = type === 'receipt' || type === 'payment' || type === 'journal';
@@ -32,10 +44,14 @@ function sampleDocument(
     type,
     mode: 'tax',
     number: 'SL/2026/0042',
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     reference: 'PO-7781',
+    against:
+      type === 'salesReturn' || type === 'purchaseReturn'
+        ? { number: 'SL/2026/0031', date: today() }
+        : null,
     narration: t('printing.sample.narration'),
-    currency: 'QAR',
+    currency,
     partyLabel: voucher ? (type === 'payment' ? 'paidTo' : 'receivedFrom') : 'billTo',
     party: {
       name: 'Al-Noor Trading LLC',
@@ -65,6 +81,8 @@ function sampleDocument(
             description: 'USB-C charger 25W',
             descriptionArabic: 'شاحن USB-C بقوة 25 واط',
             code: 'CHG-25W',
+            batch: 'A001',
+            expiresOn: '2028-06-30',
             serials: [],
             quantity: 2,
             unit: 'PCS',
@@ -138,55 +156,51 @@ function shrinkLogo(file: File): Promise<string> {
 export function PrintTemplatesPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { setup, loading, error } = usePrintSetup();
+  const setup = usePrintSetupQuery();
   const gulfMode = useSettings((state) => state.gulfMode);
+  const mayEdit = useSession((state) => state.can)(RIGHT);
 
-  const [draft, setDraft] = useState<PrintSetup | null>(null);
+  /** The layouts as changed here, until they are saved. */
+  const [changed, setChanged] = useState<readonly PrintTemplate[] | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
   const [sampleType, setSampleType] = useState<PrintDocumentType>('salesInvoice');
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!loading) {
-      setDraft(setup);
-      setSelectedId((current) => current || setup.templates[0]?.id || '');
-    }
-  }, [loading, setup]);
-
-  const save = useMutation<void, ApiError, PrintSetup>({
-    mutationFn: savePrintSetup,
-    onSuccess: () => {
+  const save = useMutation<void, ApiError, readonly PrintTemplate[]>({
+    mutationFn: (sent) => changePrintSetup(queryClient, () => ({ templates: sent })),
+    onSuccess: (_, sent) => {
       setNotice(t('printing.templatesSaved'));
-      void queryClient.invalidateQueries({ queryKey: ['print-setup'] });
+      // Anything changed while they were being saved is still to be saved.
+      setChanged((current) => (current === sent ? null : current));
     },
   });
 
-  const sample = useMemo(() => sampleDocument(sampleType, t), [sampleType, t]);
+  const { details: firm } = useFirmDetails();
+  const { firm: books } = useMyFirm();
+  const currency = books?.baseCurrency ?? '';
+  const sample = useMemo(
+    () => sampleDocument(sampleType, currency, t),
+    [sampleType, currency, t],
+  );
 
-  if (loading || !draft) {
+  // Never the layouts a firm starts with in their place: saved, those would replace the
+  // firm's own.
+  if (!setup.data) {
     return (
       <section className="page">
         <PageHeading title={t('printing.templatesTitle')} />
-        {error ? (
-          <p className="alert-error">{error.detail || error.code}</p>
-        ) : (
-          <Spinner />
-        )}
+        {setup.isError ? <LoadFailed query={setup} /> : <Spinner />}
       </section>
     );
   }
 
+  const templates = changed ?? setup.data.templates;
   const selected =
-    draft.templates.find((template) => template.id === selectedId) ?? draft.templates[0];
+    templates.find((template) => template.id === selectedId) ?? templates[0];
 
   const replace = (next: PrintTemplate): void => {
     setNotice(null);
-    setDraft({
-      ...draft,
-      templates: draft.templates.map((template) =>
-        template.id === next.id ? next : template,
-      ),
-    });
+    setChanged(templates.map((template) => (template.id === next.id ? next : template)));
   };
 
   const add = (from: PrintTemplate): void => {
@@ -196,7 +210,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
       name: t('printing.copyOf', { name: from.name }),
     };
     setNotice(null);
-    setDraft({ ...draft, templates: [...draft.templates, copy] });
+    setChanged([...templates, copy]);
     setSelectedId(copy.id);
   };
 
@@ -204,21 +218,15 @@ export function PrintTemplatesPage(): React.JSX.Element {
   // till roll ends up with last year's phone number.
   const shareCompany = (from: PrintTemplate): void => {
     setNotice(t('printing.companyShared'));
-    setDraft({
-      ...draft,
-      templates: draft.templates.map((template) => ({
-        ...template,
-        company: from.company,
-      })),
-    });
+    setChanged(templates.map((template) => ({ ...template, company: from.company })));
   };
 
   const remove = (id: string): void => {
-    const templates = draft.templates.filter((template) => template.id !== id);
-    if (templates.length === 0) return;
+    const [first, ...others] = templates.filter((template) => template.id !== id);
+    if (!first) return;
     setNotice(null);
-    setDraft({ ...draft, templates });
-    setSelectedId(templates[0]!.id);
+    setChanged([first, ...others]);
+    setSelectedId(first.id);
   };
 
   return (
@@ -226,26 +234,37 @@ export function PrintTemplatesPage(): React.JSX.Element {
       <PageHeading
         title={t('printing.templatesTitle')}
         actions={
-          <button
-            type="button"
-            disabled={save.isPending}
-            onClick={() => save.mutate(draft)}
-            className="btn-primary btn-sm"
-          >
-            {save.isPending ? t('common.saving') : t('common.save')}
-          </button>
+          mayEdit && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => save.mutate(templates)}
+              className="btn-primary btn-sm"
+            >
+              {save.isPending ? t('common.saving') : t('common.save')}
+            </button>
+          )
         }
       />
 
-      {notice && <p className="alert-success">{notice}</p>}
-      {save.isError && (
-        <p className="alert-error">{save.error.detail || save.error.code}</p>
-      )}
+      <LockedNotice right={RIGHT} />
+      <div className="page-notice no-print">
+        {notice && (
+          <p role="status" className="alert-success">
+            {notice}
+          </p>
+        )}
+        {save.isError && (
+          <p role="alert" className="alert-error">
+            {save.error.detail || save.error.code}
+          </p>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[14rem_24rem_minmax(0,1fr)]">
         <div className="space-y-2">
           <ul className="panel divide-y divide-line p-0">
-            {draft.templates.map((template) => (
+            {templates.map((template) => (
               <li key={template.id}>
                 <button
                   type="button"
@@ -262,44 +281,50 @@ export function PrintTemplatesPage(): React.JSX.Element {
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => add(BUILT_IN_TEMPLATES[0]!)}
-              className="btn-secondary btn-sm"
-            >
-              {t('printing.newTemplate')}
-            </button>
-            {selected && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => add(selected)}
-                  className="btn-secondary btn-sm"
-                >
-                  {t('printing.duplicate')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => shareCompany(selected)}
-                  className="btn-secondary btn-sm"
-                >
-                  {t('printing.shareCompany')}
-                </button>
-                <button
-                  type="button"
-                  disabled={draft.templates.length <= 1}
-                  onClick={() => remove(selected.id)}
-                  className="btn-secondary btn-sm text-red-600"
-                >
-                  {t('printing.deleteTemplate')}
-                </button>
-              </>
-            )}
-          </div>
+          {mayEdit && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => add(BUILT_IN_TEMPLATES[0]!)}
+                className="btn-secondary btn-sm"
+              >
+                {t('printing.newTemplate')}
+              </button>
+              {selected && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => add(selected)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('printing.duplicate')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareCompany(selected)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('printing.shareCompany')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={templates.length <= 1}
+                    onClick={() => remove(selected.id)}
+                    className="btn-secondary btn-sm text-red-600 dark:text-red-400"
+                  >
+                    {t('printing.deleteTemplate')}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
-        {selected && <TemplateForm template={selected} onChange={replace} />}
+        {selected && (
+          <Locked right={RIGHT}>
+            <TemplateForm template={selected} firm={firm} onChange={replace} />
+          </Locked>
+        )}
 
         {selected && (
           <div className="min-w-0 space-y-2">
@@ -310,7 +335,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
                 onChange={(event) =>
                   setSampleType(event.target.value as PrintDocumentType)
                 }
-                className="field-input-sm"
+                className="field-input"
               >
                 {(
                   [
@@ -330,8 +355,8 @@ export function PrintTemplatesPage(): React.JSX.Element {
               <FitToWidth>
                 <PrintedDocument
                   document={sample}
-                  template={selected}
-                  bilingual={gulfMode && setup.bilingual}
+                  template={withFirm(selected, firm)}
+                  bilingual={gulfMode && setup.data.bilingual}
                 />
               </FitToWidth>
             </div>
@@ -344,9 +369,12 @@ export function PrintTemplatesPage(): React.JSX.Element {
 
 function TemplateForm({
   template,
+  firm,
   onChange,
 }: {
   readonly template: PrintTemplate;
+  /** The firm's own details, which a layout takes until it is given others. */
+  readonly firm: PrintCompany;
   readonly onChange: (template: PrintTemplate) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -421,56 +449,81 @@ function TemplateForm({
 
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">{t('printing.company')}</legend>
-        {text(t('printing.companyName'), template.company.name, (value) =>
-          set('company', { ...template.company, name: value }),
+        {check(t('printing.companyFromFirm'), template.company.fromFirm, (fromFirm) =>
+          set('company', {
+            // With none typed yet, the firm's are there to be changed.
+            ...(fromFirm || hasOwnCompany(template.company) ? template.company : firm),
+            fromFirm,
+          }),
         )}
-        {text(t('printing.companyNameArabic'), template.company.nameArabic, (value) =>
-          set('company', { ...template.company, nameArabic: value }),
-        )}
-        {text(
-          t('printing.companyDetails'),
-          template.company.details,
-          (value) => set('company', { ...template.company, details: value }),
-          true,
-        )}
-        {text(t('printing.taxNumber'), template.company.taxNumber, (value) =>
-          set('company', { ...template.company, taxNumber: value }),
-        )}
-        <div className="field">
-          <span className="field-label">{t('printing.logo')}</span>
-          <div className="flex items-center gap-2">
-            {template.company.logo && (
-              <img
-                src={template.company.logo}
-                alt=""
-                className="max-h-10 rounded border border-line"
-              />
+        {template.company.fromFirm ? (
+          <p className="text-xs text-ink-muted">{t('printing.companyFromFirmHint')}</p>
+        ) : (
+          <>
+            {text(t('printing.companyName'), template.company.name, (value) =>
+              set('company', { ...template.company, name: value }),
             )}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-                setLogoError(null);
-                shrinkLogo(file)
-                  .then((logo) => set('company', { ...template.company, logo }))
-                  .catch(() => setLogoError(t('printing.logoUnreadable')));
-              }}
-              className="w-full max-w-full text-xs"
-            />
-            {template.company.logo && (
-              <button
-                type="button"
-                onClick={() => set('company', { ...template.company, logo: '' })}
-                className="btn-ghost btn-xs"
-              >
-                {t('printing.removeLogo')}
-              </button>
+            {text(t('printing.companyNameArabic'), template.company.nameArabic, (value) =>
+              set('company', { ...template.company, nameArabic: value }),
             )}
-          </div>
-          {logoError && <span className="text-xs text-red-600">{logoError}</span>}
-        </div>
+            {text(
+              t('printing.companyDetails'),
+              template.company.details,
+              (value) => set('company', { ...template.company, details: value }),
+              true,
+            )}
+            {text(t('printing.taxNumber'), template.company.taxNumber, (value) =>
+              set('company', { ...template.company, taxNumber: value }),
+            )}
+            <div className="field">
+              <span className="field-label">{t('printing.logo')}</span>
+              <div className="flex items-center gap-2">
+                {template.company.logo && (
+                  <img
+                    src={template.company.logo}
+                    alt=""
+                    className="max-h-10 rounded border border-line"
+                  />
+                )}
+                <label className="btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500/40">
+                  <IconUpload className="size-4" />
+                  {template.company.logo
+                    ? t('themes.replaceLogo')
+                    : t('themes.uploadLogo')}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      // Cleared, so choosing the same picture again still counts.
+                      event.target.value = '';
+                      if (!file) return;
+                      setLogoError(null);
+                      shrinkLogo(file)
+                        .then((logo) => set('company', { ...template.company, logo }))
+                        .catch(() => setLogoError(t('printing.logoUnreadable')));
+                    }}
+                  />
+                </label>
+                {template.company.logo && (
+                  <button
+                    type="button"
+                    onClick={() => set('company', { ...template.company, logo: '' })}
+                    className="btn-ghost btn-xs"
+                  >
+                    {t('printing.removeLogo')}
+                  </button>
+                )}
+              </div>
+              {logoError && (
+                <span className="text-xs text-red-600 dark:text-red-400">
+                  {logoError}
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </fieldset>
 
       <fieldset className="min-w-0 space-y-1">

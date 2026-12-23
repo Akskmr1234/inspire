@@ -1,4 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useQuery,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { request, type ApiError } from '@/lib/api';
 import type { CustomerSummary } from '@/lib/customers';
 import type { SupplierSummary } from '@/lib/suppliers';
@@ -8,6 +13,7 @@ import type { LedgerSummary } from '@/lib/ledgers';
 import type { SalesInvoiceDetail } from '@/lib/sales';
 import type { PurchaseInvoiceDetail } from '@/lib/purchase';
 import type { SalesOrderDetail } from '@/lib/orders';
+import { headName, taxHeads, type TaxHead } from '@/lib/taxReturns';
 
 /** The paper a template is laid out for. The two narrow ones are till rolls. */
 export type PaperSize = 'A4' | 'A5' | '80mm' | '58mm';
@@ -27,10 +33,35 @@ export const PRINT_DOCUMENTS = [
 
 export type PrintDocumentType = (typeof PRINT_DOCUMENTS)[number];
 
+/**
+ * What has print settings of its own: every document, and the bill the till hands over.
+ *
+ * That is a sales invoice too, on another printer: with one setting between them, a
+ * shop whose till prints on a roll had its office invoices on the roll as well.
+ */
+export type PrintKind = PrintDocumentType | 'posBill';
+
+export const PRINT_KINDS: readonly PrintKind[] = PRINT_DOCUMENTS.flatMap((type) =>
+  type === 'salesInvoice' ? ([type, 'posBill'] as const) : [type],
+);
+
 /** Tax or non-tax: a firm prints them differently, often on different printers. */
 export type PrintMode = 'tax' | 'nonTax';
 
 export const PRINT_MODES: readonly PrintMode[] = ['tax', 'nonTax'];
+
+/** Who a document is from, as its head names them. */
+export interface PrintCompany {
+  /** Takes the firm's own details, kept in Settings, over the ones typed here. */
+  readonly fromFirm: boolean;
+  readonly name: string;
+  readonly nameArabic: string;
+  /** Address, phone, email: one line each. */
+  readonly details: string;
+  readonly taxNumber: string;
+  /** A small image as a data URL, or empty for none. */
+  readonly logo: string;
+}
 
 /**
  * A layout somebody designed: what the firm's documents look like on paper.
@@ -43,15 +74,7 @@ export interface PrintTemplate {
   readonly id: string;
   readonly name: string;
   readonly paper: PaperSize;
-  readonly company: {
-    readonly name: string;
-    readonly nameArabic: string;
-    /** Address, phone, email: one line each. */
-    readonly details: string;
-    readonly taxNumber: string;
-    /** A small image as a data URL, or empty for none. */
-    readonly logo: string;
-  };
+  readonly company: PrintCompany;
   /** Blank prints the document's own title: Tax invoice, Credit note, Receipt… */
   readonly title: string;
   readonly show: {
@@ -62,6 +85,7 @@ export interface PrintTemplate {
     readonly reference: boolean;
     readonly narration: boolean;
     readonly productCode: boolean;
+    readonly batch: boolean;
     readonly serials: boolean;
     readonly amountInWords: boolean;
     readonly signatures: boolean;
@@ -108,7 +132,7 @@ export interface PrintProfile {
   readonly second: PrintJob & { readonly enabled: boolean };
 }
 
-export type ProfileKey = `${PrintDocumentType}.${PrintMode}`;
+export type ProfileKey = `${PrintKind}.${PrintMode}`;
 
 /**
  * How one customer's documents print, where it differs from the firm's settings.
@@ -140,7 +164,14 @@ export interface PrintSetup {
   readonly bilingual: boolean;
 }
 
-const BLANK_COMPANY = { name: '', nameArabic: '', details: '', taxNumber: '', logo: '' };
+const BLANK_COMPANY: PrintCompany = {
+  fromFirm: true,
+  name: '',
+  nameArabic: '',
+  details: '',
+  taxNumber: '',
+  logo: '',
+};
 
 const FULL_SHOW: PrintTemplate['show'] = {
   arabicTitle: true,
@@ -150,6 +181,7 @@ const FULL_SHOW: PrintTemplate['show'] = {
   reference: true,
   narration: true,
   productCode: true,
+  batch: true,
   serials: true,
   amountInWords: true,
   signatures: true,
@@ -241,13 +273,19 @@ export const EMPTY_SETUP: PrintSetup = {
   bilingual: false,
 };
 
-/** The profile a document prints with, falling back to the defaults. */
+/**
+ * The profile a document prints with, falling back to the defaults: for a bill at the
+ * till, to however the firm's sales invoices print.
+ */
 export function profileFor(
   setup: PrintSetup,
-  type: PrintDocumentType,
+  kind: PrintKind,
   mode: PrintMode,
 ): PrintProfile {
-  return setup.profiles[`${type}.${mode}`] ?? DEFAULT_PROFILE;
+  return (
+    setup.profiles[`${kind}.${mode}`] ??
+    (kind === 'posBill' ? profileFor(setup, 'salesInvoice', mode) : DEFAULT_PROFILE)
+  );
 }
 
 /** A template by id, falling back to the first one so a print never fails for want of one. */
@@ -293,6 +331,22 @@ export function parseSetup(raw: string | null | undefined): PrintSetup {
   }
 }
 
+/** Whether a layout has any company details typed into it. */
+export function hasOwnCompany(company: Partial<PrintCompany> | undefined): boolean {
+  return [
+    company?.name,
+    company?.nameArabic,
+    company?.details,
+    company?.taxNumber,
+    company?.logo,
+  ].some((part) => (part ?? '').trim() !== '');
+}
+
+/** A layout as it prints: with the firm's own details, where it takes them. */
+export function withFirm(template: PrintTemplate, firm: PrintCompany): PrintTemplate {
+  return template.company.fromFirm ? { ...template, company: firm } : template;
+}
+
 /** Fills in anything a template saved by an older version did not have. */
 function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
   const base = BUILT_IN_TEMPLATES[0]!;
@@ -300,7 +354,14 @@ function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
   return {
     ...base,
     ...template,
-    company: { ...base.company, ...template.company },
+    company: {
+      ...base.company,
+      ...template.company,
+      // Saved before this could be chosen: any details typed into it are what it prints.
+      fromFirm:
+        (template.company as Partial<PrintCompany> | undefined)?.fromFirm ??
+        !hasOwnCompany(template.company),
+    },
     show: { ...base.show, ...template.show },
     columns: { ...base.columns, ...template.columns },
     footer: { ...base.footer, ...template.footer },
@@ -310,31 +371,47 @@ function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
 
 const SETTING = '/settings/printing';
 
-/** The firm's print setup, read from the server. */
+const PRINT_SETUP = queryOptions<PrintSetup, ApiError>({
+  queryKey: ['print-setup'],
+  queryFn: async () =>
+    parseSetup((await request<{ readonly value: string | null }>(SETTING)).value),
+  staleTime: 60_000,
+});
+
+/** The firm's print setup, for a screen that changes it and so has to have read it. */
+export function usePrintSetupQuery(): UseQueryResult<PrintSetup, ApiError> {
+  return useQuery(PRINT_SETUP);
+}
+
+/** What to print with: the firm's setup, or what every firm starts with until it is read. */
 export function usePrintSetup(): {
   readonly setup: PrintSetup;
   readonly loading: boolean;
-  readonly error: ApiError | null;
 } {
-  const query = useQuery<PrintSetup, ApiError>({
-    queryKey: ['print-setup'],
-    queryFn: async () =>
-      parseSetup((await request<{ readonly value: string | null }>(SETTING)).value),
-    staleTime: 60_000,
-  });
+  const query = usePrintSetupQuery();
 
-  return {
-    setup: query.data ?? EMPTY_SETUP,
-    loading: query.isPending,
-    error: query.error,
-  };
+  return { setup: query.data ?? EMPTY_SETUP, loading: query.isPending };
 }
 
-export function savePrintSetup(setup: PrintSetup): Promise<void> {
-  return request<void>(SETTING, {
+/**
+ * Changes part of the firm's print setup, leaving the rest as the server holds it now.
+ *
+ * The layouts, how each document prints and the customers who print their own way are kept
+ * together but changed on three screens. Saved whole from one of them, the setup would put
+ * the others back to what they were when that screen was opened.
+ */
+export async function changePrintSetup(
+  queryClient: QueryClient,
+  change: (setup: PrintSetup) => Partial<PrintSetup>,
+): Promise<void> {
+  const setup = await queryClient.fetchQuery({ ...PRINT_SETUP, staleTime: 0 });
+  const changed: PrintSetup = { ...setup, ...change(setup) };
+
+  await request<void>(SETTING, {
     method: 'PUT',
-    body: { value: JSON.stringify(setup) },
+    body: { value: JSON.stringify(changed) },
   });
+  queryClient.setQueryData(PRINT_SETUP.queryKey, changed);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -355,8 +432,13 @@ export interface PrintGoodsLine {
   /** Printed above the description when the document prints in Arabic and English. */
   readonly descriptionArabic?: string | null;
   readonly code: string | null;
+  /** The batch it came out of or went into, and when that expires. */
+  readonly batch?: string | null;
+  readonly expiresOn?: string | null;
   readonly serials: readonly string[];
   readonly quantity: number;
+  /** What goes with it for nothing. */
+  readonly free?: number;
   readonly unit: string | null;
   readonly rate: number;
   readonly discount: number;
@@ -380,6 +462,8 @@ export interface PrintableDocument {
   readonly number: string;
   readonly date: string;
   readonly reference: string | null;
+  /** The invoice a return takes from. */
+  readonly against?: { readonly number: string; readonly date: string | null } | null;
   readonly narration: string | null;
   readonly currency: string;
   readonly partyLabel: 'billTo' | 'supplier' | 'receivedFrom' | 'paidTo' | null;
@@ -422,6 +506,13 @@ function partyOf(
   };
 }
 
+/** The invoice a credit or debit note names, where it names one. */
+const named = (
+  number: string | null | undefined,
+  date: string | null | undefined,
+): NonNullable<PrintableDocument['against']> | null =>
+  number ? { number, date: date ?? null } : null;
+
 function watermarkOf(status: number): PrintableDocument['watermark'] {
   return status === 1 ? 'draft' : status === 3 ? 'cancelled' : null;
 }
@@ -437,7 +528,10 @@ export const TOTAL_LABELS: Readonly<Record<TotalKey, string>> = {
   roundOff: 'printing.roundOff',
 };
 
-/** The figures under a document's lines, leaving out the ones that come to nothing. */
+/**
+ * The figures under a document's lines, leaving out the ones that come to nothing. The
+ * tax is one figure, or one for each head where the document charged GST.
+ */
 function totalsOf(
   header: {
     readonly taxable: number;
@@ -446,12 +540,18 @@ function totalsOf(
     readonly roundingDifference: number;
   },
   labels: Readonly<Record<TotalKey, string>>,
+  heads: readonly TaxHead[] = [],
 ): PrintableDocument['totals'] {
+  const oneTax =
+    header.tax !== 0
+      ? [{ label: labels.tax, key: 'tax' as const, amount: header.tax }]
+      : [];
+
   return [
     { label: labels.taxable, key: 'taxable', amount: header.taxable },
-    ...(header.tax !== 0
-      ? [{ label: labels.tax, key: 'tax' as const, amount: header.tax }]
-      : []),
+    ...(heads.length > 0
+      ? heads.map((head) => ({ label: headName(head), amount: head.amount }))
+      : oneTax),
     ...(header.chargeTotal !== 0
       ? [{ label: labels.charges, key: 'charges' as const, amount: header.chargeTotal }]
       : []),
@@ -505,14 +605,15 @@ export function printableOrder(
         unit: product?.stockUnitCode ?? null,
         rate: line.rate,
         discount: line.discount,
-        taxPercent:
-          line.taxable > 0 ? Math.round((line.tax / line.taxable) * 10000) / 100 : 0,
+        // The rate it was agreed at. Worked back from the figures it was the rate of
+        // their rounding: 0.33 on 6.50 printed as 5.08% where 5% was charged.
+        taxPercent: line.components.reduce((sum, head) => sum + head.percentage, 0),
         tax: line.tax,
         total: line.taxable + line.tax,
       };
     }),
     entries: [],
-    totals: totalsOf(order.header, labels),
+    totals: totalsOf(order.header, labels, taxHeads(order.lines)),
     grandTotal: order.header.total,
     // An order has no posted state to mark: a draft is still being agreed, and a
     // closed one prints as it was.
@@ -544,6 +645,7 @@ export function printableSale(
     number: invoice.header.number,
     date: invoice.date,
     reference: invoice.referenceNumber,
+    against: named(invoice.returnsInvoiceNumber, invoice.returnsInvoiceDate),
     narration: invoice.narration,
     currency: invoice.currency,
     partyLabel: 'billTo',
@@ -569,8 +671,11 @@ export function printableSale(
         description: product?.description ?? '—',
         descriptionArabic: product?.descriptionArabic ?? null,
         code: product?.code ?? null,
+        batch: line.batchNumber,
+        expiresOn: line.expiresOn,
         serials: line.serialNumbers ?? [],
         quantity: line.quantity,
+        free: line.freeQuantity,
         unit: product?.stockUnitCode ?? null,
         rate: line.rate,
         discount: line.discount,
@@ -580,7 +685,7 @@ export function printableSale(
       };
     }),
     entries: [],
-    totals: totalsOf(invoice.header, labels),
+    totals: totalsOf(invoice.header, labels, taxHeads(invoice.lines)),
     grandTotal: invoice.header.total,
     watermark: watermarkOf(invoice.header.status),
     customerId: invoice.customerLedgerId,
@@ -609,6 +714,10 @@ export function printablePurchase(
     number: invoice.header.number,
     date: invoice.date,
     reference: invoice.supplierInvoiceNumber,
+    // The supplier knows the purchase by the number on their own invoice.
+    against:
+      named(invoice.returnsSupplierInvoiceNumber, invoice.returnsSupplierInvoiceDate) ??
+      named(invoice.returnsInvoiceNumber, invoice.returnsInvoiceDate),
     narration: invoice.narration,
     currency: invoice.currency,
     partyLabel: 'supplier',
@@ -621,6 +730,8 @@ export function printablePurchase(
         description: product?.description ?? '—',
         descriptionArabic: product?.descriptionArabic ?? null,
         code: product?.code ?? null,
+        batch: line.batchNumber,
+        expiresOn: line.expiresOn,
         serials: line.serialNumbers,
         quantity: line.quantity,
         unit: product?.stockUnitCode ?? null,
@@ -632,7 +743,7 @@ export function printablePurchase(
       };
     }),
     entries: [],
-    totals: totalsOf(invoice.header, labels),
+    totals: totalsOf(invoice.header, labels, taxHeads(invoice.lines)),
     grandTotal: invoice.header.total,
     watermark: watermarkOf(invoice.header.status),
     customerId: null,

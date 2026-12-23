@@ -70,7 +70,7 @@ internal sealed class SalesPostingFixture
 
         if (firmState is not null)
         {
-            Firm.SetTaxRegistration("REG-1", firmState).IsSuccess.ShouldBeTrue();
+            Firm.ChangeTaxRegime(regime, firmState).IsSuccess.ShouldBeTrue();
         }
 
         BranchId = SharedKernel.Tenancy.BranchId.NewId();
@@ -150,6 +150,12 @@ internal sealed class SalesPostingFixture
                 _created = call.Arg<SalesInvoice>()!;
                 _invoicesById[_created.Id] = _created;
             });
+        Invoices
+            .ReturnsOfAsync(Arg.Any<SalesInvoiceId>(), Arg.Any<CancellationToken>())
+            .Returns(call => _invoicesById.Values
+                .Where(invoice => invoice.ReturnsInvoiceId == call.ArgAt<SalesInvoiceId>(0)
+                    && invoice.Status == SalesInvoiceStatus.Posted)
+                .ToList());
 
         // The repositories serve back what the handlers put in them, so a cancellation
         // finds the issue, the movements, the bill and the journals that posting made -
@@ -231,6 +237,12 @@ internal sealed class SalesPostingFixture
             .Returns(call => Raised
                 .Where(bill => call.Arg<IEnumerable<BillId>>()!.Contains(bill.Id))
                 .ToDictionary(bill => bill.Id));
+        Bills
+            .FindAllocatedByAsync(Arg.Any<VoucherId>(), Arg.Any<CancellationToken>())
+            .Returns(call => Raised
+                .Where(bill => bill.Allocations.Any(
+                    allocation => allocation.VoucherId == call.Arg<VoucherId>()))
+                .ToList());
 
         Vouchers = Substitute.For<IVoucherRepository>();
         Vouchers.When(v => v.Add(Arg.Any<Voucher>()))
@@ -290,12 +302,12 @@ internal sealed class SalesPostingFixture
 
         _creator = new CreateSalesInvoiceCommandHandler(
             Invoices, Masters, Products, Batches, Serials, Charges, Ledgers, Numbering,
-            FinancialYears, Firms, Orders, tenant, UnitOfWork, Substitute.For<ISender>());
+            FinancialYears, Firms, Orders, Documents, tenant, UnitOfWork, Substitute.For<ISender>());
 
         _canceller = new CancelSalesInvoiceCommandHandler(
             Invoices, Orders, Documents, StockLedger, Products, Batches, Serials, Balances,
-            BatchBalances, AccountMaps, Numbering, FinancialYears, Bills, Vouchers, Firms,
-            tenant, clock, UnitOfWork);
+            BatchBalances, AccountMaps, Numbering, FinancialYears, Bills, Vouchers,
+            Substitute.For<IChequeRepository>(), Firms, tenant, clock, UnitOfWork);
     }
 
     /// <summary>Gets the firm every posting lands in.</summary>

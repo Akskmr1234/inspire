@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { request, type ApiError } from '@/lib/api';
 import { DateRangeControls, ReportFrame, moneyAlways } from '@/components/ReportFrame';
+import { ViewSwitch } from '@/components/ViewSwitch';
+import { IconColumns, IconLayers } from '@/components/icons';
 import {
   HierarchicalAccountsTable,
   type ReportColumn,
@@ -44,7 +45,6 @@ function endOfYear(): string {
  */
 export function ProfitAndLossPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(endOfYear());
   const [range, setRange] = useState({ from: startOfYear(), to: endOfYear() });
@@ -74,7 +74,7 @@ export function ProfitAndLossPage(): React.JSX.Element {
   }, [ledgersQuery.data]);
 
   const columns = useMemo<readonly ReportColumn[]>(
-    () => [{ key: 'amount', header: t('reports.amount') || 'Amount', align: 'end' }],
+    () => [{ key: 'amount', header: t('reports.amount'), align: 'end' }],
     [t],
   );
 
@@ -84,7 +84,7 @@ export function ProfitAndLossPage(): React.JSX.Element {
       query={query}
       isEmpty={(data) => data.income.length === 0 && data.expenses.length === 0}
       controls={
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="filter-row">
           <DateRangeControls
             from={from}
             to={to}
@@ -94,32 +94,15 @@ export function ProfitAndLossPage(): React.JSX.Element {
             busy={query.isFetching}
           />
 
-          <div className="inline-flex rounded-lg bg-surface-2 p-1 border border-line ms-auto">
-            <button
-              type="button"
-              onClick={() => setViewMode('tree')}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-                viewMode === 'tree'
-                  ? 'bg-surface text-ink shadow-2xs'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              {t('reports.hierarchicalView') || 'Hierarchical Tree'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('facing')}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-xs font-semibold transition',
-                viewMode === 'facing'
-                  ? 'bg-surface text-ink shadow-2xs'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              {t('reports.facingColumns') || 'Facing Columns'}
-            </button>
-          </div>
+          <ViewSwitch
+            label={t('reports.view')}
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { value: 'tree', label: t('reports.hierarchicalView'), icon: IconLayers },
+              { value: 'facing', label: t('reports.facingColumns'), icon: IconColumns },
+            ]}
+          />
         </div>
       }
     >
@@ -163,13 +146,8 @@ export function ProfitAndLossPage(): React.JSX.Element {
                   currency={data.currency}
                   fromDate={range.from}
                   toDate={range.to}
-                  emptyMessage={t('reports.noIncome') || 'No income records'}
+                  emptyMessage={t('reports.noIncome')}
                   grandTotals={{ amount: data.totalIncome }}
-                  onVoucherClick={(vNum) => {
-                    navigate(
-                      `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                    );
-                  }}
                 />
 
                 <HierarchicalAccountsTable
@@ -178,13 +156,8 @@ export function ProfitAndLossPage(): React.JSX.Element {
                   currency={data.currency}
                   fromDate={range.from}
                   toDate={range.to}
-                  emptyMessage={t('reports.noExpenses') || 'No expense records'}
+                  emptyMessage={t('reports.noExpenses')}
                   grandTotals={{ amount: data.totalExpenses }}
-                  onVoucherClick={(vNum) => {
-                    navigate(
-                      `/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`,
-                    );
-                  }}
                 />
               </div>
 
@@ -202,9 +175,6 @@ export function ProfitAndLossPage(): React.JSX.Element {
             toDate={range.to}
             grandTotals={{ amount: data.totalIncome - data.totalExpenses }}
             bottomNote={netProfitBanner}
-            onVoucherClick={(vNum) => {
-              navigate(`/accounting/voucher-report?posted=${encodeURIComponent(vNum)}`);
-            }}
           />
         );
       }}

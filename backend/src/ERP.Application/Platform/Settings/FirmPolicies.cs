@@ -54,6 +54,16 @@ public enum CreditLimitPolicy
 /// Whether a sale may be posted at a total of nothing - a free sample or a replacement -
 /// issuing the stock without raising a bill or a journal.
 /// </param>
+/// <param name="BatchManagement">
+/// Whether products may be put on batch tracking. Switched off, a product already held in
+/// batches keeps them - its stock is recorded lot by lot and could not move otherwise - but
+/// no other product may be.
+/// </param>
+/// <param name="AutoBatchNumbers">
+/// Whether goods coming in with no batch number are given the product's next one. Switched
+/// off, the number has to be entered.
+/// </param>
+/// <param name="BatchExpiry">Whether the screens ask for a batch's expiry date.</param>
 /// <remarks>
 /// Kept apart from the screens' preferences, which the server stores without reading. These
 /// change what a document is allowed to do, so the server validates them when they are
@@ -66,7 +76,10 @@ public sealed record FirmPolicies(
     bool TransfersRequireApproval = false,
     bool EditsRequireApproval = false,
     bool PurchasesUpdateProductRates = false,
-    bool AllowZeroValueSales = false)
+    bool AllowZeroValueSales = false,
+    bool BatchManagement = true,
+    bool AutoBatchNumbers = true,
+    bool BatchExpiry = true)
 {
     /// <summary>The key the policies are stored under.</summary>
     public const string Key = "policies";
@@ -76,6 +89,13 @@ public sealed record FirmPolicies(
 
     /// <summary>Gets whether goods may be issued below zero.</summary>
     public bool AllowsNegativeStock => NegativeStock != NegativeStockPolicy.Block;
+
+    /// <summary>Gets whether goods arriving without a batch number are given one.</summary>
+    /// <remarks>
+    /// Always, where the firm does not manage batches: the few products still held in them
+    /// are never a reason to demand a number from somebody who switched batches off.
+    /// </remarks>
+    public bool NumbersBatches => AutoBatchNumbers || !BatchManagement;
 
     /// <summary>The form the policies are stored in.</summary>
     internal static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web)

@@ -241,6 +241,8 @@ public interface IProductReader
 /// What it costs and sells for, where the new-product form gave them; otherwise the
 /// rates start at nothing and the costing method at the default.
 /// </param>
+/// <param name="TracksBatches">Whether its stock is kept batch by batch, from the first of it.</param>
+/// <param name="TracksSerialNumbers">Whether its units carry their own numbers.</param>
 public sealed record CreateProductCommand(
     string Description,
     Guid CategoryId,
@@ -254,7 +256,9 @@ public sealed record CreateProductCommand(
     string? ShortDescription = null,
     string? ItemName = null,
     Guid? TaxSlabId = null,
-    ProductStartingRates? Rates = null) : ICommand<Guid>, INamesMaster
+    ProductStartingRates? Rates = null,
+    bool TracksBatches = false,
+    bool TracksSerialNumbers = false) : ICommand<Guid>, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => NamedMaster.Product;

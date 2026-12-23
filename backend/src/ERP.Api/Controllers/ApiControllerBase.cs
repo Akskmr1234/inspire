@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ERP.Application.Abstractions.Security;
 using ERP.Application.Platform.Approvals;
 using ERP.Domain.Platform;
 using ERP.SharedKernel.Results;
@@ -48,6 +49,55 @@ public abstract class ApiControllerBase : ControllerBase
             detail: error.Description,
             statusCode: status,
             title: error.Code);
+    }
+
+    /// <summary>
+    /// The refusal to answer with where the signed-in user lacks a right, or null to go on.
+    /// </summary>
+    /// <param name="access">What the user may do.</param>
+    /// <param name="resource">What the right is over, from <see cref="DocumentRights"/>.</param>
+    /// <param name="verb">What is to be done.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The refusal, or <see langword="null"/>.</returns>
+    /// <remarks>
+    /// For an endpoint that serves two kinds of document. Its attribute lets in whoever may
+    /// work with either; this asks for the one at hand.
+    /// </remarks>
+    protected async Task<IActionResult?> RefusalAsync(
+        IDocumentAccess access,
+        string resource,
+        string verb,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+
+        Result allowed = await access.CheckAsync(resource, verb, cancellationToken);
+
+        return allowed.IsSuccess ? null : Problem(allowed.Error);
+    }
+
+    /// <summary>
+    /// The refusal to answer with where the signed-in user lacks the right a document already
+    /// entered is under, or null to go on.
+    /// </summary>
+    /// <param name="access">What the user may do.</param>
+    /// <param name="family">Which documents it is one of.</param>
+    /// <param name="documentId">The document.</param>
+    /// <param name="verb">What is to be done.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The refusal, or <see langword="null"/>.</returns>
+    protected async Task<IActionResult?> RefusalAsync(
+        IDocumentAccess access,
+        DocumentFamily family,
+        Guid documentId,
+        string verb,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+
+        Result allowed = await access.CheckAsync(family, documentId, verb, cancellationToken);
+
+        return allowed.IsSuccess ? null : Problem(allowed.Error);
     }
 
     /// <summary>How a change held for approval is written down, and read back to be made.</summary>

@@ -1,28 +1,21 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { DocumentSelect } from '@/components/DocumentSelect';
 import { Field } from '@/components/Form';
 import { IconDownload } from '@/components/icons';
-import { SearchSelect } from '@/components/SearchSelect';
-import type { ApiError } from '@/lib/api';
+import type { ReferenceOption } from '@/lib/loadFrom';
 import { moneyAlways } from '@/lib/money';
-
-/** One document a new one can be loaded from. */
-export interface ReferenceOption {
-  readonly id: string;
-  readonly number: string;
-  readonly date: string;
-  readonly party: string;
-  readonly total: number;
-}
+import { useSession } from '@/stores/session';
 
 /** A kind of document a new one can be loaded from: a quotation, an order, an invoice. */
 export interface ReferenceSource {
   readonly key: string;
   readonly label: string;
-  /** The recent documents of this kind, newest first. */
-  readonly list: () => Promise<readonly ReferenceOption[]>;
+  /** What it takes to read one: a kind this user may not see is not offered. */
+  readonly right: string;
+  /** The recent documents of this kind that answer what was typed, newest first. */
+  readonly list: (search: string) => Promise<readonly ReferenceOption[]>;
 }
 
 /**
@@ -51,13 +44,6 @@ export function ReferenceLoader({
 
   const source = sources.find((candidate) => candidate.key === sourceKey) ?? sources[0];
 
-  const options = useQuery<readonly ReferenceOption[], ApiError>({
-    queryKey: ['reference-options', source?.key],
-    queryFn: () => source?.list() ?? Promise.resolve([]),
-    enabled: source !== undefined && !disabled,
-    staleTime: 30_000,
-  });
-
   if (!source) return null;
 
   const kinds = sources.length > 1 && (
@@ -77,7 +63,9 @@ export function ReferenceLoader({
   );
 
   const picker = (
-    <SearchSelect
+    <DocumentSelect
+      key={source.key}
+      name={['reference-options', source.key]}
       value=""
       disabled={disabled || loading}
       onChange={(id) => {
@@ -92,13 +80,23 @@ export function ReferenceLoader({
           )
           .finally(() => setLoading(false));
       }}
-      options={(options.data ?? []).map((option) => ({
-        value: option.id,
-        label: option.number,
-        detail: [option.date, option.party, moneyAlways(option.total)]
-          .filter(Boolean)
-          .join(' · '),
-      }))}
+      list={async (search) =>
+        (await source.list(search)).map((option) => ({
+          value: option.id,
+          label: option.number,
+          // The remark first and the party last: the end of the line is what is cut off
+          // where it doesn't fit, and a name can lose its end where a total can't.
+          detail: [
+            option.remark ?? '',
+            option.date,
+            option.total === null ? '' : moneyAlways(option.total),
+            option.party,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          ...(option.keywords ? { keywords: option.keywords } : {}),
+        }))
+      }
       size={asField ? 'default' : 'sm'}
       label={`${t('references.loadFrom')}: ${source.label}`}
       placeholder={
@@ -114,7 +112,7 @@ export function ReferenceLoader({
       <Field
         label={t('references.loadFrom')}
         className={className}
-        aside={problem && <span className="text-red-600">{problem}</span>}
+        error={problem ?? undefined}
       >
         <div className="flex gap-2">
           {kinds}
@@ -131,7 +129,9 @@ export function ReferenceLoader({
       </span>
       {kinds}
       <div className="min-w-56 flex-1">{picker}</div>
-      {problem && <span className="text-xs text-red-600">{problem}</span>}
+      {problem && (
+        <span className="text-xs text-red-600 dark:text-red-400">{problem}</span>
+      )}
     </div>
   );
 }
@@ -149,9 +149,13 @@ export function LoadFromButton({
   readonly sources: readonly ReferenceSource[];
   readonly onLoad: (sourceKey: string, id: string) => Promise<void>;
   readonly disabled?: boolean;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t } = useTranslation();
+  const can = useSession((state) => state.can);
   const [open, setOpen] = useState(false);
+  const readable = sources.filter((source) => can(`${source.right}:view`));
+
+  if (readable.length === 0) return null;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -177,7 +181,7 @@ export function LoadFromButton({
         >
           <ReferenceLoader
             asField
-            sources={sources}
+            sources={readable}
             onLoad={async (sourceKey, id) => {
               await onLoad(sourceKey, id);
               setOpen(false);

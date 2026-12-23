@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { MasterFrame, RowAction } from '@/components/MasterFrame';
 import { ArabicNameField } from '@/components/ArabicNameField';
 import { Field, NumberField, TextField } from '@/components/Form';
+import { OpeningSideField } from '@/components/OpeningSideField';
 import { SearchSelect } from '@/components/SearchSelect';
 import type { GridColumn } from '@/components/DataGrid';
 import {
@@ -15,6 +16,8 @@ import {
 } from '@/lib/suppliers';
 import { stateName, statesFor, TaxRegime } from '@/lib/states';
 import { ActiveBadge } from '@/components/StatusBadge';
+import { EntrySide, openingOwed } from '@/lib/ledgers';
+import { moneyAlways } from '@/lib/money';
 import {
   collect,
   maxLength,
@@ -51,6 +54,7 @@ export function SuppliersPage(): React.JSX.Element {
     { key: 'name', header: t('masters.name'), value: (row) => row.name },
     {
       key: 'mobile',
+      yields: 3,
       header: t('customers.mobile'),
       value: (row) => row.contact.mobileNumber ?? '',
     },
@@ -75,15 +79,30 @@ export function SuppliersPage(): React.JSX.Element {
     },
     {
       key: 'creditDays',
+      yields: 1,
       header: t('customers.creditDays'),
       value: (row) => row.terms.creditDays ?? '',
       numeric: true,
     },
     {
       key: 'creditLimit',
+      yields: 2,
       header: t('customers.creditLimit'),
       value: (row) => row.terms.creditLimit ?? '',
       numeric: true,
+      // No limit is a blank, not a nought: a limit of nothing means cash only.
+      render: (row) =>
+        row.terms.creditLimit === null ? '' : moneyAlways(row.terms.creditLimit),
+      hiddenByDefault: true,
+    },
+    {
+      key: 'openingBalance',
+      header: t('customers.openingBalance'),
+      // Below nought where they had been paid in advance.
+      value: (row) => openingOwed(row.openingBalance, row.openingSide, EntrySide.credit),
+      numeric: true,
+      render: (row) =>
+        moneyAlways(openingOwed(row.openingBalance, row.openingSide, EntrySide.credit)),
       hiddenByDefault: true,
     },
     {
@@ -105,13 +124,6 @@ export function SuppliersPage(): React.JSX.Element {
         <span className="inline-flex gap-1.5">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           <RowAction
-            label={t('ledgerMaster.statement')}
-            disabled={false}
-            onClick={() =>
-              navigate(`/accounting/ledger-statement?ledger=${row.supplierId}`)
-            }
-          />
-          <RowAction
             label={row.isActive ? t('masters.withdraw') : t('masters.restore')}
             tone={row.isActive ? 'danger' : 'neutral'}
             disabled={busy}
@@ -122,6 +134,21 @@ export function SuppliersPage(): React.JSX.Element {
             }
           />
         </span>
+      ),
+    },
+    {
+      key: 'statement',
+      header: '',
+      value: () => '',
+      requiredPermission: 'accounting:report:view',
+      render: (row) => (
+        <RowAction
+          label={t('ledgerMaster.statement')}
+          disabled={false}
+          onClick={() =>
+            navigate(`/accounting/ledger-statement?ledger=${row.supplierId}`)
+          }
+        />
       ),
     },
   ];
@@ -138,6 +165,7 @@ export function SuppliersPage(): React.JSX.Element {
 
   return (
     <MasterFrame<SupplierSummary>
+      right="purchase:supplier"
       title={t('nav.suppliers')}
       addTitle={t('masters.newSupplier')}
       editTitle={t('suppliers.edit')}
@@ -169,6 +197,7 @@ interface SupplierDraft {
   creditLimit: string;
   stateCode: string;
   openingBalance: string;
+  openingSide: number;
 }
 
 function draftFrom(existing: SupplierSummary | undefined): SupplierDraft {
@@ -190,6 +219,7 @@ function draftFrom(existing: SupplierSummary | undefined): SupplierDraft {
         : String(existing.terms.creditLimit),
     stateCode: existing?.taxDetails.stateCode ?? '',
     openingBalance: existing ? String(existing.openingBalance) : '',
+    openingSide: existing?.openingSide ?? EntrySide.credit,
   };
 }
 
@@ -290,6 +320,12 @@ function SupplierForm({
     };
 
     run(async () => {
+      const opening = {
+        openingBalance:
+          draft.openingBalance.trim() === '' ? 0 : Number(draft.openingBalance),
+        openingSide: draft.openingSide,
+      };
+
       if (existing) {
         await updateSupplier(existing.supplierId, {
           name: draft.name.trim(),
@@ -297,6 +333,7 @@ function SupplierForm({
           contact,
           terms,
           taxDetails,
+          ...opening,
         });
 
         return;
@@ -309,8 +346,7 @@ function SupplierForm({
         contact,
         terms,
         taxDetails,
-        openingBalance:
-          draft.openingBalance.trim() === '' ? 0 : Number(draft.openingBalance),
+        ...opening,
       });
     });
   };
@@ -437,16 +473,19 @@ function SupplierForm({
           placeholder={t('customers.noLimit')}
         />
 
-        {!existing && (
-          <NumberField
-            label={t('customers.openingBalance')}
-            min={0}
-            value={draft.openingBalance}
-            onChange={(value) => set('openingBalance', value)}
-            error={errors['openingBalance']}
-            placeholder="0.00"
-          />
-        )}
+        <NumberField
+          label={t('customers.openingBalance')}
+          min={0}
+          value={draft.openingBalance}
+          onChange={(value) => set('openingBalance', value)}
+          error={errors['openingBalance']}
+          placeholder={moneyAlways(0)}
+        />
+
+        <OpeningSideField
+          value={draft.openingSide}
+          onChange={(side) => set('openingSide', side)}
+        />
       </div>
 
       <div className="form-actions">

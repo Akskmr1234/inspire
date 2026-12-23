@@ -106,6 +106,7 @@ function Territories({ kind }: { readonly kind: number }): React.JSX.Element {
 
   return (
     <MasterFrame<TerritorySummary>
+      right="sales:customer"
       title={isArea ? t('places.areas') : t('places.routes')}
       addTitle={isArea ? t('places.newArea') : t('places.newRoute')}
       editTitle={isArea ? t('places.editArea') : t('places.editRoute')}

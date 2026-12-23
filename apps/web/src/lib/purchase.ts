@@ -43,6 +43,8 @@ export interface PurchaseInvoiceSummary {
   readonly paymentMode?: number;
   /** What was paid with it. */
   readonly amountPaid?: number;
+  /** How an online payment was made. */
+  readonly onlinePaymentType?: string | null;
 }
 
 /** One tax head as it was charged on a line. */
@@ -70,6 +72,9 @@ export interface PurchaseInvoiceLineDetail {
   readonly serialNumbers: readonly string[];
   /** What the batch is to sell at, where it was stated. */
   readonly sellingRate?: number | null;
+  /** How many have gone back to the supplier, and the units named among them. */
+  readonly returnedQuantity?: number;
+  readonly returnedSerialNumbers?: readonly string[] | null;
 }
 
 /** A charge carried beside the goods. */
@@ -121,14 +126,25 @@ export interface PurchaseInvoiceDetail {
   readonly paymentVoucherId?: string | null;
   /** How an online payment was made. */
   readonly onlinePaymentType?: string | null;
+  /** The receipt note it bills, whose goods had already come in. */
+  readonly receiptNoteId?: string | null;
+  /** The number of the purchase a return is against. */
+  readonly returnsInvoiceNumber?: string | null;
+  /** The date of the purchase a return is against. */
+  readonly returnsInvoiceDate?: string | null;
+  /** The supplier's own number on that purchase. */
+  readonly returnsSupplierInvoiceNumber?: string | null;
+  /** The date on the supplier's own invoice. */
+  readonly returnsSupplierInvoiceDate?: string | null;
 }
 
 /** What posting produced. */
 export interface PostPurchaseInvoiceResponse {
   readonly purchaseInvoiceId: string;
   readonly number: string;
-  readonly stockDocumentId: string;
-  readonly stockDocumentNumber: string;
+  /** Absent where nothing bought is kept in stock. */
+  readonly stockDocumentId: string | null;
+  readonly stockDocumentNumber: string | null;
   readonly billId: string | null;
   readonly journalVoucherId: string;
   readonly total: number;
@@ -215,7 +231,6 @@ export async function getPurchaseInvoice(id: string): Promise<PurchaseInvoiceDet
   return request<PurchaseInvoiceDetail>(`/purchase/invoices/${id}`);
 }
 
-/** Enters a document as a draft. Nothing moves until it is posted. */
 /** What the entry screen sends, for a new document or a correction. */
 export interface PurchaseInvoiceInput {
   readonly date: string;
@@ -228,6 +243,10 @@ export interface PurchaseInvoiceInput {
   /** The tax mode. Omitted, the server defaults it from the firm's regime. */
   readonly mode?: number | null;
   readonly returnsInvoiceId?: string | null;
+  /** The open order a new purchase fills. */
+  readonly purchaseOrderId?: string | null;
+  /** The receipt note a new purchase bills, whose goods have already come in. */
+  readonly receiptNoteId?: string | null;
   readonly supplierInvoiceNumber?: string | null;
   readonly supplierInvoiceDate?: string | null;
   readonly narration?: string | null;
@@ -243,8 +262,14 @@ export interface PurchaseInvoiceInput {
   readonly onlinePaymentType?: string | null;
 }
 
+/**
+ * Enters a document as a draft, or posts it in the same step where asked.
+ *
+ * Posting with it is all or nothing: refused, no draft is left behind, so putting it right
+ * and saving again enters it once.
+ */
 export async function createPurchaseInvoice(
-  input: PurchaseInvoiceInput,
+  input: PurchaseInvoiceInput & { readonly post?: boolean },
 ): Promise<PurchaseInvoiceHeader> {
   return request<PurchaseInvoiceHeader>('/purchase/invoices', {
     method: 'POST',

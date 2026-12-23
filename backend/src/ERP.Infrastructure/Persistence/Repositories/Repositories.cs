@@ -1,5 +1,6 @@
 using ERP.Application;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Accounting.Vouchers;
 using ERP.Application.Platform.Dashboards;
 using ERP.Application.Platform.Grids;
 using ERP.Application.Platform.Settings;
@@ -143,6 +144,14 @@ public sealed class VoucherRepository : IVoucherRepository
                 .Select(cheque => "cheque " + cheque.ChequeNumber)
                 .FirstOrDefaultAsync(cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<VoucherOrigin?> FindOriginAsync(
+        VoucherId id,
+        CancellationToken cancellationToken = default) =>
+        (await VoucherOrigins.ReadAsync(
+            _context, _context.Vouchers.Where(voucher => voucher.Id == id), cancellationToken))
+        .GetValueOrDefault(id);
 }
 
 /// <summary>The EF Core ledger repository.</summary>
@@ -317,6 +326,31 @@ public sealed class SalesInvoiceRepository : ISalesInvoiceRepository
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<ProductId, decimal>> BilledFromOrderAsync(
+        SalesOrderId salesOrderId,
+        SalesInvoiceId except,
+        CancellationToken cancellationToken = default) =>
+        await _context.SalesInvoices
+            .Where(invoice => invoice.SalesOrderId == salesOrderId
+                && invoice.Id != except
+                && invoice.Status != SalesInvoiceStatus.Cancelled)
+            .SelectMany(invoice => invoice.Lines)
+            .GroupBy(line => line.ProductId)
+            .Select(lines => new { Product = lines.Key, Quantity = lines.Sum(line => line.Quantity) })
+            .ToDictionaryAsync(billed => billed.Product, billed => billed.Quantity, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SalesInvoice>> ReturnsOfAsync(
+        SalesInvoiceId salesInvoiceId,
+        CancellationToken cancellationToken = default) =>
+        await _context.SalesInvoices
+            .Include(invoice => invoice.Lines).ThenInclude(line => line.Serials)
+            .Where(invoice => invoice.ReturnsInvoiceId == salesInvoiceId
+                && invoice.Status == SalesInvoiceStatus.Posted)
+            .OrderBy(invoice => invoice.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
     public void Add(SalesInvoice invoice) => _context.SalesInvoices.Add(invoice);
 }
 
@@ -339,6 +373,17 @@ public sealed class SalesOrderRepository : ISalesOrderRepository
             .FirstOrDefaultAsync(order => order.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<SalesOrder?> FindByNumberAsync(
+        FirmId firmId,
+        string number,
+        CancellationToken cancellationToken = default) =>
+        _context.SalesOrders
+            .Include(order => order.Lines).ThenInclude(line => line.Components)
+            .Include(order => order.Charges)
+            .FirstOrDefaultAsync(
+                order => order.FirmId == firmId && order.Number == number, cancellationToken);
+
+    /// <inheritdoc />
     public void Add(SalesOrder order) => _context.SalesOrders.Add(order);
 }
 
@@ -359,6 +404,17 @@ public sealed class PurchaseOrderRepository : IPurchaseOrderRepository
             .Include(order => order.Lines).ThenInclude(line => line.Components)
             .Include(order => order.Charges)
             .FirstOrDefaultAsync(order => order.Id == id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<PurchaseOrder?> FindByNumberAsync(
+        FirmId firmId,
+        string number,
+        CancellationToken cancellationToken = default) =>
+        _context.PurchaseOrders
+            .Include(order => order.Lines).ThenInclude(line => line.Components)
+            .Include(order => order.Charges)
+            .FirstOrDefaultAsync(
+                order => order.FirmId == firmId && order.Number == number, cancellationToken);
 
     /// <inheritdoc />
     public void Add(PurchaseOrder order) => _context.PurchaseOrders.Add(order);
@@ -394,6 +450,31 @@ public sealed class PurchaseInvoiceRepository : IPurchaseInvoiceRepository
                 && (except == null || invoice.Id != except))
             .Select(invoice => invoice.Number)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<ProductId, decimal>> BilledFromOrderAsync(
+        PurchaseOrderId purchaseOrderId,
+        PurchaseInvoiceId except,
+        CancellationToken cancellationToken = default) =>
+        await _context.PurchaseInvoices
+            .Where(invoice => invoice.PurchaseOrderId == purchaseOrderId
+                && invoice.Id != except
+                && invoice.Status != PurchaseInvoiceStatus.Cancelled)
+            .SelectMany(invoice => invoice.Lines)
+            .GroupBy(line => line.ProductId)
+            .Select(lines => new { Product = lines.Key, Quantity = lines.Sum(line => line.Quantity) })
+            .ToDictionaryAsync(billed => billed.Product, billed => billed.Quantity, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PurchaseInvoice>> ReturnsOfAsync(
+        PurchaseInvoiceId purchaseInvoiceId,
+        CancellationToken cancellationToken = default) =>
+        await _context.PurchaseInvoices
+            .Include(invoice => invoice.Lines).ThenInclude(line => line.Serials)
+            .Where(invoice => invoice.ReturnsInvoiceId == purchaseInvoiceId
+                && invoice.Status == PurchaseInvoiceStatus.Posted)
+            .OrderBy(invoice => invoice.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
 
     /// <inheritdoc />
     public void Add(PurchaseInvoice invoice) => _context.PurchaseInvoices.Add(invoice);

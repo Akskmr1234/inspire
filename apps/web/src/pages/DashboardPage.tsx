@@ -4,14 +4,18 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
+import { LoadFailed } from '@/components/LoadFailed';
 import { NeedsAttention } from '@/components/NeedsAttention';
 import { EmptyState, moneyAlways } from '@/components/ReportFrame';
 import { IconCash, IconChart, IconLayers } from '@/components/icons';
 import { DashboardCustomizer } from '@/components/DashboardCustomizer';
+import { cardWidths, type CardWidth } from '@/lib/dashboardGrid';
 import { DashboardCharts } from '@/components/DashboardCharts';
 import { ColumnChart } from '@/components/charts/ColumnChart';
 import { request, type ApiError } from '@/lib/api';
 import { QUANTITY_METRICS, WIDGET_KIND as KIND } from '@/lib/dashboards';
+import { today } from '@/lib/dates';
+import { quantityText } from '@/lib/quantity';
 import { formatKey } from '@/lib/dashboardCharts';
 import { useSession } from '@/stores/session';
 
@@ -102,9 +106,12 @@ export function DashboardPage(): React.JSX.Element {
   // than showing the "no dashboard assigned" state written for exactly that case.
   const dashboard = dashboards.data?.dashboards?.[0];
 
+  // The day it is here: left to say, the server gives the day in London, which for the
+  // first hours after midnight is yesterday - and "today's sales" were yesterday's.
+  const day = today();
   const data = useQuery<DashboardData, ApiError>({
-    queryKey: ['dashboard-data', dashboard?.id],
-    queryFn: () => request(`/dashboards/${dashboard!.id}/data`),
+    queryKey: ['dashboard-data', dashboard?.id, day],
+    queryFn: () => request(`/dashboards/${dashboard!.id}/data?asAt=${day}`),
     enabled: Boolean(dashboard),
   });
 
@@ -124,13 +131,22 @@ export function DashboardPage(): React.JSX.Element {
 
   if (!dashboard) {
     return (
-      <>
-        <div className="flex">{customizeButton}</div>
-        <EmptyState message={t('dashboard.none')} />
-        {/* The charts are nobody's arrangement, so a reader with no dashboard still has them. */}
-        <DashboardCharts />
+      <section className="page">
+        <PageHeading title={t('nav.dashboard')} />
+        <LoadFailed query={dashboards} />
+        <Shortcuts>{customizeButton}</Shortcuts>
+        {/*
+          The charts are nobody's arrangement, so a reader with no dashboard still has
+          them - and is told they have none only where there is nothing else to show.
+        */}
+        <DashboardCharts
+          otherwise={
+            dashboards.isError ? null : <EmptyState message={t('dashboard.none')} />
+          }
+        />
+        <NeedsAttention />
         {customizer}
-      </>
+      </section>
     );
   }
 
@@ -138,6 +154,12 @@ export function DashboardPage(): React.JSX.Element {
   // panels may draw the same metric differently, so the widget is the only stable key.
   const byWidget = new Map(data.data?.metrics.map((metric) => [metric.widgetId, metric]));
   const currency = data.data?.currency ?? '';
+  const widths = cardWidths(
+    dashboard.widgets.map((widget) => ({
+      span: widget.span,
+      figure: isFigure(widget.kind),
+    })),
+  );
 
   return (
     <section className="page">
@@ -152,52 +174,12 @@ export function DashboardPage(): React.JSX.Element {
             ? dashboard.nameArabic
             : dashboard.name
         }
-        subtitle={data.data ? `${t('reports.asAt')} ${data.data.asAt}` : undefined}
+        subtitle={data.data ? t('reports.asAtDate', { date: data.data.asAt }) : undefined}
       />
 
-      {data.isError && (
-        <div role="alert" className="alert-error">
-          {data.error.detail || data.error.code}
-        </div>
-      )}
+      <LoadFailed query={data} />
 
-      {/*
-        Quick Navigation Action Chips. One row on a phone, scrolled sideways, rather
-        than two and a half rows pushing the figures down; Customize stays beside it.
-      */}
-      <div className="flex items-center gap-2">
-        <div className="no-scrollbar -my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 max-sm:flex-nowrap sm:flex-wrap">
-          <Link
-            to="/accounting/journals/new"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-          >
-            <span className="size-2 rounded-full bg-brand-500" />
-            {t('voucherList.newJournal')}
-          </Link>
-          <Link
-            to="/accounting/day-book"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-          >
-            <span className="size-2 rounded-full bg-emerald-500" />
-            {t('nav.dayBook')}
-          </Link>
-          <Link
-            to="/sales/invoices"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-          >
-            <span className="size-2 rounded-full bg-sky-500" />
-            {t('nav.sales')}
-          </Link>
-          <Link
-            to="/inventory/valuation"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink shadow-xs transition hover:border-line-strong hover:bg-surface-3 hover:text-ink active:scale-95"
-          >
-            <span className="size-2 rounded-full bg-amber-500" />
-            {t('nav.stockValuation')}
-          </Link>
-        </div>
-        {customizeButton}
-      </div>
+      <Shortcuts>{customizeButton}</Shortcuts>
 
       {dashboard.widgets.length === 0 && (
         <EmptyState message={t('dashboard.noneWidgets')} />
@@ -208,13 +190,15 @@ export function DashboardPage(): React.JSX.Element {
         to twelve characters plus its unit, and at `lg` on a laptop four of them
         leaves each one too narrow to hold that on a single line. Two across on a
         phone too, figures being short: one a row spent a whole screen on four of
-        them. A chart or a list keeps the full width there.
+        them. A chart or a list keeps the full width there. Twelve columns, so a row of
+        three can fill it as evenly as a row of four: see `cardWidths`.
       */}
-      <div className="stagger grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-        {dashboard.widgets.map((widget) => (
+      <div className="stagger grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-12">
+        {dashboard.widgets.map((widget, index) => (
           <Panel
             key={widget.id}
             widget={widget}
+            width={widths[index]!}
             metric={byWidget.get(widget.id)}
             currency={currency}
             loading={data.isPending}
@@ -244,14 +228,83 @@ export function DashboardPage(): React.JSX.Element {
   );
 }
 
+/** The screens a day starts from, and the right each one asks for. */
+const SHORTCUTS = [
+  {
+    to: '/accounting/journals/new',
+    label: 'voucherList.newJournal',
+    right: 'accounting:voucher:create',
+    dot: 'bg-brand-500',
+  },
+  {
+    to: '/accounting/day-book',
+    label: 'nav.dayBook',
+    right: 'accounting:report:view',
+    dot: 'bg-emerald-500',
+  },
+  {
+    to: '/sales/invoices',
+    label: 'nav.sales',
+    right: 'sales:invoice:view',
+    dot: 'bg-sky-500',
+  },
+  {
+    to: '/inventory/valuation',
+    label: 'nav.stockValuation',
+    right: 'inventory:report:view',
+    dot: 'bg-amber-500',
+  },
+] as const;
+
+/**
+ * Those screens, one click away. One row on a phone, scrolled sideways, rather than two
+ * and a half rows pushing the figures down; whatever is handed to it stays beside them.
+ */
+function Shortcuts({
+  children,
+}: {
+  readonly children: React.ReactNode;
+}): React.JSX.Element | null {
+  const { t } = useTranslation();
+  const can = useSession((state) => state.can);
+  const shown = SHORTCUTS.filter((shortcut) => can(shortcut.right));
+
+  if (shown.length === 0 && !children) return null;
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="no-scrollbar -my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 max-sm:flex-nowrap sm:flex-wrap">
+        {shown.map((shortcut) => (
+          <Link
+            key={shortcut.to}
+            to={shortcut.to}
+            className="btn-secondary btn-sm shrink-0 max-sm:whitespace-nowrap"
+          >
+            <span className={clsx('size-2 rounded-full', shortcut.dot)} />
+            {t(shortcut.label)}
+          </Link>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** One number on a card, rather than a chart, a split or a list. */
+function isFigure(kind: number): boolean {
+  return kind !== KIND.Series && kind !== KIND.Breakdown && kind !== KIND.List;
+}
+
 function Panel({
   widget,
+  width,
   metric,
   currency,
   loading,
   language,
 }: {
   readonly widget: DashboardWidget;
+  readonly width: CardWidth;
   readonly metric: DashboardMetric | undefined;
   readonly currency: string;
   readonly loading: boolean;
@@ -261,22 +314,16 @@ function Panel({
   const title =
     language === 'ar' && widget.titleArabic ? widget.titleArabic : widget.title;
 
-  // Tailwind needs whole class names at build time, so the span is mapped rather
-  // than interpolated — `col-span-${n}` would be purged and silently do nothing.
-  // Spans start at `sm`, since below that the grid is a single column and a tile
-  // spanning four of one column is just a tile.
-  const span =
-    {
-      1: '',
-      2: 'sm:col-span-2',
-      3: 'sm:col-span-2 xl:col-span-3',
-      4: 'sm:col-span-2 xl:col-span-4',
-    }[widget.span] ?? '';
-  // A figure takes half a phone's width; a chart, a split or a list needs all of it.
-  const figure =
-    widget.kind !== KIND.Series &&
-    widget.kind !== KIND.Breakdown &&
-    widget.kind !== KIND.List;
+  // Tailwind needs whole class names at build time, so the width is mapped rather than
+  // interpolated — `col-span-${n}` would be purged and silently do nothing.
+  const span = {
+    3: 'xl:col-span-3',
+    4: 'xl:col-span-4',
+    6: 'xl:col-span-6',
+    8: 'xl:col-span-8',
+    9: 'xl:col-span-9',
+    12: 'xl:col-span-12',
+  }[width.wide];
 
   return (
     <div
@@ -285,7 +332,7 @@ function Panel({
         // chart tile holding twelve bars sit in the same row, and without a floor the
         // short one collapses to half the height of its neighbour.
         'card card-body group/panel relative flex min-h-28 flex-col justify-between overflow-hidden max-sm:min-h-0 max-sm:p-3',
-        !figure && 'max-sm:col-span-2',
+        width.narrow === 2 && 'col-span-2',
         span,
       )}
     >
@@ -345,7 +392,7 @@ function Panel({
         ) : (
           <>
             <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-ink max-sm:mt-1.5 max-sm:text-lg max-sm:leading-snug">
-              {moneyAlways(metric.value)}{' '}
+              <bdi>{moneyAlways(metric.value)}</bdi>{' '}
               <span className="text-sm font-normal text-ink-subtle max-sm:text-xs">
                 {currency}
               </span>
@@ -484,9 +531,11 @@ function Breakdown({
             className="absolute inset-y-0 start-0 rounded-lg bg-gradient-to-r from-brand-500/15 to-brand-500/5 transition-all group-hover/item:from-brand-500/25"
             style={{ width: `${(Math.abs(point.value) / peak) * 100}%` }}
           />
-          <span className="relative truncate font-medium text-ink">{point.label}</span>
+          <span className="bidi-text relative truncate font-medium text-ink">
+            {point.label}
+          </span>
           <span className="relative shrink-0 font-mono tabular-nums font-semibold text-ink">
-            {moneyAlways(point.value)}{' '}
+            <bdi>{moneyAlways(point.value)}</bdi>{' '}
             <span className="text-xs font-normal text-ink-subtle">{currency}</span>
           </span>
         </li>
@@ -526,23 +575,25 @@ function List({
               {point.link ? (
                 <Link
                   to={point.link}
-                  className="block truncate font-medium text-brand-700 hover:underline dark:text-brand-300"
+                  className="bidi-text block truncate font-medium text-brand-700 hover:underline dark:text-brand-300"
                 >
                   {point.label}
                 </Link>
               ) : (
-                <span className="block truncate font-medium text-ink">{point.label}</span>
+                <span className="bidi-text block truncate font-medium text-ink">
+                  {point.label}
+                </span>
               )}
               {point.detail && (
-                <span className="block truncate text-xs text-ink-muted">
+                <span className="bidi-text block truncate text-xs text-ink-muted">
                   {point.detail}
                 </span>
               )}
             </span>
             <span className="shrink-0 font-mono font-semibold tabular-nums text-ink">
-              {currency === null
-                ? point.value.toLocaleString(undefined, { maximumFractionDigits: 3 })
-                : moneyAlways(point.value)}
+              <bdi>
+                {currency === null ? quantityText(point.value) : moneyAlways(point.value)}
+              </bdi>
               {currency && (
                 <span className="ms-1 text-xs font-normal text-ink-subtle">
                   {currency}

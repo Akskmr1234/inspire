@@ -254,12 +254,12 @@ export function buildBalanceSheetHierarchy(
   function buildSection(
     nature: 1 | 2 | 3,
     lines: typeof assets,
-    extraEquityRow?: { label: string; amount: number } | undefined,
+    extraEquityRow?: { label: string; labelArabic: string; amount: number } | undefined,
   ): ReportHead | null {
     const meta = getHeadMeta(nature);
     const groupsMap = new Map<
       string,
-      { code: string; name: string; ledgers: ReportLedger[] }
+      { code: string; name: string; nameArabic?: string; ledgers: ReportLedger[] }
     >();
 
     lines.forEach((line) => {
@@ -296,6 +296,7 @@ export function buildBalanceSheetHierarchy(
         eqGroup = {
           code: 'RE',
           name: 'Retained Earnings & Reserves',
+          nameArabic: 'الأرباح المحتجزة والاحتياطيات',
           ledgers: [],
         };
         groupsMap.set(eqGroupKey, eqGroup);
@@ -305,6 +306,7 @@ export function buildBalanceSheetHierarchy(
         id: 'bs-retained-earnings',
         code: 'RE-NET',
         name: extraEquityRow.label,
+        nameArabic: extraEquityRow.labelArabic,
         figures: {
           amount: extraEquityRow.amount,
         },
@@ -317,6 +319,7 @@ export function buildBalanceSheetHierarchy(
         id: `bs-${nature}-${gKey}`,
         code: g.code,
         name: g.name,
+        nameArabic: g.nameArabic,
         ledgers: g.ledgers,
       });
     });
@@ -339,7 +342,11 @@ export function buildBalanceSheetHierarchy(
     3,
     equity,
     retainedEarnings !== undefined
-      ? { label: 'Retained Earnings (Period Result)', amount: retainedEarnings }
+      ? {
+          label: 'Retained Earnings (Period Result)',
+          labelArabic: 'الأرباح المحتجزة (نتيجة الفترة)',
+          amount: retainedEarnings,
+        }
       : undefined,
   );
 
@@ -360,7 +367,7 @@ export function buildDayBookHierarchy(
     readonly voucherId: string;
     readonly date: string;
     readonly voucherNumber: string;
-    readonly voucherType: string;
+    readonly voucherType: number | string;
     readonly referenceNumber: string | null;
     readonly narration: string | null;
     readonly amount: number;
@@ -422,6 +429,7 @@ export function buildDayBookHierarchy(
 
       ledger.transactions.push({
         id: `${voucher.voucherId}-${line.ledgerId}-${ledger.transactions.length}`,
+        voucherId: voucher.voucherId,
         date: voucher.date,
         voucherNumber: voucher.voucherNumber,
         voucherType: voucher.voucherType,
@@ -521,6 +529,7 @@ export function buildCashBankBookHierarchy(
       readonly date: string;
       readonly voucherId: string;
       readonly voucherNumber: string;
+      readonly voucherType: number | string;
       readonly referenceNumber: string | null;
       readonly narration: string | null;
       readonly contraLedgerNames: readonly string[];
@@ -537,13 +546,17 @@ export function buildCashBankBookHierarchy(
     bookType === 'cash-book'
       ? 'Cash in Hand & Till Accounts'
       : 'Bank Accounts & Facilities';
+  const groupNameArabic =
+    bookType === 'cash-book' ? 'النقد والصناديق' : 'الحسابات البنكية';
   const groupCode = bookType === 'cash-book' ? 'CASH' : 'BANK';
 
   const ledgers: ReportLedger[] = accounts.map((acc) => {
     const transactions: ReportTransaction[] = acc.lines.map((l, idx) => ({
       id: `${l.voucherId}-${idx}`,
+      voucherId: l.voucherId,
       date: l.date,
       voucherNumber: l.voucherNumber,
+      voucherType: l.voucherType,
       referenceNumber: l.referenceNumber,
       particulars: l.contraLedgerNames.join(', '),
       narration: l.narration,
@@ -572,6 +585,7 @@ export function buildCashBankBookHierarchy(
     id: `cbb-${groupCode}`,
     code: groupCode,
     name: groupName,
+    nameArabic: groupNameArabic,
     ledgers,
   };
 
@@ -818,6 +832,7 @@ export function buildCashFlowHierarchy(
       id: `cf-group-${sec.category}`,
       code: `CAT-${sec.category}`,
       name: meta.name,
+      nameArabic: meta.nameArabic,
       ledgers,
       subtotals: {
         inflow: sec.inflow,

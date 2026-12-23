@@ -8,12 +8,13 @@ import { ProductThumbnail } from '@/components/product/ProductThumbnail';
 import { useCurrency } from '@/lib/currency';
 import { hasThumbnails } from '@/lib/photos';
 import { chargeAdds, type LedgerSummary } from '@/lib/ledgers';
-import type { ProductSummary } from '@/lib/products';
-import type { StockOnHandRow } from '@/lib/stock';
+import { ItemType, type ProductSummary } from '@/lib/products';
 import { moneyAlways, useMoney } from '@/lib/money';
+import { headName, type TaxHead } from '@/lib/taxReturns';
 import { setupName, type ChargeDocument, type ChargeSetup } from '@/lib/charges';
 import { useChargesShown, useSettings, useTaxOn } from '@/stores/settings';
 import { shortcutProps } from '@/lib/shortcuts';
+import { quantityText } from '@/lib/quantity';
 
 /**
  * The pieces the document entry screens share: the product picker, the
@@ -79,25 +80,13 @@ export function productOption(
     // What is actually in stock, which is the question the picker was silently
     // refusing to answer: a buyer choosing what to reorder and a storekeeper
     // choosing what to send back both need it, and both were opening the stock
-    // report in another tab to get it.
-    ...(onHand === undefined
+    // report in another tab to get it. A service is never in stock, so a nought beside
+    // it would only read as having run out.
+    ...(onHand === undefined || product.itemType !== ItemType.stock
       ? {}
-      : { meta: `${onHand.toLocaleString(undefined, { maximumFractionDigits: 3 })}` }),
+      : { meta: quantityText(onHand) }),
     keywords: product.descriptionArabic ?? '',
   };
-}
-
-/** Totals stock by product, so a picker can say what is on the shelf. */
-export function stockByProduct(
-  rows: readonly Pick<StockOnHandRow, 'productId' | 'quantity'>[] | undefined,
-): ReadonlyMap<string, number> {
-  const totals = new Map<string, number>();
-
-  for (const row of rows ?? []) {
-    totals.set(row.productId, (totals.get(row.productId) ?? 0) + row.quantity);
-  }
-
-  return totals;
 }
 
 /** One column a line grid can be told to show or hide. */
@@ -194,7 +183,7 @@ export function useLineColumns(
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className={clsx(
-          'rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition',
+          'rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition max-sm:min-h-11 max-sm:text-sm',
           open
             ? 'border-brand-500/40 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200'
             : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-surface-3 hover:text-ink',
@@ -548,6 +537,7 @@ export function DocumentTotals({
   gross,
   discount,
   tax,
+  heads = [],
   charges,
   rounding = 0,
   currency,
@@ -557,6 +547,8 @@ export function DocumentTotals({
   /** What came off the lines. Positive: it is shown as a deduction. */
   readonly discount: number;
   readonly tax: number;
+  /** The tax by head, where the document charged more than one kind; see `taxHeads`. */
+  readonly heads?: readonly TaxHead[];
   readonly charges: number;
   /** What the server moved the total by to reach a whole unit of the currency. */
   readonly rounding?: number;
@@ -602,7 +594,15 @@ export function DocumentTotals({
       */}
       <Line label={t('documents.net')} value={moneyAlways(net)} ruled={discount !== 0} />
 
-      {(taxOn || tax !== 0) && (
+      {heads.map((head) => (
+        <Line
+          key={headName(head)}
+          label={headName(head)}
+          value={moneyAlways(head.amount)}
+        />
+      ))}
+
+      {heads.length === 0 && (taxOn || tax !== 0) && (
         <Line label={t('documents.tax')} value={moneyAlways(tax)} />
       )}
 

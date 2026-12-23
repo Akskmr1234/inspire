@@ -2,14 +2,15 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DataGrid, type GridColumn } from '@/components/DataGrid';
+import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { RowAction } from '@/components/MasterFrame';
 import { LedgerEditor } from '@/components/LedgerEditors';
+import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { isPlainKind, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
+import { noRowsWords } from '@/lib/unread';
 import { useSession } from '@/stores/session';
-import { shortcutProps } from '@/lib/shortcuts';
 
 /** The translation key of each kind, under `ledgerKinds`. */
 const KIND_KEY: Record<number, string> = {
@@ -100,13 +101,15 @@ export function LedgerListPage(): React.JSX.Element {
                 onClick={() => void navigate(`${party}?edit=${row.ledgerId}`)}
               />
             )}
-            <RowAction
-              label={t('ledgerMaster.statement')}
-              disabled={false}
-              onClick={() => {
-                void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
-              }}
-            />
+            {can('accounting:report:view') && (
+              <RowAction
+                label={t('ledgerMaster.statement')}
+                disabled={false}
+                onClick={() => {
+                  void navigate(`/accounting/ledger-statement?ledger=${row.ledgerId}`);
+                }}
+              />
+            )}
           </div>
         );
       },
@@ -117,16 +120,14 @@ export function LedgerListPage(): React.JSX.Element {
     <section className="page">
       <PageHeading title={t('ledgerList.title')} />
 
-      {ledgers.isError && (
-        <p className="alert-error">{ledgers.error.detail || ledgers.error.code}</p>
-      )}
+      <LoadFailed query={ledgers} />
 
       <DataGrid
         gridKey="ledger-list"
         rows={rows}
         columns={columns}
         rowKey={(row) => row.ledgerId}
-        emptyMessage={ledgers.isPending ? t('common.loading') : t('ledgerList.none')}
+        emptyMessage={noRowsWords(t, ledgers, t('ledgerList.none'))}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -154,14 +155,10 @@ export function LedgerListPage(): React.JSX.Element {
         }
         actions={
           can('accounting:ledger:create') && (
-            <button
-              {...shortcutProps('new')}
-              type="button"
-              className="btn-primary btn-sm"
+            <GridAction
+              label={t('ledgerMaster.newLedger')}
               onClick={() => setEditing('new')}
-            >
-              {t('ledgerMaster.newLedger')}
-            </button>
+            />
           )
         }
       />

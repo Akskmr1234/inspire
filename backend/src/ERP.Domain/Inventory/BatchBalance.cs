@@ -234,7 +234,7 @@ public sealed class BatchBalance : AggregateRoot<BatchBalanceId>, IFirmScoped, I
         {
             return Result.Failure<Money>(Error.BusinessRule(
                 "BatchBalance.ReceiptConsumed",
-                $"Only {Quantity} of the {removed} received into this batch is still on "
+                $"Only {Quantity:0.######} of the {removed:0.######} received into this batch is still on "
                 + "hand, so the receipt can no longer be reversed. Post an adjustment "
                 + "instead."));
         }

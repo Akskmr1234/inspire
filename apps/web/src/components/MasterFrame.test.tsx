@@ -33,14 +33,23 @@ const rows: readonly Row[] = [
 ];
 
 /** A master whose add form is one field and a button, standing in for six real ones. */
-function frame(create: () => Promise<void>) {
+function frame(create: () => Promise<void> = async () => undefined) {
   return (
     <MasterFrame<Row>
+      right="sales:customer"
       title="Customers"
       addTitle="New customer"
       queryKey="test-customers"
       fetchRows={async () => rows}
-      columns={() => [{ key: 'code', header: 'Code', value: (row) => row.code }]}
+      columns={() => [
+        { key: 'code', header: 'Code', value: (row) => row.code },
+        {
+          key: 'actions',
+          header: '',
+          value: () => '',
+          render: (row) => <button type="button">Edit {row.code}</button>,
+        },
+      ]}
       rowKey={(row) => row.id}
       addForm={(run, busy) => (
         <form
@@ -180,5 +189,23 @@ describe('the add form', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+/*
+  A button the server is going to refuse is worse than none: the form is filled in before
+  the refusal is read.
+*/
+describe('what the role may do with it', () => {
+  it.each([
+    ['look at it', ['sales:customer:view'], false, false],
+    ['add to it', ['sales:customer:view', 'sales:customer:create'], true, false],
+    ['correct it', ['sales:customer:view', 'sales:customer:edit'], false, true],
+  ])('is all that somebody who may %s is offered', async (_, rights, adds, edits) => {
+    renderPage(frame(), '/', rights);
+
+    await waitFor(() => expect(screen.getByText('C-001')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'New customer' }) !== null).toBe(adds);
+    expect(screen.queryByRole('button', { name: 'Edit C-001' }) !== null).toBe(edits);
   });
 });

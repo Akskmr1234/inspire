@@ -4,8 +4,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
+import { useBookCurrency } from '@/lib/bookCurrency';
 import { moneyAlways } from '@/lib/money';
-import { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
 import {
   PRODUCT_BATCH,
   STOCK_BATCH,
@@ -23,6 +24,7 @@ import {
   type ImportBalancesResult,
   type ImportStepResult,
 } from '@/lib/importer';
+import { today } from '@/lib/dates';
 
 type Source = 'file' | 'database';
 type StepName = 'masters' | 'products' | 'balances' | 'stock';
@@ -32,6 +34,26 @@ const STEPS: readonly StepName[] = ['masters', 'products', 'balances', 'stock'];
 
 /** Notes kept per step; past this the screen says how many more there were. */
 const WARNING_LIMIT = 200;
+
+/**
+ * What a step has noted so far, with a batch's notes added. A note that only counts -
+ * "29 stock quantities were zero or below" - is counted up over the batches rather than
+ * said once for each of them.
+ */
+function withNotes(notes: readonly string[], more: readonly string[]): readonly string[] {
+  const all = [...notes];
+
+  for (const note of more) {
+    const said = note.replace(/^\d+ /, '');
+    const at =
+      said === note ? -1 : all.findIndex((one) => one.replace(/^\d+ /, '') === said);
+
+    if (at < 0) all.push(note);
+    else all[at] = `${parseInt(all[at]!, 10) + parseInt(note, 10)} ${said}`;
+  }
+
+  return all.slice(0, WARNING_LIMIT);
+}
 
 interface StepState {
   readonly status: StepStatus;
@@ -64,13 +86,6 @@ interface Options {
   readonly carry: boolean;
   readonly stock: boolean;
 }
-
-const errorText = (error: unknown): string =>
-  error instanceof ApiError
-    ? error.detail || error.code
-    : error instanceof Error
-      ? error.message
-      : String(error);
 
 /**
  * Brings a firm across from EasyRetail.
@@ -203,7 +218,7 @@ function FileSource({
               : t('importData.downloadExporter')}
           </button>
           {exporter.isError && (
-            <p className="field-message-error">{errorText(exporter.error)}</p>
+            <p className="field-message-error">{failureText(exporter.error)}</p>
           )}
         </li>
         <li>
@@ -232,7 +247,11 @@ function FileSource({
         />
       </label>
 
-      {error && <p className="alert-error">{error}</p>}
+      {error && (
+        <p role="alert" className="alert-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -247,7 +266,7 @@ function DatabaseSource({
   const [database, setDatabase] = useState('');
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
-  const [asAt, setAsAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [asAt, setAsAt] = useState(() => today());
 
   const read = useMutation<EasyRetailExport, ApiError>({
     mutationFn: () =>
@@ -325,7 +344,11 @@ function DatabaseSource({
       </div>
       <p className="text-xs text-ink-muted">{t('importData.userHint')}</p>
 
-      {read.isError && <p className="alert-error">{errorText(read.error)}</p>}
+      {read.isError && (
+        <p role="alert" className="alert-error">
+          {failureText(read.error)}
+        </p>
+      )}
 
       <div className="flex justify-end">
         <button type="submit" disabled={!ready} className="btn-primary max-sm:w-full">
@@ -345,7 +368,8 @@ function ImportRun({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const summary = summarise(data);
+  const { places: bookPlaces, round: roundMoney } = useBookCurrency();
+  const summary = summarise(data, bookPlaces);
   const [options, setOptions] = useState<Options>({
     products: true,
     balances: true,
@@ -368,7 +392,7 @@ function ImportRun({
   );
 
   const chosen = (step: StepName): boolean => step === 'masters' || options[step];
-  const difference = Math.round((summary.debit - summary.credit) * 100) / 100;
+  const difference = roundMoney(summary.debit - summary.credit);
 
   const run = async (): Promise<void> => {
     stopping.current = false;
@@ -406,7 +430,7 @@ function ImportRun({
         matched: current.matched + result.matched,
         alreadyImported: current.alreadyImported + result.alreadyImported,
         skipped: current.skipped + result.skipped,
-        warnings: [...current.warnings, ...result.warnings].slice(0, WARNING_LIMIT),
+        warnings: withNotes(current.warnings, result.warnings),
       });
     };
 
@@ -436,7 +460,7 @@ function ImportRun({
           try {
             add(step, await send());
           } catch (failure) {
-            update(step, { status: 'failed', error: errorText(failure) });
+            update(step, { status: 'failed', error: failureText(failure) });
             return;
           }
         }
@@ -646,7 +670,11 @@ function ImportRun({
           </h3>
 
           {finished && <p className="alert-success">{t('importData.finished')}</p>}
-          {failed && <p className="alert-error">{t('importData.failed')}</p>}
+          {failed && (
+            <p role="alert" className="alert-error">
+              {t('importData.failed')}
+            </p>
+          )}
           {stopped && <p className="alert-warn">{t('importData.stopped')}</p>}
 
           <ul className="divide-y divide-line">
@@ -669,9 +697,16 @@ function ImportRun({
                 <dd className="text-end font-mono tabular-nums">
                   {moneyAlways(balances.totalCredit)}
                 </dd>
-                <dt className="text-ink-muted">{t('importData.profitCarried')}</dt>
+                {/* A credit is a profit: said in words, as "-85,964.35" reads as a loss. */}
+                <dt className="text-ink-muted">
+                  {t(
+                    balances.profitCarried > 0
+                      ? 'importData.lossCarried'
+                      : 'importData.profitCarried',
+                  )}
+                </dt>
                 <dd className="text-end font-mono tabular-nums">
-                  {moneyAlways(balances.profitCarried)}
+                  {moneyAlways(Math.abs(balances.profitCarried))}
                 </dd>
                 <dt className="text-ink-muted">{t('importData.differenceCarried')}</dt>
                 <dd className="text-end font-mono tabular-nums">
@@ -785,7 +820,11 @@ function StepRow({
         </p>
       )}
 
-      {state.error && <p className="alert-error">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="alert-error">
+          {state.error}
+        </p>
+      )}
 
       {state.warnings.length > 0 && (
         <details className="text-xs">
@@ -794,7 +833,10 @@ function StepRow({
           </summary>
           <ul className="mt-2 max-h-64 list-disc space-y-1 overflow-y-auto ps-5 text-ink">
             {state.warnings.map((warning, index) => (
-              <li key={index}>{warning}</li>
+              // The server's own words, in English whatever language the screen is in.
+              <li key={index}>
+                <bdi>{warning}</bdi>
+              </li>
             ))}
           </ul>
         </details>

@@ -136,8 +136,10 @@ public sealed class CreateCustomerCommandHandler
         }
 
         // A customer who already owed something when the books were taken on owes it on
-        // the debit side: a receivable is an asset.
-        Result opening = customer.SetOpeningBalance(request.OpeningBalance, EntrySide.Debit);
+        // the debit side: a receivable is an asset. One who had paid in advance is on the
+        // other, where somebody says so.
+        Result opening = customer.SetOpeningBalance(
+            request.OpeningBalance, request.OpeningSide ?? EntrySide.Debit);
 
         if (opening.IsFailure)
         {
@@ -242,14 +244,12 @@ public sealed class UpdateCustomerCommandHandler
         // The opening amount, corrected. A balance the books were taken on with is a fact
         // about that day, but one typed wrongly is still wrong, and the customer's own
         // screen is where somebody looks for it.
-        if (request.OpeningBalance is { } opening)
-        {
-            Result reopened = found.Value.SetOpeningBalance(opening, EntrySide.Debit);
+        Result reopened = found.Value.CorrectOpeningBalance(
+            request.OpeningBalance, request.OpeningSide, EntrySide.Debit);
 
-            if (reopened.IsFailure)
-            {
-                return Result.Failure<CustomerResponse>(reopened.Error);
-            }
+        if (reopened.IsFailure)
+        {
+            return Result.Failure<CustomerResponse>(reopened.Error);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -567,5 +567,6 @@ internal static class CustomerDetails
                 customer.AreaId?.Value,
                 customer.RouteId?.Value,
                 customer.SendsSms),
-            customer.IsPrimary);
+            customer.IsPrimary,
+            customer.OpeningSideOr(EntrySide.Debit));
 }

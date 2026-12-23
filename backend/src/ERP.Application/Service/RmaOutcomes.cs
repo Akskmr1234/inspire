@@ -192,7 +192,9 @@ public sealed class RmaOutcomeHandlers
                 branchId,
                 allowNegative,
                 throughTransferRequest: false,
-                cancellationToken);
+                cancellationToken,
+                // A return's lines say how many, not which.
+                numbersOptional: true);
 
             if (written.IsFailure)
             {
@@ -309,8 +311,13 @@ public sealed class RmaOutcomeHandlers
             && await _purchases.FindAsync(debit, cancellationToken) is { Status: PurchaseInvoiceStatus.Cancelled };
     }
 
-    private static Result<TaxRate> TaxRateFor(Product product, Context context) =>
-        TaxRate.Create(product.TaxSlabId is { } slab ? context.Rates.GetValueOrDefault(slab) : 0m);
+    /// <summary>The rate the goods are taxed at today, where the bill they came on is not known.</summary>
+    private static decimal TaxRateFor(Product product, Context context) =>
+        product.TaxSlabId is { } slab ? context.Rates.GetValueOrDefault(slab) : 0m;
+
+    /// <summary>How the note is taxed: as the bill it gives back was, or as the firm charges now.</summary>
+    private static TaxMode ModeFor(Context context, TaxMode? original) =>
+        original ?? (context.Firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax);
 
     private async Task<Result<RmaOutcomeResponse>> CreditAsync(
         Rma rma,
@@ -344,7 +351,9 @@ public sealed class RmaOutcomeHandlers
             return Result.Failure<RmaOutcomeResponse>(number.Error);
         }
 
-        TaxMode mode = context.Firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+        TaxMode mode = ModeFor(context, original?.Mode);
+        TaxContext conditions = SalesTaxContext.ChargedOn(original)
+            ?? SalesTaxContext.For(context.Firm, context.Party, mode);
 
         Result<SalesInvoice> draft = SalesInvoice.CreateDraft(
             _tenantContext.TenantId, rma.FirmId, context.BranchId, context.Year, number.Value, context.Date,
@@ -373,7 +382,9 @@ public sealed class RmaOutcomeHandlers
                 ? product.RetailRate.Amount
                 : decimal.Round(sold.TaxableAmount.Amount / sold.StockQuantity, 4);
 
-            Result<TaxRate> taxRate = TaxRateFor(product, context);
+            // And the tax they paid on it, whatever the goods are taxed at by now.
+            Result<TaxRate> taxRate = TaxRate.Create(
+                sold?.Components.Sum(component => component.Percentage) ?? TaxRateFor(product, context));
 
             if (taxRate.IsFailure)
             {
@@ -383,7 +394,7 @@ public sealed class RmaOutcomeHandlers
             TaxAssessment assessment = TaxCalculator.Calculate(
                 Money.Of(line.Quantity * rate, credit.Currency),
                 taxRate.Value,
-                SalesTaxContext.For(context.Firm, context.Party, mode));
+                conditions);
 
             BatchId? batchId = line.BatchId ?? sold?.BatchId;
 
@@ -452,7 +463,9 @@ public sealed class RmaOutcomeHandlers
             return Result.Failure<RmaOutcomeResponse>(number.Error);
         }
 
-        TaxMode mode = context.Firm.TaxRegime == TaxRegime.None ? TaxMode.NonTax : TaxMode.Tax;
+        TaxMode mode = ModeFor(context, original?.Mode);
+        TaxContext conditions = PurchaseTaxContext.ChargedOn(original)
+            ?? PurchaseTaxContext.For(context.Firm, context.Party, mode);
 
         Result<PurchaseInvoice> draft = PurchaseInvoice.CreateDraft(
             _tenantContext.TenantId, rma.FirmId, context.BranchId, context.Year, number.Value, context.Date,
@@ -481,7 +494,9 @@ public sealed class RmaOutcomeHandlers
                 ? decimal.Round(held.GetValueOrDefault(line.ProductId)?.AverageCost ?? product.Rates.Cost, 4)
                 : decimal.Round(bought.TaxableAmount.Amount / bought.StockQuantity, 4);
 
-            Result<TaxRate> taxRate = TaxRateFor(product, context);
+            // And the tax it paid on it, whatever the goods are taxed at by now.
+            Result<TaxRate> taxRate = TaxRate.Create(
+                bought?.Components.Sum(component => component.Percentage) ?? TaxRateFor(product, context));
 
             if (taxRate.IsFailure)
             {
@@ -491,7 +506,7 @@ public sealed class RmaOutcomeHandlers
             TaxAssessment assessment = TaxCalculator.Calculate(
                 Money.Of(line.Quantity * rate, debit.Currency),
                 taxRate.Value,
-                PurchaseTaxContext.For(context.Firm, context.Party, mode));
+                conditions);
 
             Result<PurchaseInvoiceLine> added = debit.AddLine(
                 product,

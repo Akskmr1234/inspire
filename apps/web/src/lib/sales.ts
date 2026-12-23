@@ -1,5 +1,8 @@
 import type { EditRequestSummary } from '@/lib/approvals';
 import { request } from '@/lib/api';
+import { today } from '@/lib/dates';
+import { LedgerKind, type LedgerSummary } from '@/lib/ledgers';
+import { roundMoney } from '@/lib/money';
 
 /**
  * The sales documents of section 12.
@@ -22,6 +25,34 @@ export const SalesPaymentMode = { credit: 1, cash: 2, online: 3, card: 4 } as co
 /** Whether a sale's payment lands in a bank - online or by card - rather than the drawer. */
 export function paidThroughBank(mode: number): boolean {
   return mode === SalesPaymentMode.online || mode === SalesPaymentMode.card;
+}
+
+/**
+ * The account money paid at the counter goes into where nobody chose one: the bank its
+ * online payment type settles into, else the firm's default for the way it was paid, else
+ * the first there is. Null for a credit sale, and where the firm has no such account.
+ */
+export function counterAccount(
+  mode: number,
+  ledgers: readonly LedgerSummary[],
+  preferred: {
+    readonly online?: string | null | undefined;
+    readonly bank: string;
+    readonly cash: string;
+  },
+): string | null {
+  if (mode === SalesPaymentMode.credit) return null;
+
+  const throughBank = paidThroughBank(mode);
+  const accounts = ledgers.filter(
+    (ledger) => ledger.kind === (throughBank ? LedgerKind.bank : LedgerKind.cash),
+  );
+  const named = [
+    mode === SalesPaymentMode.online ? preferred.online : null,
+    throughBank ? preferred.bank : preferred.cash,
+  ].find((id) => accounts.some((ledger) => ledger.ledgerId === id));
+
+  return named ?? accounts[0]?.ledgerId ?? null;
 }
 
 /** How a document treats tax. */
@@ -88,7 +119,11 @@ export interface SalesInvoiceLineDetail {
   readonly productId: string;
   readonly batchId: string | null;
   readonly unitId: string;
+  /** What was charged for. */
   readonly quantity: number;
+  /** What went with it for nothing. */
+  readonly freeQuantity: number;
+  /** Everything that moved, in the stock unit. */
   readonly stockQuantity: number;
   readonly rate: number;
   readonly discount: number;
@@ -98,6 +133,12 @@ export interface SalesInvoiceLineDetail {
   readonly serialNumberIds: readonly string[];
   /** The same units by number, which is what a correction sends back. */
   readonly serialNumbers: readonly string[];
+  /** The batch it came out of, as the bill names it, and when that batch expires. */
+  readonly batchNumber: string | null;
+  readonly expiresOn: string | null;
+  /** How many have come back, charged for and free, and the units named among them. */
+  readonly returnedQuantity?: number;
+  readonly returnedSerialNumbers?: readonly string[] | null;
 }
 
 /** One charge on a document being entered. */
@@ -155,6 +196,8 @@ export interface SalesInvoiceDetail {
   readonly paymentReference: string | null;
   /** The receipt posting raised for the payment. */
   readonly receiptVoucherId: string | null;
+  /** The delivery note it bills, whose goods had already gone out. */
+  readonly deliveryNoteId?: string | null;
   /** The name it is made out to, where it says one. */
   readonly billingName?: string | null;
   /** How an online payment was made. */
@@ -173,14 +216,19 @@ export interface SalesInvoiceDetail {
   readonly driverLedgerId?: string | null;
   /** The agent who brought the sale in. */
   readonly agentLedgerId?: string | null;
+  /** The number of the invoice a return is against. */
+  readonly returnsInvoiceNumber?: string | null;
+  /** The date of the invoice a return is against. */
+  readonly returnsInvoiceDate?: string | null;
 }
 
 /** What posting produced. */
 export interface PostSalesInvoiceResponse {
   readonly salesInvoiceId: string;
   readonly number: string;
-  readonly stockDocumentId: string;
-  readonly stockDocumentNumber: string;
+  /** Absent where the sale is of services alone, which take nothing off a shelf. */
+  readonly stockDocumentId: string | null;
+  readonly stockDocumentNumber: string | null;
   readonly billId: string | null;
   /** Absent on a sale at no value, which raises no journal. */
   readonly journalVoucherId: string | null;
@@ -190,7 +238,10 @@ export interface PostSalesInvoiceResponse {
 /** One product on a document being entered. */
 export interface SalesLineInput {
   readonly productId: string;
+  /** What is charged for. */
   readonly quantity: number;
+  /** What goes with it for nothing; it leaves stock with the rest. */
+  readonly freeQuantity?: number;
   readonly rate: number;
   /**
    * The rate tax is charged at, supplied per line.
@@ -244,6 +295,22 @@ export async function listSalesInvoices(
   return request<PagedResult<SalesInvoiceSummary>>(`/sales/invoices?${query}`);
 }
 
+/** The most documents the server gives in one page. */
+const FULL_PAGE = 200;
+
+/** Every sales document a filter finds, for a list that is added up rather than paged. */
+export async function listEverySalesInvoice(
+  filter: SalesFilter,
+): Promise<readonly SalesInvoiceSummary[]> {
+  const found: SalesInvoiceSummary[] = [];
+
+  for (let page = 1; ; page += 1) {
+    const { items, hasMore } = await listSalesInvoices(filter, page, FULL_PAGE);
+    found.push(...items);
+    if (!hasMore) return found;
+  }
+}
+
 /** Reads one document, with its lines and what posting it produced. */
 export async function getSalesInvoice(id: string): Promise<SalesInvoiceDetail> {
   return request<SalesInvoiceDetail>(`/sales/invoices/${id}`);
@@ -257,6 +324,10 @@ export interface SalesInvoiceInput {
   readonly lines: readonly SalesLineInput[];
   readonly kind: number;
   readonly returnsInvoiceId?: string | null;
+  /** The open order or accepted quotation a new sale takes its goods off. */
+  readonly salesOrderId?: string | null;
+  /** The delivery note a new sale bills, whose goods have already gone out. */
+  readonly deliveryNoteId?: string | null;
   readonly referenceNumber?: string | null;
   readonly narration?: string | null;
   /** Freight, delivery, a discount off the whole document. */
@@ -308,12 +379,12 @@ export interface SalesInvoiceInput {
  * away from zero, and then to the currency - the server's rule, so the screen's grand
  * total is the bill's.
  */
-export function roundTotal(total: number, unit: number): number {
+export function roundTotal(total: number, unit: number, places = 2): number {
   const units =
     unit > 0 ? Math.sign(total) * Math.round(Math.abs(total) / unit + 1e-9) : 0;
   const rounded = unit > 0 ? units * unit : total;
 
-  return Math.sign(rounded) * (Math.round(Math.abs(rounded) * 100 + 1e-9) / 100);
+  return roundMoney(rounded, places);
 }
 
 /** Where a customer stands, for the counter selling to them. */
@@ -357,7 +428,9 @@ export async function getSalesRateHints(
 
 /** Reads a customer's balance and unpaid invoices. */
 export async function getCustomerAccount(customerId: string): Promise<CustomerAccount> {
-  return request<CustomerAccount>(`/sales/customers/${customerId}/account`);
+  return request<CustomerAccount>(
+    `/sales/customers/${customerId}/account?asAt=${today()}`,
+  );
 }
 
 /**

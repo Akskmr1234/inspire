@@ -26,6 +26,19 @@ namespace ERP.Domain.Purchase;
 /// whole point.
 /// </para>
 /// <para>
+/// What it does need is somewhere for the price to differ. A return leaves the shelf at
+/// what the stock says it cost and is credited at what the supplier agreed to pay, and the
+/// goods of a receipt note are billed at whatever the invoice turns out to say. The
+/// difference is the firm's gain or loss on the price and goes to the variance account:
+/// left where the goods were held, it would stand there for good, as goods received that
+/// nobody will ever invoice.
+/// </para>
+/// <para>
+/// Not everything bought is goods. A service has nothing to receive and a consumable is
+/// written off as it arrives, so what a purchase charges for those never reaches the
+/// clearing account: it is debited to what the firm uses up, straight away.
+/// </para>
+/// <para>
 /// What is <em>not</em> here is the cost of the goods reaching inventory. That is the
 /// receipt's own journal, raised by the stock document, and posting it here as well would
 /// state the same goods twice.
@@ -40,6 +53,15 @@ public static class PurchaseJournal
     /// <param name="firm">The firm, for its base currency.</param>
     /// <param name="year">The financial year the journal falls in.</param>
     /// <param name="number">The number its series issued.</param>
+    /// <param name="heldAt">
+    /// What the clearing account holds these goods at, where that can differ from what they
+    /// are billed for: what a return took off the shelf, or what a receipt note put on it.
+    /// Null for a purchase that brings its own goods in, which are received at its price.
+    /// </param>
+    /// <param name="expensed">
+    /// What the purchase charges for things that are never held in stock: services, and
+    /// consumables written off on receipt.
+    /// </param>
     /// <returns>The journal, as a draft, or the first reason it cannot be raised.</returns>
     /// <remarks>
     /// Returned as a draft for the caller to post, as the sales journal is: posting is
@@ -52,7 +74,9 @@ public static class PurchaseJournal
         TaxAccountMap taxAccounts,
         Firm firm,
         FinancialYear year,
-        string number)
+        string number,
+        decimal? heldAt = null,
+        decimal expensed = 0m)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(accounts);
@@ -109,7 +133,8 @@ public static class PurchaseJournal
         // over at the end is exactly the rounding - see below.
         decimal debited = 0m;
 
-        Result<decimal> goods = AddGoods(journal, invoice, accounts, sign, narration);
+        Result<decimal> goods = AddGoods(
+            journal, invoice, accounts, sign, heldAt, expensed, narration);
 
         if (goods.IsFailure)
         {
@@ -184,15 +209,18 @@ public static class PurchaseJournal
     /// <returns>What was posted, so the caller can find the rounding.</returns>
     /// <remarks>
     /// The same account in both directions. Goods Received is a clearing account, so a
-    /// return credits back exactly what the purchase debited and neither figure is one
-    /// anybody reports gross - which is why there is no contra account here answering to
-    /// the sales side's Sales Returns.
+    /// return credits back exactly what the goods leaving the shelf debited, and neither
+    /// figure is one anybody reports gross - which is why there is no contra account here
+    /// answering to the sales side's Sales Returns. What the price adds or takes away goes
+    /// to the variance account, so nothing is left behind.
     /// </remarks>
     private static Result<decimal> AddGoods(
         Voucher journal,
         PurchaseInvoice invoice,
         InventoryAccountMap accounts,
         decimal sign,
+        decimal? heldAt,
+        decimal expensed,
         string narration)
     {
         Result<LedgerId> received = accounts.For(StockAccount.GoodsReceived);
@@ -202,12 +230,54 @@ public static class PurchaseJournal
             return Result.Failure<decimal>(received.Error);
         }
 
-        decimal amount = sign * Money.Of(invoice.Taxable.Amount, invoice.Currency).Amount;
-        Result posted = AddLine(journal, received.Value, amount, narration);
+        decimal charged = sign * Money.Of(invoice.Taxable.Amount, invoice.Currency).Amount;
+        decimal used = sign * Money.Of(expensed, invoice.Currency).Amount;
+        decimal billed = charged - used;
+        decimal held = heldAt is { } value
+            ? sign * Money.Of(value, invoice.Currency).Amount
+            : billed;
 
-        return posted.IsFailure
-            ? Result.Failure<decimal>(posted.Error)
-            : Result.Success(amount);
+        Result cleared = AddLine(journal, received.Value, held, narration);
+
+        if (cleared.IsFailure)
+        {
+            return Result.Failure<decimal>(cleared.Error);
+        }
+
+        if (used != 0m)
+        {
+            Result<LedgerId> consumption = accounts.For(StockAccount.Consumption);
+
+            if (consumption.IsFailure)
+            {
+                return Result.Failure<decimal>(consumption.Error);
+            }
+
+            Result written = AddLine(journal, consumption.Value, used, narration);
+
+            if (written.IsFailure)
+            {
+                return Result.Failure<decimal>(written.Error);
+            }
+        }
+
+        if (billed == held)
+        {
+            return Result.Success(charged);
+        }
+
+        Result<LedgerId> variance = accounts.For(StockAccount.Variance);
+
+        if (variance.IsFailure)
+        {
+            return Result.Failure<decimal>(variance.Error);
+        }
+
+        Result differed = AddLine(journal, variance.Value, billed - held, narration);
+
+        return differed.IsFailure
+            ? Result.Failure<decimal>(differed.Error)
+            : Result.Success(charged);
     }
 
     /// <summary>Debits each head the supplier charged to the account the firm chose for it.</summary>

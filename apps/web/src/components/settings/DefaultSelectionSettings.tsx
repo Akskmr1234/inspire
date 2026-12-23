@@ -22,6 +22,7 @@ export function DefaultSelectionSettings({
 }: {
   readonly card: (props: {
     readonly title: string;
+    readonly right: null;
     readonly children: React.ReactNode;
   }) => React.JSX.Element;
 }): React.JSX.Element | null {
@@ -59,7 +60,7 @@ export function DefaultSelectionSettings({
   };
 
   return (
-    <Card title={t('firms.defaultTitle')}>
+    <Card title={t('firms.defaultTitle')} right={null}>
       <div className="grid gap-3 sm:grid-cols-2">
         {usable.length > 1 && (
           <label className="field">

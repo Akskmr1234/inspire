@@ -472,6 +472,7 @@ public sealed class BillJobCardCommandHandler : ICommandHandler<BillJobCardComma
     private readonly ISalesInvoiceRepository _invoices;
     private readonly IInventoryMasterRepository _masters;
     private readonly IProductRepository _products;
+    private readonly IBatchReader? _batchReader;
     private readonly IBatchRepository _batches;
     private readonly ITaxSlabRepository _taxSlabs;
     private readonly ILedgerRepository _ledgers;
@@ -498,6 +499,7 @@ public sealed class BillJobCardCommandHandler : ICommandHandler<BillJobCardComma
     /// <param name="tenantContext">The ambient tenant scope.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="unitOfWork">The unit of work.</param>
+    /// <param name="batchReader">What each batch holds, for choosing one where none is named.</param>
     public BillJobCardCommandHandler(
         IJobCardRepository cards,
         ISalesInvoiceRepository invoices,
@@ -512,8 +514,10 @@ public sealed class BillJobCardCommandHandler : ICommandHandler<BillJobCardComma
         IAdditionalLedgerRepository charges,
         ITenantContext tenantContext,
         IClock clock,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IBatchReader? batchReader = null)
     {
+        _batchReader = batchReader;
         _cards = cards;
         _invoices = invoices;
         _charges = charges;
@@ -645,23 +649,39 @@ public sealed class BillJobCardCommandHandler : ICommandHandler<BillJobCardComma
                 return Result.Failure<SalesInvoiceResponse>(taxRate.Error);
             }
 
-            TaxAssessment assessment = TaxCalculator.Calculate(
-                Money.Of(line.Quantity * line.Rate, invoice.Currency),
-                taxRate.Value,
-                SalesTaxContext.For(firm, customer, mode));
+            // A part held in batches leaves out of one. Where the card did not say which, it
+            // is the oldest on the shelf, and as many of them as the part takes.
+            List<(Batch? Batch, decimal Quantity)> parts =
+                [(line.BatchId is { } batch ? batches.GetValueOrDefault(batch) : null, line.Quantity)];
 
-            Result<SalesInvoiceLine> added = invoice.AddLine(
-                product,
-                units[product.StockUnitId],
-                line.Quantity,
-                line.Quantity,
-                line.Rate,
-                assessment,
-                line.BatchId is { } batch ? batches.GetValueOrDefault(batch) : null);
-
-            if (added.IsFailure)
+            if (product.TracksBatches && parts[0].Batch is null && _batchReader is not null)
             {
-                return Result.Failure<SalesInvoiceResponse>(added.Error);
+                Result<IReadOnlyList<BatchShare>> shares = await BatchAllocator.AllocateAsync(
+                    _batchReader, _batches, product, warehouse.Id, line.Quantity, date,
+                    mayBeSplit: true, cancellationToken);
+
+                if (shares.IsFailure)
+                {
+                    return Result.Failure<SalesInvoiceResponse>(shares.Error);
+                }
+
+                parts = [.. shares.Value.Select(share => ((Batch?)share.Batch, share.StockQuantity))];
+            }
+
+            foreach ((Batch? from, decimal quantity) in parts)
+            {
+                TaxAssessment assessment = TaxCalculator.Calculate(
+                    Money.Of(quantity * line.Rate, invoice.Currency),
+                    taxRate.Value,
+                    SalesTaxContext.For(firm, customer, mode));
+
+                Result<SalesInvoiceLine> added = invoice.AddLine(
+                    product, units[product.StockUnitId], quantity, quantity, line.Rate, assessment, from);
+
+                if (added.IsFailure)
+                {
+                    return Result.Failure<SalesInvoiceResponse>(added.Error);
+                }
             }
         }
 

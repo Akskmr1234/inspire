@@ -1,6 +1,9 @@
 using System.Text.Json.Serialization;
 using Asp.Versioning;
+using ERP.Application.Abstractions.Security;
+using ERP.Application.Platform.Firms;
 using ERP.Application.Platform.Settings;
+using ERP.Domain.Taxation;
 using ERP.Identity.Authorization;
 using ERP.SharedKernel.Results;
 using MediatR;
@@ -22,11 +25,22 @@ namespace ERP.Api.Controllers;
 [Produces("application/json")]
 public sealed class SettingsController : ApiControllerBase
 {
+    private const string PrintingBlock = "printing";
+
     private readonly ISender _sender;
+    private readonly IDocumentAccess _access;
+    private readonly IFirmAdministration _firms;
 
     /// <summary>Initialises a new instance of the <see cref="SettingsController"/> class.</summary>
     /// <param name="sender">The mediator.</param>
-    public SettingsController(ISender sender) => _sender = sender;
+    /// <param name="access">What the caller may do with each kind of document.</param>
+    /// <param name="firms">The tenant's firms, whose tax is set here.</param>
+    public SettingsController(ISender sender, IDocumentAccess access, IFirmAdministration firms)
+    {
+        _sender = sender;
+        _access = access;
+        _firms = firms;
+    }
 
     /// <summary>Reads the rules the firm chose that the server enforces.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -62,6 +76,44 @@ public sealed class SettingsController : ApiControllerBase
             new SaveFirmPoliciesCommand(request), cancellationToken);
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
+    }
+
+    /// <summary>Reads the tax the firm's documents are charged under.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The tax system and the state the firm trades from.</returns>
+    /// <remarks>Readable by anybody signed in: every entry screen shows or hides tax by it.</remarks>
+    [HttpGet("tax")]
+    [ProducesResponseType(typeof(FirmTax), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTaxAsync(CancellationToken cancellationToken)
+    {
+        Result<FirmTax> result = await _firms.ReadTaxAsync(cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+    }
+
+    /// <summary>
+    /// Changes the tax the firm's documents are charged under. Those already saved keep the
+    /// tax they were saved with.
+    /// </summary>
+    /// <param name="request">The tax system, and the state the firm trades from.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The tax as it now stands.</returns>
+    [HttpPut("tax")]
+    [RequiresPermission("platform", "setting", "edit")]
+    [ProducesResponseType(typeof(FirmTax), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SaveTaxAsync(
+        [FromBody] SaveFirmTaxRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        Result<FirmTax> result = await _firms.SaveTaxAsync(
+            new FirmTax(request.Regime, request.StateCode), cancellationToken);
+
+        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
 
     /// <summary>Reads the firm's themes: its own, and its branches' and roles'.</summary>
@@ -129,7 +181,7 @@ public sealed class SettingsController : ApiControllerBase
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>No content on success.</returns>
     [HttpPut("{key}")]
-    [RequiresPermission("platform", "setting", "edit")]
+    [RequiresAnyPermission("platform:setting:edit", "printing:template:edit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SaveAsync(
@@ -139,12 +191,27 @@ public sealed class SettingsController : ApiControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // How documents print is one block, designed under a right of its own.
+        string right = string.Equals(key, PrintingBlock, StringComparison.OrdinalIgnoreCase)
+            ? "printing:template"
+            : "platform:setting";
+
+        if (await RefusalAsync(_access, right, "edit", cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         Result result = await _sender.Send(
             new SaveFirmSettingCommand(key, request.Value), cancellationToken);
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
     }
 }
+
+/// <summary>The tax a firm is to charge.</summary>
+/// <param name="Regime">The tax system, or none.</param>
+/// <param name="StateCode">The state the firm trades from; needed under Indian GST.</param>
+public sealed record SaveFirmTaxRequest([property: JsonRequired] TaxRegime Regime, string? StateCode);
 
 /// <summary>A block of configuration to save.</summary>
 /// <param name="Value">The document, as the client serialises it.</param>

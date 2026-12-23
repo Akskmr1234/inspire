@@ -127,7 +127,7 @@ function PhotoSlot({
               type="button"
               disabled={busy}
               onClick={onRemove}
-              className="btn-secondary btn-sm text-red-600"
+              className="btn-secondary btn-sm text-red-600 dark:text-red-400"
             >
               {t('photos.remove')}
             </button>

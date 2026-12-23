@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import * as Popover from '@radix-ui/react-popover';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { Dated } from '@/components/Dated';
 
 /**
  * One choice in a {@link SearchSelect}.
@@ -53,6 +54,47 @@ function matches(option: SelectOption, needle: string): boolean {
 }
 
 /**
+ * How well a match answers what was typed, the best first: the code or barcode typed in
+ * full, then a label starting with it, then one with a word that does, then the rest.
+ * Typing a product's code and Enter is how a bill is entered, and the first product to
+ * merely mention that code in its name is not the one meant.
+ */
+function closeness(option: SelectOption, needle: string): number {
+  const typed = needle.toLowerCase();
+  const label = option.label.toLowerCase();
+
+  if (
+    label === typed ||
+    label.startsWith(`${typed} `) ||
+    (option.keywords ?? '').toLowerCase().split(/\s+/).includes(typed)
+  ) {
+    return 0;
+  }
+
+  if (label.startsWith(typed)) {
+    return 1;
+  }
+
+  return label.includes(` ${typed}`) ? 2 : 3;
+}
+
+/** The options that answer what was typed, the closest first and otherwise in order. */
+function search(
+  options: readonly SelectOption[],
+  needle: string,
+): readonly SelectOption[] {
+  if (needle === '') {
+    return options;
+  }
+
+  return options
+    .filter((option) => matches(option, needle))
+    .map((option) => ({ option, rank: closeness(option, needle) }))
+    .sort((one, other) => one.rank - other.rank)
+    .map(({ option }) => option);
+}
+
+/**
  * A dropdown you can type into.
  *
  * The native `<select>` this replaces has no search at all: on a chart of accounts
@@ -79,6 +121,8 @@ export function SearchSelect({
   label,
   className,
   joined = false,
+  onSearch,
+  searching = false,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -97,6 +141,10 @@ export function SearchSelect({
   readonly className?: string;
   /** Squares the end edge, for a button joined on after it - a picker's Add. */
   readonly joined?: boolean;
+  /** Told what is typed as it is typed, where more than the options can be looked for. */
+  readonly onSearch?: (typed: string) => void;
+  /** More options may be on their way, so an empty list is not yet an answer. */
+  readonly searching?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const generatedId = useId();
@@ -108,6 +156,10 @@ export function SearchSelect({
   const [active, setActive] = useState(0);
 
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Set by the keys and by opening, not by the mouse: a row under the pointer that is
+  // scrolled fully into view moves out from under it.
+  const following = useRef(false);
 
   const selected = options.find((option) => option.value === value);
   // While somebody types, the box holds their search, not the choice, so its picture
@@ -115,32 +167,56 @@ export function SearchSelect({
   const adorned =
     !open && selected?.adornment !== undefined && selected.adornment !== null;
 
-  const shown = useMemo(() => {
-    const needle = query.trim();
-    const found = options.filter((option) => matches(option, needle));
+  const needle = query.trim();
+  const found = useMemo(() => search(options, needle), [options, needle]);
+  const shown = found.slice(0, VISIBLE_LIMIT);
 
-    return found.slice(0, VISIBLE_LIMIT);
-  }, [options, query]);
+  // The way back to nothing stands at the head of the whole list, and steps aside for a
+  // search: with it still first, typing a name and Enter chose nothing.
+  const rows: readonly SelectOption[] =
+    clearable && needle === ''
+      ? [{ value: '', label: placeholder ?? t('common.none') }, ...shown]
+      : shown;
 
-  const total = useMemo(() => {
-    const needle = query.trim();
-    return needle === ''
-      ? options.length
-      : options.filter((option) => matches(option, needle)).length;
-  }, [options, query]);
+  /**
+   * Opens the list with the choice already made picked out, so Enter keeps it. It used
+   * to open on the first row whatever the box held, and Enter - which moves from box to
+   * box along a line - swapped the product, or the customer, for the first in the list.
+   */
+  const openList = (): void => {
+    const chosen = rows.findIndex((option) => option.value === value);
 
-  const rows: readonly SelectOption[] = clearable
-    ? [{ value: '', label: placeholder ?? t('common.none') }, ...shown]
-    : shown;
+    following.current = true;
+    setOpen(true);
+    setActive(value === '' ? 0 : chosen);
+  };
+
+  const closeList = (): void => {
+    setQuery('');
+    onSearch?.('');
+    setOpen(false);
+  };
+
+  useEffect(() => {
+    if (open && following.current) {
+      list.current
+        ?.querySelector('[data-active]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+      following.current = false;
+    }
+  }, [open, active]);
 
   const pick = (option: SelectOption): void => {
     if (option.disabled) {
       return;
     }
 
-    onChange(option.value);
-    setQuery('');
-    setOpen(false);
+    // Chosen again, it is left as it is: a line whose rate was typed over keeps it.
+    if (option.value !== value) {
+      onChange(option.value);
+    }
+
+    closeList();
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
@@ -148,11 +224,11 @@ export function SearchSelect({
       event.preventDefault();
 
       if (!open) {
-        setOpen(true);
-        setActive(0);
+        openList();
         return;
       }
 
+      following.current = true;
       setActive((current) => {
         const next = event.key === 'ArrowDown' ? current + 1 : current - 1;
         return Math.max(0, Math.min(next, rows.length - 1));
@@ -164,9 +240,16 @@ export function SearchSelect({
     if (event.key === 'Enter' && open) {
       const option = rows[active];
 
+      // The key is the list's while it is open, whether or not it has an answer: let
+      // through, it would submit the form the picker is in.
+      event.preventDefault();
+
       if (option) {
-        event.preventDefault();
         pick(option);
+      } else if (needle === '') {
+        closeList();
+      } else {
+        event.stopPropagation();
       }
 
       return;
@@ -177,19 +260,17 @@ export function SearchSelect({
       // dialog it is sitting in.
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
-      setQuery('');
+      closeList();
       return;
     }
 
     if (event.key === 'Tab' && open) {
-      setOpen(false);
-      setQuery('');
+      closeList();
     }
   };
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={(next) => (next ? openList() : closeList())}>
       <Popover.Anchor asChild>
         <div className={clsx('relative', className)}>
           <input
@@ -201,32 +282,35 @@ export function SearchSelect({
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
             aria-autocomplete="list"
+            aria-activedescendant={
+              open && rows[active] ? `${listId}-${String(active)}` : undefined
+            }
             {...(label === undefined ? {} : { 'aria-label': label })}
             disabled={disabled}
+            // What is chosen, beside the words for it: "all branches" is a choice of none.
+            data-value={value}
             value={open ? query : (selected?.label ?? '')}
             placeholder={selected ? selected.label : (placeholder ?? t('common.choose'))}
-            onFocus={() => {
-              setOpen(true);
-              setActive(0);
-            }}
+            onFocus={openList}
             // Focus alone is not enough. Escape closes the list and leaves the caret
             // where it is, so the next click on the field fires no focus event and the
             // list stayed shut — the box looked live, took typing, and showed nothing.
-            // Clicking always opens and never closes: this is a box to type in, and a
-            // click to put the caret between two words should not take the list away.
+            // Clicking opens and never closes: this is a box to type in, and a click to
+            // put the caret between two words should not take the list away.
             onClick={() => {
-              setOpen(true);
-              setActive(0);
+              if (!open) openList();
             }}
             onChange={(event) => {
               setQuery(event.target.value);
+              onSearch?.(event.target.value);
               setOpen(true);
               setActive(0);
+              following.current = true;
             }}
             onKeyDown={onKeyDown}
             className={clsx(
               size === 'sm' ? 'field-input-sm' : 'field-input',
-              'pe-8 font-medium transition-all duration-150',
+              'pe-8 font-medium text-ellipsis transition-all duration-150',
               adorned && (size === 'sm' ? 'ps-9' : 'ps-11'),
               joined && 'rounded-e-none',
               open && 'border-brand-500 ring-2 ring-brand-500/20',
@@ -249,7 +333,7 @@ export function SearchSelect({
             strokeLinejoin="round"
             aria-hidden="true"
             className={clsx(
-              'pointer-events-none absolute inset-y-0 end-2.5 my-auto size-4 transition-transform duration-200',
+              'no-print pointer-events-none absolute inset-y-0 end-2.5 my-auto size-4 transition-transform duration-200',
               open ? 'rotate-180 text-brand-600 dark:text-brand-400' : 'text-ink-subtle',
             )}
           >
@@ -260,26 +344,36 @@ export function SearchSelect({
 
       <Popover.Portal>
         <Popover.Content
+          ref={list}
           id={listId}
           role="listbox"
           align="start"
           sideOffset={6}
+          collisionPadding={8}
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          // The box is outside the list as far as the popover can tell, and the focus
+          // that opened it is still on its way up the page when the popover starts to
+          // listen: it took that for somebody leaving, and shut the list as it opened.
+          onInteractOutside={(event) => {
+            if (event.target === input.current) event.preventDefault();
+          }}
           onKeyDown={(event) => event.stopPropagation()}
           className="animate-drop z-[70] max-h-[min(18rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line/80 bg-surface/98 backdrop-blur-xl p-1.5 shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10"
         >
           {rows.length === 0 && (
             <p className="px-3 py-4 text-center text-xs text-ink-muted">
-              {t('common.noMatches')}
+              {searching ? t('common.loading') : t('common.noMatches')}
             </p>
           )}
 
           {rows.map((option, index) => (
             <button
               key={option.value === '' ? '__none' : option.value}
+              id={`${listId}-${String(index)}`}
               type="button"
               role="option"
+              {...(index === active ? { 'data-active': '' } : {})}
               aria-selected={option.value === value}
               disabled={option.disabled === true}
               onMouseDown={(event) => event.preventDefault()}
@@ -325,10 +419,12 @@ export function SearchSelect({
                     />
                   ))}
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate">{option.label}</span>
+                  <span className="block truncate">
+                    <Dated>{option.label}</Dated>
+                  </span>
                   {option.detail && (
                     <span className="block truncate text-[11px] font-normal text-ink-muted">
-                      {option.detail}
+                      <Dated>{option.detail}</Dated>
                     </span>
                   )}
                 </div>
@@ -342,9 +438,9 @@ export function SearchSelect({
             </button>
           ))}
 
-          {total > shown.length && (
+          {found.length > shown.length && (
             <p className="border-t border-line/60 px-3 py-1.5 text-xs text-ink-subtle">
-              {t('common.moreMatches', { count: total - shown.length })}
+              {t('common.moreMatches', { count: found.length - shown.length })}
             </p>
           )}
         </Popover.Content>

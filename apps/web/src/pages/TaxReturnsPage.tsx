@@ -15,6 +15,7 @@ import {
   type OutputTaxReport,
   type TaxSummaryReport,
 } from '@/lib/taxReturns';
+import { today } from '@/lib/dates';
 
 /** Which of the three §7.3 reports is on screen. */
 type View = 'summary' | 'output' | 'input' | 'byDate' | 'byRate';
@@ -23,10 +24,6 @@ function monthStart(): string {
   const now = new Date();
 
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /**
@@ -77,7 +74,7 @@ export function TaxReturnsPage(): React.JSX.Element {
         setRange({ from, to });
       }}
     >
-      <div>
+      <div className="field">
         <label htmlFor="tax-from" className="field-label">
           {t('reports.from')}
         </label>
@@ -90,7 +87,7 @@ export function TaxReturnsPage(): React.JSX.Element {
         />
       </div>
 
-      <div>
+      <div className="field">
         <label htmlFor="tax-to" className="field-label">
           {t('reports.to')}
         </label>
@@ -616,7 +613,11 @@ function Detail<TReport>({
   // No `t` here any more: the waiting state is a skeleton shaped like the listing
   // rather than the word "Loading", so there is nothing left to translate.
   if (query.error) {
-    return <p className="alert-error">{query.error.detail || query.error.code}</p>;
+    return (
+      <p role="alert" className="alert-error">
+        {query.error.detail || query.error.code}
+      </p>
+    );
   }
 
   if (query.isLoading || !query.data) {
