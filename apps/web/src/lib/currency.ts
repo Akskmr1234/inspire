@@ -50,6 +50,10 @@ export function useCurrency(): {
             subunit: subunitArabic.trim(),
             decimals: places,
           })
-        : `${amountInWordsArabic(amount, { decimals: places })} ${documentCode ?? ''}`.trim(),
+        : // The code stands where the name would: before "only", not after it.
+          amountInWordsArabic(amount, {
+            unit: documentCode ?? '',
+            decimals: places,
+          }),
   };
 }

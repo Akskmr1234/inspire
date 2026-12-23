@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { IconGrid } from '@/components/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { LoadFailed } from '@/components/LoadFailed';
 import { Modal } from '@/components/Modal';
 import type { ApiError } from '@/lib/api';
 import {
@@ -127,6 +128,8 @@ export function DashboardCustomizer({
     },
   });
 
+  const unread = [roles, catalogue, role].find((query) => query.isError);
+
   const update = (index: number, patch: Partial<Arranged>): void =>
     setItems((current) =>
       (current ?? []).map((item, at) => (at === index ? { ...item, ...patch } : item)),
@@ -158,6 +161,8 @@ export function DashboardCustomizer({
           </select>
         </label>
 
+        {unread && <LoadFailed query={unread} />}
+
         <div className="grid gap-4 sm:grid-cols-2">
           <section aria-labelledby="dashboard-shown">
             <h3
@@ -167,7 +172,7 @@ export function DashboardCustomizer({
               {t('dashboard.shown')}
             </h3>
             {items === null ? (
-              <p className="text-sm text-ink-subtle">{t('common.loading')}</p>
+              !unread && <p className="text-sm text-ink-subtle">{t('common.loading')}</p>
             ) : items.length === 0 ? (
               <p className="text-sm text-ink-subtle">{t('dashboard.noWidgets')}</p>
             ) : (

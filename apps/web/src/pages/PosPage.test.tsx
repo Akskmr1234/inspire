@@ -14,6 +14,38 @@ import { useSettings } from '@/stores/settings';
   since gone was sent all the same, so that the till could take no money at all.
 */
 
+const { SALE } = vi.hoisted(() => ({
+  SALE: {
+    header: {
+      salesInvoiceId: 'i1',
+      number: 'SL/1',
+      date: '2026-12-23',
+      warehouseId: 'main',
+      status: 2,
+      currency: 'QAR',
+      gross: 61,
+      lineDiscount: 0,
+      billDiscount: 0,
+      discountTotal: 0,
+      taxable: 61,
+      tax: 0,
+      chargeTotal: 0,
+      roundingDifference: 0,
+      total: 61,
+      pricingMode: 1,
+      reference: null,
+      narration: null,
+    },
+    customerLedgerId: 'primary',
+    kind: 1,
+    billing: { name: null, address: null, mobile: null },
+    charges: [],
+    paymentMode: 2,
+    amountReceived: 61,
+    lines: [],
+  },
+}));
+
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   const first = (path: string): object => (fixtureFor(path) as readonly object[])[0]!;
@@ -33,7 +65,7 @@ vi.mock('@/lib/api', async () => {
         return { salesInvoiceId: 'i1', number: 'SL/1', total: 61 };
       }
       if (clean === '/sales/invoices/i1') {
-        return { header: { salesInvoiceId: 'i1', number: 'SL/1', total: 61 }, lines: [] };
+        return SALE;
       }
       if (clean === '/sales/pos/status') {
         return {
@@ -103,10 +135,19 @@ const answers = vi.mocked(request).getMockImplementation()!;
 
 beforeEach(() => {
   setMatchingMedia();
+  // The bill is drawn to fit its window, which jsdom has no measure of.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
   useSettings.setState({ posAskBeforeSave: false, posAutoPrint: false });
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.mocked(request).mockReset().mockImplementation(answers);
   useSettings.setState(before);
 });
@@ -204,6 +245,26 @@ describe('a till the server does not answer', () => {
     vi.mocked(request).mockImplementation(answers);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: /A4 copier paper/ })).toBeTruthy();
+  });
+
+  it('has made the sale all the same when only its copy to print is not to be had', async () => {
+    const user = userEvent.setup();
+    useSettings.setState({ posAutoPrint: true });
+    unanswered('/sales/invoices/i1');
+    await sell();
+
+    // Nothing is left on the screen for the customer to be charged for again.
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `The bill is saved, but could not be opened to print: ${words}`,
+    );
+    expect(screen.getByRole('status').textContent).toContain('SL/1');
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Pay/ }).matches(':disabled')).toBe(true);
+
+    vi.mocked(request).mockImplementation(answers);
+    await user.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Print bill' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says why there is nothing to sell', async () => {

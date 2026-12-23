@@ -47,7 +47,16 @@ export function getPolicies(): Promise<FirmPolicies> {
   return request<FirmPolicies>('/settings/policies');
 }
 
-/** Replaces the firm's policies, whole. */
-export function savePolicies(policies: FirmPolicies): Promise<void> {
-  return request<void>('/settings/policies', { method: 'PUT', body: policies });
+/**
+ * Changes some of the firm's policies, leaving the rest as the server holds them now, and
+ * answers with them all. They are kept together but shown on several cards, which other
+ * people have open too.
+ */
+export async function changePolicies(
+  patch: Partial<FirmPolicies>,
+): Promise<FirmPolicies> {
+  const policies: FirmPolicies = { ...(await getPolicies()), ...patch };
+
+  await request<void>('/settings/policies', { method: 'PUT', body: policies });
+  return policies;
 }

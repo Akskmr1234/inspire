@@ -8,6 +8,8 @@ import '@/i18n';
   bills had none until somebody typed the company into each of the four layouts.
 */
 
+const server = vi.hoisted(() => ({ printing: null as string | null }));
+
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -16,6 +18,7 @@ vi.mock('@/lib/api', async () => {
     currentBranchId: () => 'b2',
     request: vi.fn(async (path: string, options?: { method?: string }) => {
       if (options?.method === 'PUT') return undefined;
+      if (path === '/settings/printing') return { value: server.printing };
       if (path !== '/platform/firms/mine') return { value: null };
       return [
         {
@@ -51,6 +54,7 @@ beforeEach(() => {
     },
   );
   vi.mocked(request).mockClear();
+  server.printing = null;
   useSession.setState({ permissions: new Set(['*']) });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -106,4 +110,28 @@ it('starts a layout’s own details from the firm’s, and saves them', async ()
     name: 'Inspire Retail',
   });
   expect(saved.templates[1]!.company.fromFirm).toBe(true);
+});
+
+it('leaves how each document prints as somebody else has set it since', async () => {
+  await waitFor(() => expect(printed()).toContain('Inspire Trading'));
+  fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+
+  server.printing = JSON.stringify({
+    profiles: { 'salesInvoice.tax': { preview: false } },
+    copyLabels: false,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByText('Templates saved.');
+
+  const [, options] = vi
+    .mocked(request)
+    .mock.calls.find(([, sent]) => sent?.method === 'PUT')!;
+  const saved = JSON.parse((options!.body as { value: string }).value) as {
+    templates: { name: string }[];
+    profiles: unknown;
+    copyLabels: boolean;
+  };
+  expect(saved.templates).toHaveLength(5);
+  expect(saved.profiles).toEqual({ 'salesInvoice.tax': { preview: false } });
+  expect(saved.copyLabels).toBe(false);
 });

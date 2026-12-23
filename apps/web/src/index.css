@@ -797,8 +797,13 @@
       --share: 4;
     }
 
+    /* As wide as its digits and its calendar, or the year loses its end. */
+    .invoice-fields > :has(input[type='date']) {
+      --share: 3.5;
+    }
+
     .invoice-fields > .invoice-scan {
-      --share: 5;
+      --share: 4;
     }
   }
 
@@ -1397,6 +1402,43 @@
            dark:focus:bg-amber-500/10;
   }
 
+  /* Its hint in the letters of every other one, which are narrower: whole in the box of
+     a small laptop. */
+  .field-barcode::placeholder {
+    font-family: var(--font-sans);
+    letter-spacing: normal;
+  }
+
+  .scan-field {
+    container: scan / inline-size;
+  }
+
+  /* What the last scan found, at the end of the caption's line. Where the box is one of
+     a row there is no room for it there, and it is said in full under the box, over
+     whatever is below for the moment it shows. */
+  .scan-notice {
+    @apply pointer-events-none absolute truncate text-xs leading-4 font-medium text-brand-700
+           dark:text-brand-300;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0.875rem;
+    max-width: 65%;
+  }
+
+  .scan-notice-refused {
+    @apply text-red-700 dark:text-red-300;
+  }
+
+  @container scan (width < 28rem) {
+    .scan-notice {
+      @apply overflow-visible rounded-lg border border-line bg-surface px-2.5 py-1.5
+             whitespace-normal shadow-float;
+      inset-block-start: calc(100% + 0.25rem);
+      inset-inline-end: 0;
+      width: max-content;
+      max-width: min(20rem, 80vw);
+    }
+  }
+
   /* A box the form has something to say about. Red border, red focus ring — never a
      red fill, which reads as "disabled" as readily as "wrong". */
   .field-error,
@@ -1636,6 +1678,13 @@
   .alert-info {
     @apply border-sky-200 bg-sky-50 text-sky-800
            dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200;
+  }
+
+  /* What a long page says once something is saved, or refused. It stays under the top bar
+     however far down the page has been scrolled; at the page's head it was out of sight
+     of whoever had just pressed Save. */
+  .page-notice {
+    @apply sticky top-16 z-20 space-y-2 rounded-xl bg-canvas shadow-raised empty:hidden;
   }
 
   /* ======================================================================

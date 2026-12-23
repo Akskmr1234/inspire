@@ -583,7 +583,8 @@ export function InvoiceFields({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="@container">
+    // Over the cards after it: what a scan found drops down onto them.
+    <div className="@container relative z-10">
       <div className="invoice-fields">{children}</div>
     </div>
   );

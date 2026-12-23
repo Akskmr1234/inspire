@@ -41,7 +41,7 @@ describe('the configured currency', () => {
     const { result } = renderHook(() => useCurrency());
 
     expect(result.current.words(1.235, 'KWD')).toBe('KWD One and 235/1000 Only');
-    expect(result.current.wordsArabic(1.235, 'KWD')).toBe('واحد و235/1000 فقط KWD');
+    expect(result.current.wordsArabic(1.235, 'KWD')).toBe('واحد KWD و235/1000 فقط');
   });
 
   it('names rupees and paise, in lakhs, for its own currency only', () => {

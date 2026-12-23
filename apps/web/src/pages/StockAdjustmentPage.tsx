@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { LoadFailed } from '@/components/LoadFailed';
 import { Modal } from '@/components/Modal';
 import { PageHeading } from '@/components/PageHeading';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -176,6 +177,16 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
       ),
     [products.data],
   );
+
+  // What a count is judged by. Without it every product would seem to be one the books
+  // hold none of, and each figure typed a gain.
+  const unread = [warehouses, products, valuation, batchStock].find(
+    (query) => query.isError,
+  );
+  const judged =
+    valuation.data !== undefined &&
+    (batchStock.data !== undefined ||
+      !countable.some((product) => product.tracksBatches));
 
   const positions = useMemo(() => {
     const map = new Map<string, { quantity: number; averageCost: number }>();
@@ -582,6 +593,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
       </div>
 
       {problem && <Alert tone="error">{problem}</Alert>}
+      {unread && <LoadFailed query={unread} />}
       {upload && (
         <Alert tone={upload.unmatched.length > 0 ? 'muted' : 'ok'}>
           {t('adjustment.uploaded', { count: upload.matched })}
@@ -737,6 +749,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
           disabled={
             countedRows.length === 0 ||
             !place ||
+            !judged ||
             !can('inventory:stock-adjustment:create')
           }
           onClick={() => setReviewing(true)}

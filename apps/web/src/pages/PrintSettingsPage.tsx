@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
+import { LoadFailed } from '@/components/LoadFailed';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
 import { Locked, LockedNotice } from '@/components/Locked';
 import { useSession } from '@/stores/session';
 import type { ApiError } from '@/lib/api';
 import {
+  changePrintSetup,
   PRINT_KINDS,
   PRINT_MODES,
   profileFor,
-  savePrintSetup,
-  usePrintSetup,
+  usePrintSetupQuery,
   type PrintJob,
   type PrintKind,
   type PrintMode,
@@ -51,45 +52,48 @@ export function PrintSettingsPage(): React.JSX.Element {
   const gulfMode = useSettings((state) => state.gulfMode);
   const mayEdit = useSession((state) => state.can)(RIGHT);
   const queryClient = useQueryClient();
-  const { setup, loading, error } = usePrintSetup();
-  const [draft, setDraft] = useState<PrintSetup | null>(null);
+  const setup = usePrintSetupQuery();
+  /** What has been changed here since it was last saved: the rest is as the firm has it. */
+  const [changes, setChanges] = useState<Partial<PrintSetup>>({});
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    if (!loading) setDraft(setup);
-  }, [loading, setup]);
-
-  const save = useMutation<void, ApiError, PrintSetup>({
-    mutationFn: savePrintSetup,
-    onSuccess: () => {
+  const save = useMutation<void, ApiError, Partial<PrintSetup>>({
+    mutationFn: (sent) =>
+      changePrintSetup(queryClient, (current) => ({
+        ...sent,
+        profiles: { ...current.profiles, ...sent.profiles },
+      })),
+    onSuccess: (_, sent) => {
       setSaved(true);
-      void queryClient.invalidateQueries({ queryKey: ['print-setup'] });
+      // Anything changed while it was being saved is still to be saved.
+      setChanges((current) => (current === sent ? {} : current));
     },
   });
 
-  if (loading || !draft) {
+  // Never the settings a firm starts with in their place: saved, those would replace the
+  // firm's own.
+  if (!setup.data) {
     return (
       <section className="page">
         <PageHeading title={t('printing.settingsTitle')} />
-        {error ? (
-          <p role="alert" className="alert-error">
-            {error.detail || error.code}
-          </p>
-        ) : (
-          <Spinner />
-        )}
+        {setup.isError ? <LoadFailed query={setup} /> : <Spinner />}
       </section>
     );
   }
 
-  const setProfile = (type: PrintKind, mode: PrintMode, profile: PrintProfile): void => {
-    setSaved(false);
-    setDraft((current) =>
-      current
-        ? { ...current, profiles: { ...current.profiles, [`${type}.${mode}`]: profile } }
-        : current,
-    );
+  const draft: PrintSetup = {
+    ...setup.data,
+    ...changes,
+    profiles: { ...setup.data.profiles, ...changes.profiles },
   };
+
+  const change = (patch: Partial<PrintSetup>): void => {
+    setSaved(false);
+    setChanges((current) => ({ ...current, ...patch }));
+  };
+
+  const setProfile = (type: PrintKind, mode: PrintMode, profile: PrintProfile): void =>
+    change({ profiles: { ...changes.profiles, [`${type}.${mode}`]: profile } });
 
   return (
     <section className="page">
@@ -100,7 +104,7 @@ export function PrintSettingsPage(): React.JSX.Element {
             <button
               type="button"
               disabled={save.isPending}
-              onClick={() => save.mutate(draft)}
+              onClick={() => save.mutate(changes)}
               className="btn-primary btn-sm"
             >
               {save.isPending ? t('common.saving') : t('common.save')}
@@ -110,12 +114,18 @@ export function PrintSettingsPage(): React.JSX.Element {
       />
 
       <LockedNotice right={RIGHT} />
-      {saved && <p className="alert-success">{t('printing.savedNotice')}</p>}
-      {save.isError && (
-        <p role="alert" className="alert-error">
-          {save.error.detail || save.error.code}
-        </p>
-      )}
+      <div className="page-notice no-print">
+        {saved && (
+          <p role="status" className="alert-success">
+            {t('printing.savedNotice')}
+          </p>
+        )}
+        {save.isError && (
+          <p role="alert" className="alert-error">
+            {save.error.detail || save.error.code}
+          </p>
+        )}
+      </div>
 
       {/*
         A card a document rather than one table across the page. The table needed nine
@@ -207,10 +217,7 @@ export function PrintSettingsPage(): React.JSX.Element {
           <input
             type="checkbox"
             checked={draft.copyLabels}
-            onChange={(event) => {
-              setSaved(false);
-              setDraft({ ...draft, copyLabels: event.target.checked });
-            }}
+            onChange={(event) => change({ copyLabels: event.target.checked })}
           />
           <span>{t('printing.copyLabels')}</span>
         </label>
@@ -221,10 +228,7 @@ export function PrintSettingsPage(): React.JSX.Element {
             <input
               type="checkbox"
               checked={draft.bilingual}
-              onChange={(event) => {
-                setSaved(false);
-                setDraft({ ...draft, bilingual: event.target.checked });
-              }}
+              onChange={(event) => change({ bilingual: event.target.checked })}
             />
             <span>{t('printing.bilingual')}</span>
           </label>

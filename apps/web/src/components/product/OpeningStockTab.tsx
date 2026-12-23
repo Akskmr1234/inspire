@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useCurrency } from '@/lib/currency';
+import { LoadFailed } from '@/components/LoadFailed';
 import { ApiError } from '@/lib/api';
 import { listMaster, type UnitSummary, type WarehouseSummary } from '@/lib/inventory';
 import { moneyAlways } from '@/lib/money';
@@ -157,10 +163,12 @@ export function OpeningStockTab({
     [ledger.data],
   );
   const documents = useQueries({
-    queries: documentIds.map((id) => ({
-      queryKey: ['stock-document', id],
-      queryFn: () => getStockDocument(id),
-    })),
+    queries: documentIds.map((id) =>
+      queryOptions<StockDocumentDetail, ApiError>({
+        queryKey: ['stock-document', id],
+        queryFn: () => getStockDocument(id),
+      }),
+    ),
   });
   const entries: readonly Entry[] = documents
     .flatMap((query) => (query.data ? [query.data] : []))
@@ -244,16 +252,30 @@ export function OpeningStockTab({
       const key = `${row.date}|${row.warehouseId}`;
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    for (const group of groups.values()) {
-      const first = group[0];
-      if (!first) continue;
-      await createStockDocument({
-        type: StockDocumentType.openingStock,
-        date: first.date,
-        warehouseId: first.warehouseId,
-        postImmediately: true,
-        lines: group.map(lineOf),
-      });
+    let posted = false;
+    try {
+      for (const group of groups.values()) {
+        const first = group[0];
+        if (!first) continue;
+        await createStockDocument({
+          type: StockDocumentType.openingStock,
+          date: first.date,
+          warehouseId: first.warehouseId,
+          postImmediately: true,
+          lines: group.map(lineOf),
+        });
+        posted = true;
+        // In stock now, so off the form: were a later one refused, saving again would
+        // bring these in a second time.
+        const done = new Set(group.map((row) => row.key));
+        setRows((current) => {
+          const left = current.filter((row) => !done.has(row.key));
+          return left.length > 0 ? left : [blankRow()];
+        });
+      }
+    } catch (failure) {
+      if (posted) await refresh();
+      throw failure;
     }
     setRows([blankRow()]);
   };
@@ -452,6 +474,8 @@ export function OpeningStockTab({
   );
 
   const loading = ledger.isPending || documents.some((query) => query.isPending);
+  // Not the same as having none, which would have it all entered a second time.
+  const unread = [ledger, ...documents].find((query) => query.isError);
   const totalQuantity = entries.reduce((sum, entry) => sum + entry.quantity, 0);
   const totalValue = entries.reduce((sum, entry) => sum + entry.quantity * entry.rate, 0);
 
@@ -477,9 +501,11 @@ export function OpeningStockTab({
           </span>
         </div>
 
+        {unread && <LoadFailed query={unread} />}
+
         {loading ? (
           <p className="text-xs text-ink-muted">{t('common.loading')}</p>
-        ) : entries.length === 0 ? (
+        ) : unread && entries.length === 0 ? null : entries.length === 0 ? (
           <p className="rounded-lg border border-dashed border-line p-4 text-center text-xs text-ink-muted">
             {t('openingStock.none')}
           </p>

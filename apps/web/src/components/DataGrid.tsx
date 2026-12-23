@@ -16,6 +16,7 @@ import { SearchSelect } from '@/components/SearchSelect';
 import { PrintedScope } from '@/components/PrintedScope';
 import { asCaption, readFilters, type PrintedFilter } from '@/lib/printedFilters';
 import { useMayTakeAway } from '@/lib/rights';
+import { failureText } from '@/lib/api';
 import { usePrinting } from '@/lib/usePrinting';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
@@ -185,6 +186,7 @@ export function DataGrid<TRow>({
   const [showPicker, setShowPicker] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   /** Held while the arrangement is being written, so it cannot be written twice. */
   const [saving, setSaving] = useState(false);
   /**
@@ -534,8 +536,15 @@ export function DataGrid<TRow>({
     setOrder(next);
   };
 
+  /** Says it was not kept, until the next try: left unsaid, it looks as though it was. */
+  const notKept = (cause: unknown): void => {
+    setSaved(null);
+    setFailed(failureText(cause));
+  };
+
   const persist = async (): Promise<void> => {
     setSaving(true);
+    setFailed(null);
 
     try {
       await saveGridLayout(gridKey, {
@@ -546,6 +555,9 @@ export function DataGrid<TRow>({
         frozen,
         widths,
       });
+    } catch (cause) {
+      notKept(cause);
+      return;
     } finally {
       setSaving(false);
     }
@@ -564,7 +576,13 @@ export function DataGrid<TRow>({
   };
 
   const restoreDefaults = async (): Promise<void> => {
-    await resetGridLayout(gridKey);
+    setFailed(null);
+    try {
+      await resetGridLayout(gridKey);
+    } catch (cause) {
+      notKept(cause);
+      return;
+    }
     setOrder([]);
     setHidden(new Set());
     setSortKey(null);
@@ -621,6 +639,11 @@ export function DataGrid<TRow>({
         swipe away and nothing said so.
       */}
       <PrintedScope filters={printedFilters} />
+      {failed !== null && (
+        <p role="alert" className="alert-error no-print text-sm">
+          {t('grid.layoutNotKept', { reason: failed })}
+        </p>
+      )}
       <div className="no-print flex flex-wrap items-center gap-2">
         {!paging && !hideSearch && (
           <div className="relative order-1 min-w-[9rem] flex-1 sm:order-none sm:flex-none">

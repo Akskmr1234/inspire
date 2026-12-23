@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import { DataGrid, GridAction, type GridColumn } from '@/components/DataGrid';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
-import { ScanField } from '@/components/BarcodeScan';
+import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
 import { SearchSelect } from '@/components/SearchSelect';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import {
@@ -411,7 +411,6 @@ function ServiceSaleForm({
             .map((row) => ({ ledgerId: row.ledgerId, amount: row.defaultAmount })),
   );
 
-  const [barcode, setBarcode] = useState('');
   const [notice, setNotice] = useState<string | null>(warning);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -582,58 +581,6 @@ function ServiceSaleForm({
     setLine(key, {
       productId,
       ...(product && product.retailRate > 0 ? { rate: String(product.retailRate) } : {}),
-    });
-  };
-
-  /** Adds a scanned part: one more of it if it is already on the bill, else a new line. */
-  const scan = async (code: string): Promise<void> => {
-    const typed = code.trim();
-    if (!typed) return;
-
-    const all = products.data ?? [];
-    let product = all.find(
-      (candidate) => candidate.code.toLowerCase() === typed.toLowerCase(),
-    );
-
-    if (!product) {
-      try {
-        const matches = await listProducts(typed, '', false);
-        product = matches.length === 1 ? matches[0] : undefined;
-      } catch {
-        product = undefined;
-      }
-    }
-
-    setBarcode('');
-
-    if (!product) {
-      setProblem(t('serviceSales.notFound'));
-      return;
-    }
-
-    const found = product;
-    setProblem(null);
-    setLines((current) => {
-      const same = current.find((line) => line.productId === found.id);
-
-      if (same) {
-        return current.map((line) =>
-          line === same
-            ? { ...line, quantity: String(Number(line.quantity || '0') + 1) }
-            : line,
-        );
-      }
-
-      const blank = current.find((line) => line.productId === '');
-      const filled = {
-        productId: found.id,
-        quantity: '1',
-        rate: found.retailRate > 0 ? String(found.retailRate) : '',
-      };
-
-      return blank
-        ? current.map((line) => (line === blank ? { ...line, ...filled } : line))
-        : [...current, { key: crypto.randomUUID(), ...filled }];
     });
   };
 
@@ -1143,12 +1090,17 @@ function ServiceSaleForm({
               }
             />
             {!locked && (
-              <ScanField
-                value={barcode}
-                onChange={setBarcode}
-                onScan={() => void scan(barcode)}
-                label={t('serviceSales.barcode')}
-                placeholder={t('stock.barcodeScanPlaceholder')}
+              <BarcodeScan
+                products={products.data ?? []}
+                onScan={(product) => {
+                  const next = addScanned(lines, product, () => ({
+                    ...blankLine(),
+                    productId: product.id,
+                    rate: product.retailRate > 0 ? String(product.retailRate) : '',
+                  }));
+                  setLines(next.lines);
+                  return next.quantity;
+                }}
               />
             )}
 

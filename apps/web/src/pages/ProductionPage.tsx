@@ -29,7 +29,7 @@ import {
 } from '@/components/SerialNumbers';
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
-import type { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
 import type { BatchShare } from '@/lib/batches';
 import {
   createBom,
@@ -655,7 +655,13 @@ function ProductionEntry({
 
       if (!bill || !(quantity > 0)) continue;
 
-      const detail = await getBom(bill.id);
+      let detail: BomDetail;
+      try {
+        detail = await getBom(bill.id);
+      } catch (cause) {
+        setProblem(failureText(cause));
+        return;
+      }
       named.push(bill.productCode);
 
       for (const component of detail.components) {

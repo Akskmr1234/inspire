@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -13,6 +13,7 @@ import {
   IconUpload,
 } from '@/components/icons';
 import { CheckField } from '@/components/Form';
+import { LoadFailed } from '@/components/LoadFailed';
 import { SettingsCard } from '@/components/settings/SettingsSections';
 import { currentFirmId, type ApiError } from '@/lib/api';
 import {
@@ -90,6 +91,8 @@ export function ThemeSettings(): React.JSX.Element {
   const [draft, setDraft] = useState<FirmThemes | null>(null);
   const [level, setLevel] = useState<Level>({ kind: 'firm' });
   const timer = useRef<number | undefined>(undefined);
+  /** What was chosen last, until it is sent. */
+  const waiting = useRef<FirmThemes | null>(null);
 
   // The firm's light or dark from before there were themes stands as the firm's mode
   // until somebody chooses here, so the screen shows what everybody actually sees.
@@ -106,8 +109,6 @@ export function ThemeSettings(): React.JSX.Element {
       logo: stored.data.logo ?? null,
     });
   }, [draft, stored.data, legacyMode]);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const queryClient = useQueryClient();
   const save = useMutation<void, ApiError, FirmThemes>({
@@ -130,12 +131,23 @@ export function ThemeSettings(): React.JSX.Element {
     },
   });
 
+  const { mutate } = save;
+  const send = useCallback((): void => {
+    window.clearTimeout(timer.current);
+    if (waiting.current) mutate(waiting.current);
+    waiting.current = null;
+  }, [mutate]);
+
+  // A choice made just before leaving the tab is sent on the way out.
+  useEffect(() => send, [send]);
+
   const themes = draft ?? NO_THEMES;
 
   const change = (next: FirmThemes): void => {
     setDraft(next);
+    waiting.current = next;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => save.mutate(next), SAVE_AFTER_MS);
+    timer.current = window.setTimeout(send, SAVE_AFTER_MS);
   };
 
   const choiceOf = (target: Level): ThemeChoice => {
@@ -191,7 +203,7 @@ export function ThemeSettings(): React.JSX.Element {
       <p className="text-sm text-ink-muted">{t('themes.intro')}</p>
 
       {!editable && <p className="alert-warn text-sm">{t('themes.readOnly')}</p>}
-      {stored.isError && <p className="alert-error text-sm">{stored.error.message}</p>}
+      {stored.isError && <LoadFailed query={stored} />}
 
       <LogoAndSignIn
         logo={themes.logo ?? null}

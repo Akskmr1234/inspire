@@ -17,7 +17,7 @@ import { QuickAdd } from '@/components/QuickAdd';
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
-import type { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
 import type { BatchShare } from '@/lib/batches';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
@@ -1319,6 +1319,15 @@ function Photos({
     }
   };
 
+  const remove = async (photoId: string): Promise<void> => {
+    try {
+      await removeRmaPhoto(rma.summary.id, photoId);
+      await queryClient.invalidateQueries({ queryKey: ['rma', rma.summary.id] });
+    } catch (failure) {
+      onError(failureText(failure));
+    }
+  };
+
   return (
     <div className="space-y-3">
       {rma.photos.length === 0 ? (
@@ -1332,16 +1341,7 @@ function Photos({
               photoId={photo.id}
               caption={photo.caption}
               onOpen={setLarge}
-              onRemove={
-                editable
-                  ? async () => {
-                      await removeRmaPhoto(rma.summary.id, photo.id);
-                      await queryClient.invalidateQueries({
-                        queryKey: ['rma', rma.summary.id],
-                      });
-                    }
-                  : null
-              }
+              onRemove={editable ? () => remove(photo.id) : null}
             />
           ))}
         </div>

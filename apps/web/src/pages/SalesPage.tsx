@@ -58,7 +58,7 @@ import {
 } from '@/components/invoice/InvoiceLayout';
 import { useLineGuards } from '@/components/invoice/LineGuards';
 import { MovedUnits } from '@/components/invoice/MovedUnits';
-import { ScanField } from '@/components/BarcodeScan';
+import { BarcodeScan } from '@/components/BarcodeScan';
 import { PrintCenter } from '@/components/print/PrintCenter';
 import { printableSale } from '@/lib/printing';
 import {
@@ -102,7 +102,6 @@ import { useProductThumbnails } from '@/lib/photos';
 import {
   fetchProductBatches,
   fetchProductSerials,
-  findSerial,
   getStockDocument,
   SerialStatus,
   StockDocumentType,
@@ -995,9 +994,6 @@ function EntryDialog({
   );
   const reverseCalc = settings.enableReverseCalculation ?? false;
   const autoBatch = settings.enableAutoBatch ?? true;
-
-  const [barcodeInput, setBarcodeInput] = useState('');
-  const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
 
   const [narration, setNarration] = useState(
     editing?.narration ?? start?.narration ?? '',
@@ -1984,12 +1980,16 @@ function EntryDialog({
 
   const serialsOn = settings.enableSerialNumbers;
 
-  /** Adds one unit of a product to the invoice, with its serial number if it has one. */
+  /**
+   * Adds one unit of a product to the invoice, with its serial number if it has one.
+   *
+   * @returns What the line now holds, or why it was not added.
+   */
   const addScanned = (
     found: ProductSummary,
     serial: string | null,
     batchNumber = '',
-  ): void => {
+  ): number | string => {
     const defaultTax = lineTaxRate(taxMode, found, settings.defaultTaxRate);
     const baseRate = masterRate(found, rateType);
     const incRate = inclusiveText(baseRate, defaultTax, bookPlaces);
@@ -2003,8 +2003,10 @@ function EntryDialog({
     const existing = existingIndex >= 0 ? lines[existingIndex] : undefined;
 
     if (existing && serial && existing.serialNumbers.includes(serial)) {
-      setBarcodeNotice(t('serials.alreadyChosen', { number: serial }));
-    } else if (existingIndex >= 0 && existing) {
+      return t('serials.alreadyChosen', { number: serial });
+    }
+
+    if (existing) {
       // One more of what is already on the invoice. A scanned unit joins its line's
       // serials, and the quantity only grows when every unit counted already has one,
       // so scanning the boxes of a line typed as "3" names those three.
@@ -2021,100 +2023,57 @@ function EntryDialog({
         ...(batchNumber && existing.batchNumber === '' ? { batchNumber } : {}),
       });
       lineAttention.attend(existingIndex);
-      setBarcodeNotice(`${found.code}${serial ? ` · ${serial}` : ''} (Qty: ${nextQty})`);
-    } else {
-      const emptyIndex = lines.findIndex((l) => !l.productId);
-      const newLine: DraftLine = {
-        productId: found.id,
-        quantity: '1',
-        freeQuantity: '0',
-        rate: String(baseRate),
-        inclusiveRate: incRate,
-        taxPercentage: String(defaultTax),
-        discount: '0',
-        batchNumber,
-        expiresOn: '',
-        serialNumbers: serial ? [serial] : [],
-      };
-      if (emptyIndex >= 0) {
-        setLines((prev) => prev.map((l, idx) => (idx === emptyIndex ? newLine : l)));
-        lineAttention.attend(emptyIndex);
-      } else {
-        setLines((prev) => [...prev, newLine]);
-        lineAttention.attend('last');
-      }
-      setBarcodeNotice(
-        `${t('sales.scanProductSuccess')}: ${found.code}${serial ? ` · ${serial}` : ''}`,
-      );
+      return nextQty;
     }
 
-    setBarcodeInput('');
-    window.setTimeout(() => setBarcodeNotice(null), 3000);
+    const emptyIndex = lines.findIndex((l) => !l.productId);
+    const newLine: DraftLine = {
+      productId: found.id,
+      quantity: '1',
+      freeQuantity: '0',
+      rate: String(baseRate),
+      inclusiveRate: incRate,
+      taxPercentage: String(defaultTax),
+      discount: '0',
+      batchNumber,
+      expiresOn: '',
+      serialNumbers: serial ? [serial] : [],
+    };
+    if (emptyIndex >= 0) {
+      setLines((prev) => prev.map((l, idx) => (idx === emptyIndex ? newLine : l)));
+      lineAttention.attend(emptyIndex);
+    } else {
+      setLines((prev) => [...prev, newLine]);
+      lineAttention.attend('last');
+    }
+    return 1;
   };
 
-  /*
-    What a scan finds, most exact first.
+  /**
+   * Adds the unit a scanned serial number names: scanning an IMEI is one action, instead
+   * of choosing a phone and then choosing which one. Out of what is on the shelf, or, on
+   * a return, out of what was sold.
+   */
+  const addUnits = (
+    units: readonly SerialNumberView[],
+  ): { readonly code: string; readonly added: number } | string => {
+    const number = units[0]?.number ?? '';
+    const unit = units.find((candidate) =>
+      isReturn(kind)
+        ? candidate.status === SerialStatus.issued
+        : (candidate.status === SerialStatus.inStock ||
+            candidate.status === SerialStatus.returnedFromCustomer) &&
+          (warehouseId === '' || candidate.warehouseId === warehouseId),
+    );
+    const product =
+      unit && (products.data ?? []).find((candidate) => candidate.id === unit.productId);
 
-    A product's own code; then, where the firm tracks serial numbers, a unit on the
-    shelf whose number it is - which picks the product and the unit together, so
-    scanning an IMEI is one action instead of choosing a phone and then choosing which
-    one; then the server's own search, which also matches the product's barcodes. The
-    old match took the first product whose name merely contained what was scanned, so
-    a scan of "A4" could add whatever product happened to mention A4.
-  */
-  const handleBarcodeScan = async (scannedCode: string): Promise<void> => {
-    const code = scannedCode.trim();
-    if (!code) return;
-
-    const all = products.data ?? [];
-    const byCode = all.find((p) => p.code.toLowerCase() === code.toLowerCase());
-
-    if (byCode) {
-      addScanned(byCode, null);
-      return;
+    if (!unit || !product) {
+      return t(isReturn(kind) ? 'serials.notSold' : 'serials.notOnShelf', { number });
     }
 
-    if (serialsOn && !isReturn(kind)) {
-      try {
-        const units = await findSerial(code);
-        const unit = units.find(
-          (candidate) =>
-            (candidate.status === SerialStatus.inStock ||
-              candidate.status === SerialStatus.returnedFromCustomer) &&
-            (warehouseId === '' || candidate.warehouseId === warehouseId),
-        );
-        const product = unit ? all.find((p) => p.id === unit.productId) : undefined;
-
-        if (unit && product) {
-          addScanned(product, unit.number, unit.batchNumber ?? '');
-          return;
-        }
-
-        if (units.length > 0) {
-          setBarcodeNotice(t('serials.notOnShelf', { number: code }));
-          window.setTimeout(() => setBarcodeNotice(null), 3000);
-          return;
-        }
-      } catch {
-        // Not a serial number the server knows; fall through to the product search.
-      }
-    }
-
-    try {
-      const matches = await listProducts(code, '', false);
-      const only = matches.length === 1 ? matches[0] : undefined;
-      const product = only ? (all.find((p) => p.id === only.id) ?? only) : undefined;
-
-      if (product) {
-        addScanned(product, null);
-        return;
-      }
-    } catch {
-      // Fall through to "not found".
-    }
-
-    setBarcodeNotice(t('sales.scanProductNotFound'));
-    window.setTimeout(() => setBarcodeNotice(null), 3000);
+    const added = addScanned(product, unit.number, unit.batchNumber ?? '');
+    return typeof added === 'string' ? added : { code: product.code, added };
   };
 
   const handleTaxModeChange = (newMode: 'NT' | 'TAX' | 'GST'): void => {
@@ -2714,22 +2673,10 @@ function EntryDialog({
             {/* At the end of its row, however many fields come before it. */}
             {showScan && (
               <div className="invoice-scan" {...shortcutProps('scan')}>
-                <ScanField
-                  value={barcodeInput}
-                  onChange={setBarcodeInput}
-                  onScan={() => void handleBarcodeScan(barcodeInput)}
-                  label={t('invoice.scanLabel')}
-                  placeholder={`${t('sales.barcodePlaceholder')} (F4)`}
-                  notice={
-                    barcodeNotice && (
-                      <span
-                        role="status"
-                        className="font-medium text-brand-700 dark:text-brand-300"
-                      >
-                        {barcodeNotice}
-                      </span>
-                    )
-                  }
+                <BarcodeScan
+                  products={products.data ?? []}
+                  onScan={(product) => addScanned(product, null)}
+                  {...(serialsOn ? { onScanUnits: addUnits } : {})}
                 />
               </div>
             )}

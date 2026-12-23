@@ -98,6 +98,10 @@ export function addScanned<
  * screen for something no scanner needs, and a phone's keyboard has its own Go key.
  * What it finds is handed to `onScan`, which puts it on the document and says what
  * quantity it now stands at; the box empties and keeps the focus for the next one.
+ *
+ * A field like any other, so it sits in a row of them: a caption, what the last scan
+ * found at the end of it - or under the box, where the row leaves it little room - and
+ * the box at the height of the rest.
  */
 export function BarcodeScan({
   products,
@@ -127,6 +131,7 @@ export function BarcodeScan({
   readonly className?: string;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const id = useId();
   const [code, setCode] = useState('');
   const [notice, setNotice] = useState<{
     readonly text: string;
@@ -204,83 +209,37 @@ export function BarcodeScan({
   };
 
   return (
-    <ScanField
-      value={code}
-      onChange={setCode}
-      onScan={() => void scan()}
-      disabled={disabled}
-      label={t('invoice.scanLabel')}
-      placeholder={t('stock.barcodeScanPlaceholder')}
-      className={className}
-      notice={
-        notice && (
-          <span
-            role="status"
-            className={
-              notice.found
-                ? 'font-medium text-brand-700 dark:text-brand-300'
-                : 'font-medium text-red-700 dark:text-red-300'
-            }
-          >
-            {notice.text}
-          </span>
-        )
-      }
-    />
-  );
-}
-
-/**
- * The scan box as a field: a caption, what the last scan found at the end of it,
- * and the box underneath - the height of every other field, so it sits in a row of
- * them. Enter is the scan, as a scanner sends it.
- */
-export function ScanField({
-  value,
-  onChange,
-  onScan,
-  label,
-  placeholder,
-  notice,
-  disabled = false,
-  className,
-}: {
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly onScan: () => void;
-  readonly label: string;
-  readonly placeholder: string;
-  readonly notice?: React.ReactNode;
-  readonly disabled?: boolean;
-  readonly className?: string | undefined;
-}): React.JSX.Element {
-  const id = useId();
-
-  return (
     <Field
-      label={label}
+      label={t('invoice.scanLabel')}
       htmlFor={id}
-      aside={notice}
-      className={clsx('no-print', className)}
+      className={clsx('scan-field no-print', className)}
     >
       <div className="relative min-w-0">
         <IconBarcode className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-amber-600 dark:text-amber-400" />
         <input
           id={id}
           type="text"
-          value={value}
+          value={code}
           disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => setCode(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              onScan();
+              void scan();
             }
           }}
-          placeholder={placeholder}
+          placeholder={t('stock.barcodeScanPlaceholder')}
           enterKeyHint="go"
           className="field-input field-barcode ps-9"
         />
+        {notice && (
+          <p
+            role="status"
+            className={clsx('scan-notice', !notice.found && 'scan-notice-refused')}
+          >
+            {notice.text}
+          </p>
+        )}
       </div>
     </Field>
   );

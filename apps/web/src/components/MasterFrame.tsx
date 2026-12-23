@@ -11,6 +11,12 @@ import type { ApiError } from '@/lib/api';
 import { useMay } from '@/lib/rights';
 
 /**
+ * What a master's window does to save, or a row's button to act. Ended with a text, the
+ * record is saved but something that goes with it is not, and the text says so.
+ */
+export type MasterAction = () => Promise<string | void>;
+
+/**
  * The chrome the inventory master screens share: the list, the include-withdrawn
  * toggle, the add form, and the plumbing that refreshes one after the other.
  *
@@ -62,14 +68,14 @@ export function MasterFrame<TRow>({
    * shown to whoever may change the records.
    */
   readonly columns: (
-    run: (action: () => Promise<void>) => void,
+    run: (action: MasterAction) => void,
     busy: boolean,
     edit: (row: TRow) => void,
   ) => readonly GridColumn<TRow>[];
   readonly rowKey: (row: TRow) => string;
   /** The fields this master asks for when adding a record. */
   readonly addForm: (
-    run: (action: () => Promise<void>) => void,
+    run: (action: MasterAction) => void,
     busy: boolean,
     rows: readonly TRow[],
   ) => React.ReactNode;
@@ -83,7 +89,7 @@ export function MasterFrame<TRow>({
    */
   readonly editForm?: (
     row: TRow,
-    run: (action: () => Promise<void>) => void,
+    run: (action: MasterAction) => void,
     busy: boolean,
     rows: readonly TRow[],
   ) => React.ReactNode;
@@ -137,10 +143,12 @@ export function MasterFrame<TRow>({
   const visible = (rows: readonly TRow[]): readonly TRow[] =>
     hideRow ? rows.filter((row) => !hideRow(row)) : rows;
 
-  const mutation = useMutation<void, ApiError, () => Promise<void>>({
+  const mutation = useMutation<string | void, ApiError, MasterAction>({
     mutationFn: (action) => action(),
-    onSuccess: async () => {
-      setError(null);
+    onSuccess: async (left) => {
+      // Told over the list, the record being in it: left in a window for a new one, it
+      // would be read as not saved and entered again.
+      setError(left ?? null);
       // The record is in the list behind the dialog, so the dialog has said what it
       // had to say. Closing also discards the fields, which is why no form here
       // resets itself — a second record starts from a fresh one.
@@ -153,7 +161,7 @@ export function MasterFrame<TRow>({
     onError: (failure) => setError(failure.detail || failure.code),
   });
 
-  const run = (action: () => Promise<void>): void => {
+  const run = (action: MasterAction): void => {
     setError(null);
     mutation.mutate(action);
   };

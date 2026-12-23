@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import '@/i18n';
 import { blobText, setMatchingMedia, objectUrls } from '@/test/setup';
 import { DataGrid, pageWindow, type GridColumn } from '@/components/DataGrid';
+import { ApiError } from '@/lib/api';
+import { saveGridLayout } from '@/lib/grid';
 import { useSession } from '@/stores/session';
 
 /*
@@ -619,6 +621,26 @@ describe('keeping an arrangement', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'Save layout' })).toBeNull();
+  });
+
+  it('says so when the arrangement could not be kept, and leaves it open', async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveGridLayout).mockRejectedValueOnce(
+      new ApiError(0, 'Http.Unreachable', 'You are offline.'),
+    );
+    render(grid());
+
+    await openOptions(user);
+    await user.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The list layout was not saved: You are offline.',
+    );
+    expect(screen.queryByText('Layout saved')).toBeNull();
+
+    await openOptions(user);
+    await user.click(await screen.findByRole('button', { name: 'Save layout' }));
+    expect(await screen.findByText('Layout saved')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   /*

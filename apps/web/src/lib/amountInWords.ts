@@ -233,8 +233,8 @@ function arabicScale(
  *
  * Whole units in words, followed by فقط ("only") as Gulf invoices write it. With the
  * currency's Arabic names the unit and the subunit are named ("ألف درهم و خمسون فلس فقط");
- * without them the fraction is written as hundredths and the currency printed beside it
- * by the caller, as in English.
+ * without a subunit the fraction is written as hundredths, and the unit may as well be
+ * the currency's code.
  */
 export function amountInWordsArabic(
   amount: number,

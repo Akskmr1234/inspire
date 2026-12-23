@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/stores/settings';
 import clsx from 'clsx';
 import { IconUpload } from '@/components/icons';
+import { LoadFailed } from '@/components/LoadFailed';
 import { Locked, LockedNotice } from '@/components/Locked';
 import { PageHeading } from '@/components/PageHeading';
 import { Spinner } from '@/components/ReportFrame';
@@ -13,14 +14,13 @@ import type { ApiError } from '@/lib/api';
 import { useFirmDetails, useMyFirm } from '@/lib/myFirm';
 import {
   BUILT_IN_TEMPLATES,
+  changePrintSetup,
   hasOwnCompany,
-  savePrintSetup,
-  usePrintSetup,
+  usePrintSetupQuery,
   withFirm,
   type PaperSize,
   type PrintCompany,
   type PrintDocumentType,
-  type PrintSetup,
   type PrintTemplate,
   type PrintableDocument,
 } from '@/lib/printing';
@@ -156,27 +156,22 @@ function shrinkLogo(file: File): Promise<string> {
 export function PrintTemplatesPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { setup, loading, error } = usePrintSetup();
+  const setup = usePrintSetupQuery();
   const gulfMode = useSettings((state) => state.gulfMode);
   const mayEdit = useSession((state) => state.can)(RIGHT);
 
-  const [draft, setDraft] = useState<PrintSetup | null>(null);
+  /** The layouts as changed here, until they are saved. */
+  const [changed, setChanged] = useState<readonly PrintTemplate[] | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
   const [sampleType, setSampleType] = useState<PrintDocumentType>('salesInvoice');
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!loading) {
-      setDraft(setup);
-      setSelectedId((current) => current || setup.templates[0]?.id || '');
-    }
-  }, [loading, setup]);
-
-  const save = useMutation<void, ApiError, PrintSetup>({
-    mutationFn: savePrintSetup,
-    onSuccess: () => {
+  const save = useMutation<void, ApiError, readonly PrintTemplate[]>({
+    mutationFn: (sent) => changePrintSetup(queryClient, () => ({ templates: sent })),
+    onSuccess: (_, sent) => {
       setNotice(t('printing.templatesSaved'));
-      void queryClient.invalidateQueries({ queryKey: ['print-setup'] });
+      // Anything changed while they were being saved is still to be saved.
+      setChanged((current) => (current === sent ? null : current));
     },
   });
 
@@ -188,32 +183,24 @@ export function PrintTemplatesPage(): React.JSX.Element {
     [sampleType, currency, t],
   );
 
-  if (loading || !draft) {
+  // Never the layouts a firm starts with in their place: saved, those would replace the
+  // firm's own.
+  if (!setup.data) {
     return (
       <section className="page">
         <PageHeading title={t('printing.templatesTitle')} />
-        {error ? (
-          <p role="alert" className="alert-error">
-            {error.detail || error.code}
-          </p>
-        ) : (
-          <Spinner />
-        )}
+        {setup.isError ? <LoadFailed query={setup} /> : <Spinner />}
       </section>
     );
   }
 
+  const templates = changed ?? setup.data.templates;
   const selected =
-    draft.templates.find((template) => template.id === selectedId) ?? draft.templates[0];
+    templates.find((template) => template.id === selectedId) ?? templates[0];
 
   const replace = (next: PrintTemplate): void => {
     setNotice(null);
-    setDraft({
-      ...draft,
-      templates: draft.templates.map((template) =>
-        template.id === next.id ? next : template,
-      ),
-    });
+    setChanged(templates.map((template) => (template.id === next.id ? next : template)));
   };
 
   const add = (from: PrintTemplate): void => {
@@ -223,7 +210,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
       name: t('printing.copyOf', { name: from.name }),
     };
     setNotice(null);
-    setDraft({ ...draft, templates: [...draft.templates, copy] });
+    setChanged([...templates, copy]);
     setSelectedId(copy.id);
   };
 
@@ -231,21 +218,15 @@ export function PrintTemplatesPage(): React.JSX.Element {
   // till roll ends up with last year's phone number.
   const shareCompany = (from: PrintTemplate): void => {
     setNotice(t('printing.companyShared'));
-    setDraft({
-      ...draft,
-      templates: draft.templates.map((template) => ({
-        ...template,
-        company: from.company,
-      })),
-    });
+    setChanged(templates.map((template) => ({ ...template, company: from.company })));
   };
 
   const remove = (id: string): void => {
-    const templates = draft.templates.filter((template) => template.id !== id);
-    if (templates.length === 0) return;
+    const [first, ...others] = templates.filter((template) => template.id !== id);
+    if (!first) return;
     setNotice(null);
-    setDraft({ ...draft, templates });
-    setSelectedId(templates[0]!.id);
+    setChanged([first, ...others]);
+    setSelectedId(first.id);
   };
 
   return (
@@ -257,7 +238,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
             <button
               type="button"
               disabled={save.isPending}
-              onClick={() => save.mutate(draft)}
+              onClick={() => save.mutate(templates)}
               className="btn-primary btn-sm"
             >
               {save.isPending ? t('common.saving') : t('common.save')}
@@ -267,17 +248,23 @@ export function PrintTemplatesPage(): React.JSX.Element {
       />
 
       <LockedNotice right={RIGHT} />
-      {notice && <p className="alert-success">{notice}</p>}
-      {save.isError && (
-        <p role="alert" className="alert-error">
-          {save.error.detail || save.error.code}
-        </p>
-      )}
+      <div className="page-notice no-print">
+        {notice && (
+          <p role="status" className="alert-success">
+            {notice}
+          </p>
+        )}
+        {save.isError && (
+          <p role="alert" className="alert-error">
+            {save.error.detail || save.error.code}
+          </p>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[14rem_24rem_minmax(0,1fr)]">
         <div className="space-y-2">
           <ul className="panel divide-y divide-line p-0">
-            {draft.templates.map((template) => (
+            {templates.map((template) => (
               <li key={template.id}>
                 <button
                   type="button"
@@ -321,7 +308,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
                   </button>
                   <button
                     type="button"
-                    disabled={draft.templates.length <= 1}
+                    disabled={templates.length <= 1}
                     onClick={() => remove(selected.id)}
                     className="btn-secondary btn-sm text-red-600 dark:text-red-400"
                   >
@@ -369,7 +356,7 @@ export function PrintTemplatesPage(): React.JSX.Element {
                 <PrintedDocument
                   document={sample}
                   template={withFirm(selected, firm)}
-                  bilingual={gulfMode && setup.bilingual}
+                  bilingual={gulfMode && setup.data.bilingual}
                 />
               </FitToWidth>
             </div>

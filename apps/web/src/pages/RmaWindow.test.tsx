@@ -13,7 +13,12 @@ import { setMatchingMedia } from '@/test/setup';
 */
 
 const { state } = vi.hoisted(() => ({
-  state: { status: 3, batched: false, refuse: null as string | null },
+  state: {
+    status: 3,
+    batched: false,
+    refuse: null as string | null,
+    photos: [] as object[],
+  },
 }));
 
 vi.mock('@/lib/api', async () => {
@@ -37,7 +42,7 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     request: vi.fn(async (path: string, options?: { method?: string }) => {
       const clean = path.split('?')[0] ?? path;
-      if (options?.method === 'POST' && state.refuse) {
+      if (options?.method && options.method !== 'GET' && state.refuse) {
         throw new actual.ApiError(409, 'Rma.Refused', state.refuse);
       }
       if (options?.method === 'POST') return undefined;
@@ -70,11 +75,14 @@ vi.mock('@/lib/api', async () => {
               batchNumber: state.batched ? 'LOT-9' : null,
             },
           ],
-          photos: [],
+          photos: state.photos,
           history: [
             { at: '2026-12-23T08:00:00Z', status: 1, userName: 'admin', note: null },
           ],
         };
+      }
+      if (clean.startsWith('/service/rmas/r1/photos/')) {
+        return { content: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' };
       }
       const fixture = fixtureFor(path);
       if (fixture === undefined) {
@@ -117,6 +125,20 @@ describe('the window of a return', () => {
     state.status = 3;
     state.batched = false;
     state.refuse = null;
+    state.photos = [];
+  });
+
+  it('says why a photo could not be taken off', async () => {
+    state.photos = [
+      { id: 'ph1', caption: 'The lid', addedAtUtc: '2026-12-23T08:00:00Z' },
+    ];
+    state.refuse = 'Your role does not allow this.';
+    const window = await openTheReturn();
+
+    await userEvent.click(within(window).getByRole('button', { name: 'Remove' }));
+    expect((await within(window).findByRole('alert')).textContent).toBe(
+      'Your role does not allow this.',
+    );
   });
 
   it('says at its foot why a step was refused', async () => {

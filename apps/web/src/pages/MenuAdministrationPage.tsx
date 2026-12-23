@@ -137,8 +137,10 @@ export function MenuAdministrationPage(): React.JSX.Element {
       {(data) => (
         <div className="space-y-4">
           {error && (
-            <div role="alert" className="alert-error">
-              {error}
+            <div className="page-notice no-print">
+              <p role="alert" className="alert-error">
+                {error}
+              </p>
             </div>
           )}
 

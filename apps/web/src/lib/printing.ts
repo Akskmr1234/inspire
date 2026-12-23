@@ -1,4 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useQuery,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { request, type ApiError } from '@/lib/api';
 import type { CustomerSummary } from '@/lib/customers';
 import type { SupplierSummary } from '@/lib/suppliers';
@@ -366,31 +371,47 @@ function withDefaults(template: Partial<PrintTemplate>): PrintTemplate {
 
 const SETTING = '/settings/printing';
 
-/** The firm's print setup, read from the server. */
+const PRINT_SETUP = queryOptions<PrintSetup, ApiError>({
+  queryKey: ['print-setup'],
+  queryFn: async () =>
+    parseSetup((await request<{ readonly value: string | null }>(SETTING)).value),
+  staleTime: 60_000,
+});
+
+/** The firm's print setup, for a screen that changes it and so has to have read it. */
+export function usePrintSetupQuery(): UseQueryResult<PrintSetup, ApiError> {
+  return useQuery(PRINT_SETUP);
+}
+
+/** What to print with: the firm's setup, or what every firm starts with until it is read. */
 export function usePrintSetup(): {
   readonly setup: PrintSetup;
   readonly loading: boolean;
-  readonly error: ApiError | null;
 } {
-  const query = useQuery<PrintSetup, ApiError>({
-    queryKey: ['print-setup'],
-    queryFn: async () =>
-      parseSetup((await request<{ readonly value: string | null }>(SETTING)).value),
-    staleTime: 60_000,
-  });
+  const query = usePrintSetupQuery();
 
-  return {
-    setup: query.data ?? EMPTY_SETUP,
-    loading: query.isPending,
-    error: query.error,
-  };
+  return { setup: query.data ?? EMPTY_SETUP, loading: query.isPending };
 }
 
-export function savePrintSetup(setup: PrintSetup): Promise<void> {
-  return request<void>(SETTING, {
+/**
+ * Changes part of the firm's print setup, leaving the rest as the server holds it now.
+ *
+ * The layouts, how each document prints and the customers who print their own way are kept
+ * together but changed on three screens. Saved whole from one of them, the setup would put
+ * the others back to what they were when that screen was opened.
+ */
+export async function changePrintSetup(
+  queryClient: QueryClient,
+  change: (setup: PrintSetup) => Partial<PrintSetup>,
+): Promise<void> {
+  const setup = await queryClient.fetchQuery({ ...PRINT_SETUP, staleTime: 0 });
+  const changed: PrintSetup = { ...setup, ...change(setup) };
+
+  await request<void>(SETTING, {
     method: 'PUT',
-    body: { value: JSON.stringify(setup) },
+    body: { value: JSON.stringify(changed) },
   });
+  queryClient.setQueryData(PRINT_SETUP.queryKey, changed);
 }
 
 // ---------------------------------------------------------------------------------------

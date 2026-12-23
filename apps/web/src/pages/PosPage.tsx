@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
-import { ApiError } from '@/lib/api';
+import { ApiError, failureText } from '@/lib/api';
 import { BarcodeScan } from '@/components/BarcodeScan';
 import { BatchPick } from '@/components/BatchPick';
 import { ConfirmPrompt } from '@/components/ConfirmPrompt';
@@ -47,6 +47,7 @@ import {
   SalesInvoiceStatus,
   SalesPaymentMode,
   type SalesInvoiceDetail,
+  type SalesInvoiceHeader,
   type SalesInvoiceSummary,
   type SalesLineInput,
 } from '@/lib/sales';
@@ -446,6 +447,19 @@ export function PosPage(): React.JSX.Element {
     setDialog(null);
   };
 
+  /** Opens a bill already made to be printed, or says why it cannot be. */
+  const reprint = useCallback(
+    async (id: string): Promise<void> => {
+      setError(null);
+      try {
+        setPrinting(await getSalesInvoice(id));
+      } catch (cause) {
+        setError(t('pos.printUnread', { reason: failureText(cause) }));
+      }
+    },
+    [t],
+  );
+
   /** The account the money lands in, for the way it was paid: one the firm still has. */
   const receivedInto = async (mode: number, method: string): Promise<string | null> => {
     const online = settings.onlinePaymentTypes.find((entry) => entry.name === method);
@@ -458,7 +472,7 @@ export function PosPage(): React.JSX.Element {
     });
   };
 
-  const pay = useMutation<SalesInvoiceDetail, ApiError>({
+  const pay = useMutation<SalesInvoiceHeader, ApiError>({
     mutationFn: async () => {
       if (!walkIn) throw new ApiError(422, 'Pos.NoCustomer', t('pos.noWalkIn'));
       const mode =
@@ -474,7 +488,7 @@ export function PosPage(): React.JSX.Element {
             ? onlineMethod
             : '';
 
-      const header = await createSalesInvoice({
+      return createSalesInvoice({
         date: today,
         customerLedgerId: walkIn.customerId,
         warehouseId,
@@ -490,28 +504,33 @@ export function PosPage(): React.JSX.Element {
         receivedIntoLedgerId: await receivedInto(mode, method),
         post: true,
       });
-      return getSalesInvoice(header.salesInvoiceId);
     },
     onSuccess: async (bill) => {
-      lastBill.current = bill.header.salesInvoiceId;
-      const total = moneyAlways(bill.header.total);
+      lastBill.current = bill.salesInvoiceId;
+      const total = moneyAlways(bill.total);
       clear();
       setNotice(
         payment === 'cash' && change > 0
           ? t('pos.paidWithChange', {
-              number: bill.header.number,
+              number: bill.number,
               total,
               change: moneyAlways(change),
             })
-          : t('pos.paid', { number: bill.header.number, total }),
+          : t('pos.paid', { number: bill.number, total }),
       );
-      if (settings.posAutoPrint && mayPrint) setPrinting(bill);
+      // Apart from the payment, which is made: were a bill that cannot be fetched to
+      // print to fail it, the goods would stay on the screen to be paid for again.
+      if (settings.posAutoPrint && mayPrint) void reprint(bill.salesInvoiceId);
       await queryClient.invalidateQueries({ queryKey: ['pos-status'] });
       await queryClient.invalidateQueries({ queryKey: ['pos-history'] });
       await queryClient.invalidateQueries({ queryKey: ['product-batches'] });
       await queryClient.invalidateQueries({ queryKey: ['serial-picker'] });
     },
-    onError: (failure) => setError(failure.detail || failure.code),
+    onError: (failure) => {
+      // The bill before this one was paid, not this one.
+      setNotice(null);
+      setError(failure.detail || failure.code);
+    },
   });
 
   const canPay =
@@ -534,10 +553,9 @@ export function PosPage(): React.JSX.Element {
     else pay.mutate();
   }, [canPay, pay, settings.posAskBeforeSave]);
 
-  const reprintLast = useCallback(async (): Promise<void> => {
-    if (!lastBill.current || !mayPrint) return;
-    setPrinting(await getSalesInvoice(lastBill.current));
-  }, [mayPrint]);
+  const reprintLast = useCallback((): void => {
+    if (lastBill.current && mayPrint) void reprint(lastBill.current);
+  }, [mayPrint, reprint]);
 
   // The counter's keys. Function keys only, so typing in a box is never taken.
   useEffect(() => {
@@ -548,7 +566,7 @@ export function PosPage(): React.JSX.Element {
         F4: () => scanBox.current?.querySelector<HTMLInputElement>('input')?.focus(),
         F7: hold,
         F8: () => setDialog('held'),
-        F9: () => void reprintLast(),
+        F9: reprintLast,
         F10: requestPay,
       };
       const run = handled[event.key];
@@ -613,7 +631,7 @@ export function PosPage(): React.JSX.Element {
             label={t('pos.reprint')}
             keyName="F9"
             disabled={!lastBill.current}
-            onClick={() => void reprintLast()}
+            onClick={reprintLast}
           />
         )}
         {shift && (
@@ -982,7 +1000,7 @@ export function PosPage(): React.JSX.Element {
                 {error}
               </p>
             )}
-            {notice && !error && (
+            {notice && (
               <p role="status" className="alert-success text-sm">
                 {notice}
               </p>
@@ -1097,9 +1115,9 @@ export function PosPage(): React.JSX.Element {
           who={who}
           onReprint={
             mayPrint
-              ? async (id) => {
+              ? (id) => {
                   setDialog(null);
-                  setPrinting(await getSalesInvoice(id));
+                  void reprint(id);
                 }
               : null
           }
@@ -1453,7 +1471,7 @@ function HistoryDialog({
   readonly date: string;
   readonly who: string | null;
   /** Absent for a cashier who may not print. */
-  readonly onReprint: ((id: string) => Promise<void>) | null;
+  readonly onReprint: ((id: string) => void) | null;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1526,7 +1544,7 @@ function HistoryDialog({
                     {onReprint && (
                       <button
                         type="button"
-                        onClick={() => void onReprint(bill.salesInvoiceId)}
+                        onClick={() => onReprint(bill.salesInvoiceId)}
                         className="btn-secondary btn-sm"
                       >
                         {t('pos.reprint')}

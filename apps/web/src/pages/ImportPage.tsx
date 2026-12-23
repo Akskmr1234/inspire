@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import { PageHeading } from '@/components/PageHeading';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { moneyAlways } from '@/lib/money';
-import { ApiError } from '@/lib/api';
+import { failureText, type ApiError } from '@/lib/api';
 import {
   PRODUCT_BATCH,
   STOCK_BATCH,
@@ -86,13 +86,6 @@ interface Options {
   readonly carry: boolean;
   readonly stock: boolean;
 }
-
-const errorText = (error: unknown): string =>
-  error instanceof ApiError
-    ? error.detail || error.code
-    : error instanceof Error
-      ? error.message
-      : String(error);
 
 /**
  * Brings a firm across from EasyRetail.
@@ -225,7 +218,7 @@ function FileSource({
               : t('importData.downloadExporter')}
           </button>
           {exporter.isError && (
-            <p className="field-message-error">{errorText(exporter.error)}</p>
+            <p className="field-message-error">{failureText(exporter.error)}</p>
           )}
         </li>
         <li>
@@ -353,7 +346,7 @@ function DatabaseSource({
 
       {read.isError && (
         <p role="alert" className="alert-error">
-          {errorText(read.error)}
+          {failureText(read.error)}
         </p>
       )}
 
@@ -467,7 +460,7 @@ function ImportRun({
           try {
             add(step, await send());
           } catch (failure) {
-            update(step, { status: 'failed', error: errorText(failure) });
+            update(step, { status: 'failed', error: failureText(failure) });
             return;
           }
         }

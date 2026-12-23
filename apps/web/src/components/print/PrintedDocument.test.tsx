@@ -85,12 +85,12 @@ it('writes the amount in the words of the language it is printed in', async () =
 
   await i18n.changeLanguage('ar');
   renderPage(<PrintedDocument document={NOTE} template={template} />);
-  screen.getByText('أربعة وستون و50/100 فقط QAR');
+  screen.getByText('أربعة وستون QAR و50/100 فقط');
 });
 
 it('writes both where it prints in both', () => {
   renderPage(<PrintedDocument document={NOTE} template={template} bilingual />);
 
   screen.getByText('QAR Sixty Four and 50/100 Only');
-  screen.getByText('أربعة وستون و50/100 فقط QAR');
+  screen.getByText('أربعة وستون QAR و50/100 فقط');
 });

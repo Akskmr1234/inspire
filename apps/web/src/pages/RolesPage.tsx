@@ -95,16 +95,18 @@ export function RolesPage(): React.JSX.Element {
       />
 
       {notice && (
-        <p className="alert-success flex items-center gap-3">
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="ms-auto text-xs font-medium underline underline-offset-2"
-          >
-            {t('common.dismiss')}
-          </button>
-        </p>
+        <div className="page-notice no-print">
+          <p role="status" className="alert-success flex items-center gap-3">
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="ms-auto text-xs font-medium underline underline-offset-2"
+            >
+              {t('common.dismiss')}
+            </button>
+          </p>
+        </div>
       )}
 
       {failure && (

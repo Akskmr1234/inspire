@@ -11,7 +11,7 @@ import {
   type MasterCopyChoice,
 } from '@/components/settings/CopyMastersFields';
 import { SettingsCard } from '@/components/settings/SettingsSections';
-import { ApiError, currentFirmId } from '@/lib/api';
+import { currentFirmId, failureText, type ApiError } from '@/lib/api';
 import {
   copyMasters,
   createFirm,
@@ -205,11 +205,6 @@ interface FirmSaved {
   readonly copyError?: string;
 }
 
-function errorText(cause: unknown): string {
-  if (cause instanceof ApiError) return cause.detail || cause.code;
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 /** Copying masters into a firm already made: to try again, or to bring more over later. */
 function CopyMastersDialog({
   firm,
@@ -254,7 +249,7 @@ function CopyMastersDialog({
 
       {copy.isError && (
         <p role="alert" className="alert-error">
-          {errorText(copy.error)}
+          {failureText(copy.error)}
         </p>
       )}
 
@@ -335,7 +330,7 @@ function FirmDialog({
         });
         return { saved, copy };
       } catch (cause) {
-        return { saved, copyError: errorText(cause) };
+        return { saved, copyError: failureText(cause) };
       }
     },
     onSuccess: (outcome) => onSaved(outcome, firm === null),

@@ -89,7 +89,7 @@ vi.mock('@/lib/grid', () => ({
 
 const { StockAdjustmentPage } = await import('@/pages/StockAdjustmentPage');
 const { StockOperationsPage } = await import('@/pages/StockOperationsPage');
-const { request } = await import('@/lib/api');
+const { ApiError, request } = await import('@/lib/api');
 
 beforeEach(() => {
   vi.mocked(request).mockClear();
@@ -131,6 +131,37 @@ it('says what a difference is worth before it posts', async () => {
   // It lands on the history, and the number opens the document.
   const number = await screen.findByRole('link', { name: 'PV/2026/0002' });
   expect(number.getAttribute('href')).toBe('/inventory/stock?open=pv2');
+});
+
+it('is not judged against stock that could not be read', async () => {
+  const user = userEvent.setup();
+  const answers = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(request).mockImplementation((path, options) =>
+    path.startsWith('/inventory/stock/valuation')
+      ? Promise.reject(new ApiError(0, 'Http.Unreachable', 'You are offline.'))
+      : answers(path, options),
+  );
+
+  try {
+    renderPage(<StockAdjustmentPage />, '/inventory/stock-adjustment');
+    expect((await screen.findByRole('alert')).textContent).toContain('You are offline.');
+
+    // Whatever is counted meanwhile waits: taken as none in stock, it would all be gain.
+    await user.click(await screen.findByRole('combobox', { name: 'Add a product' }));
+    await user.click(await screen.findByRole('option', { name: /A4 copier paper/ }));
+    await user.type(await screen.findByLabelText('Counted'), '9');
+    const review = screen.getByRole('button', { name: 'Review differences' });
+    expect(review.matches(':disabled')).toBe(true);
+
+    vi.mocked(request).mockImplementation(answers);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(review.matches(':disabled')).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Nine against the twelve there should be, not against none.
+    expect(screen.getByLabelText('Counted').closest('tr')?.textContent).toContain('-3');
+  } finally {
+    vi.mocked(request).mockImplementation(answers);
+  }
 });
 
 it('comes back to the history from the document its number opened', async () => {

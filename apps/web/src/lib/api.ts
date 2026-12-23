@@ -361,6 +361,12 @@ export function unanswered(cause: unknown): boolean {
   return cause instanceof ApiError && (cause.status === 0 || cause.status >= 500);
 }
 
+/** Why something failed, as a person is told. */
+export function failureText(cause: unknown): string {
+  if (cause instanceof ApiError) return cause.detail || cause.code;
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 /** What a failed answer means, by its status, where it says nothing for itself. */
 const FAILURE_WORDS: Readonly<Record<number, string>> = {
   400: 'failure.notUnderstood',
