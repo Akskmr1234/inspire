@@ -77,6 +77,14 @@ public sealed class InventoryMasterRepository : IInventoryMasterRepository
             warehouse => warehouse.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> IsBranchOfAsync(
+        FirmId firmId,
+        BranchId branchId,
+        CancellationToken cancellationToken = default) =>
+        _context.Branches.AnyAsync(
+            branch => branch.Id == branchId && branch.FirmId == firmId, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Warehouse?> FindDefaultWarehouseAsync(
         FirmId firmId,
         CancellationToken cancellationToken = default) =>
@@ -413,6 +421,7 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
     public async Task<IReadOnlyList<WarehouseSummary>> ReadWarehousesAsync(
         FirmId firmId,
         bool includeInactive,
+        bool everyBranch,
         CancellationToken cancellationToken = default)
     {
         await _context.Database.ExecuteSqlRawAsync(
@@ -426,9 +435,14 @@ public sealed class InventoryMasterReader : IInventoryMasterReader
             ],
             cancellationToken);
 
+        bool every = everyBranch || _context.ShowsEveryBranch;
+        IReadOnlyCollection<BranchId> shown = _context.BranchesShown;
+
         var warehouses = await _context.Warehouses
             .Where(warehouse =>
-                warehouse.FirmId == firmId && (includeInactive || warehouse.IsActive))
+                warehouse.FirmId == firmId
+                && (includeInactive || warehouse.IsActive)
+                && (every || warehouse.BranchId == null || shown.Contains(warehouse.BranchId.Value)))
             .GroupJoin(
                 _context.Branches,
                 warehouse => warehouse.BranchId,

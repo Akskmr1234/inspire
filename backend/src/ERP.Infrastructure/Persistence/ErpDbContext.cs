@@ -49,7 +49,7 @@ namespace ERP.Infrastructure.Persistence;
 /// thing a developer has to get right.
 /// </para>
 /// </remarks>
-public class ErpDbContext : DbContext
+public partial class ErpDbContext : DbContext
 {
     private readonly ITenantContext _tenantContext;
 
@@ -391,6 +391,7 @@ public class ErpDbContext : DbContext
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ErpDbContext).Assembly);
 
         ApplyGlobalQueryFilters(modelBuilder);
+        ApplyBranchFilters(modelBuilder);
         ApplySnakeCaseNames(modelBuilder);
     }
 
@@ -602,7 +603,9 @@ public class ErpDbContext : DbContext
                     : Expression.AndAlso(predicate, notDeleted);
             }
 
-            entityType.SetQueryFilter(Expression.Lambda(predicate!, entity));
+            // Named, as the branch filter beside it is: a query may set that one aside
+            // without ever touching this.
+            entityType.SetQueryFilter(TenantFilter, Expression.Lambda(predicate!, entity));
         }
     }
 

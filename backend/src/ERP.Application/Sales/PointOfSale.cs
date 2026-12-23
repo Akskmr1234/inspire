@@ -92,22 +92,36 @@ public interface IPosStore
     /// <returns>The shift, or null.</returns>
     Task<PosShift?> FindShiftAsync(PosShiftId id, CancellationToken cancellationToken = default);
 
-    /// <summary>How many shifts are still open on a day.</summary>
+    /// <summary>How many of a branch's shifts are still open on a day.</summary>
     /// <param name="firmId">The firm.</param>
+    /// <param name="branchId">The branch; null for every branch.</param>
     /// <param name="date">The day.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The count.</returns>
-    Task<int> CountOpenShiftsAsync(FirmId firmId, DateOnly date, CancellationToken cancellationToken = default);
+    Task<int> CountOpenShiftsAsync(
+        FirmId firmId,
+        BranchId? branchId,
+        DateOnly date,
+        CancellationToken cancellationToken = default);
 
-    /// <summary>A day's close, if it has been closed.</summary>
+    /// <summary>A branch's close of a day, if it has closed it.</summary>
     /// <param name="firmId">The firm.</param>
+    /// <param name="branchId">The branch; null for any.</param>
     /// <param name="date">The day.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The close, or null.</returns>
-    Task<PosDayClose?> FindDayCloseAsync(FirmId firmId, DateOnly date, CancellationToken cancellationToken = default);
+    /// <returns>
+    /// The close, or null. One that names no branch, from before days were closed branch by
+    /// branch, was every branch's.
+    /// </returns>
+    Task<PosDayClose?> FindDayCloseAsync(
+        FirmId firmId,
+        BranchId? branchId,
+        DateOnly date,
+        CancellationToken cancellationToken = default);
 
     /// <summary>What posted sales took, for a cashier over a time span or for a whole day.</summary>
     /// <param name="firmId">The firm.</param>
+    /// <param name="branchId">The branch that sold; null for every branch.</param>
     /// <param name="date">A whole trading day; null to go by the cashier and span.</param>
     /// <param name="userId">The cashier who entered them; null for everyone.</param>
     /// <param name="fromUtc">Entered at or after; null for no lower bound.</param>
@@ -116,6 +130,7 @@ public interface IPosStore
     /// <returns>The takings.</returns>
     Task<PosTakings> TakingsAsync(
         FirmId firmId,
+        BranchId? branchId,
         DateOnly? date,
         UserId? userId,
         DateTimeOffset? fromUtc,
@@ -183,7 +198,8 @@ public sealed class PosHandlers
 
         (FirmId firmId, DateOnly today) = scope.Value;
         PosShift? shift = await _store.FindOpenShiftAsync(firmId, _currentUser.UserId, cancellationToken);
-        PosDayClose? closed = await _store.FindDayCloseAsync(firmId, today, cancellationToken);
+        PosDayClose? closed = await _store.FindDayCloseAsync(
+            firmId, _tenantContext.BranchId, today, cancellationToken);
 
         return Result.Success(new PosStatusResponse(
             today,
@@ -217,7 +233,8 @@ public sealed class PosHandlers
 
         (FirmId firmId, DateOnly today) = scope.Value;
 
-        if (await _store.FindDayCloseAsync(firmId, today, cancellationToken) is not null)
+        if (await _store.FindDayCloseAsync(
+            firmId, _tenantContext.BranchId, today, cancellationToken) is not null)
         {
             return Result.Failure<PosShiftView>(Error.BusinessRule(
                 "Pos.DayClosed", "Today has been closed; no more shifts open on it."));
@@ -296,13 +313,15 @@ public sealed class PosHandlers
                 "Pos.DayInFuture", "A day that has not started cannot be closed."));
         }
 
-        if (await _store.FindDayCloseAsync(firmId, date, cancellationToken) is not null)
+        BranchId? branch = _tenantContext.BranchId;
+
+        if (await _store.FindDayCloseAsync(firmId, branch, date, cancellationToken) is not null)
         {
             return Result.Failure<PosDayView>(Error.Conflict(
                 "Pos.DayAlreadyClosed", "That day is already closed."));
         }
 
-        int open = await _store.CountOpenShiftsAsync(firmId, date, cancellationToken);
+        int open = await _store.CountOpenShiftsAsync(firmId, branch, date, cancellationToken);
 
         if (open > 0)
         {
@@ -311,7 +330,8 @@ public sealed class PosHandlers
                 $"{open} shift(s) are still open. Every cashier closes their shift before the day is closed."));
         }
 
-        PosTakings takings = await _store.TakingsAsync(firmId, date, null, null, null, cancellationToken);
+        PosTakings takings = await _store.TakingsAsync(
+            firmId, branch, date, null, null, null, cancellationToken);
         Result<PosDayClose> closed = PosDayClose.Close(
             _tenantContext.TenantId, firmId, date, _currentUser.UserId, takings, request.Notes, _clock.UtcNow);
 
@@ -331,13 +351,15 @@ public sealed class PosHandlers
 
     private async Task<PosDayView> DayAsync(FirmId firmId, DateOnly date, CancellationToken cancellationToken)
     {
-        PosDayClose? closed = await _store.FindDayCloseAsync(firmId, date, cancellationToken);
-        PosTakings takings = await _store.TakingsAsync(firmId, date, null, null, null, cancellationToken);
+        BranchId? branch = _tenantContext.BranchId;
+        PosDayClose? closed = await _store.FindDayCloseAsync(firmId, branch, date, cancellationToken);
+        PosTakings takings = await _store.TakingsAsync(
+            firmId, branch, date, null, null, null, cancellationToken);
 
         return new PosDayView(
             date,
             takings,
-            await _store.CountOpenShiftsAsync(firmId, date, cancellationToken),
+            await _store.CountOpenShiftsAsync(firmId, branch, date, cancellationToken),
             closed is not null,
             closed?.ClosedAtUtc,
             closed?.Notes);
@@ -346,7 +368,7 @@ public sealed class PosHandlers
     private async Task<PosShiftView> ViewAsync(PosShift shift, CancellationToken cancellationToken)
     {
         PosTakings takings = await _store.TakingsAsync(
-            shift.FirmId, null, shift.UserId, shift.OpenedAtUtc, shift.ClosedAtUtc, cancellationToken);
+            shift.FirmId, null, null, shift.UserId, shift.OpenedAtUtc, shift.ClosedAtUtc, cancellationToken);
 
         return new PosShiftView(
             shift.Id.Value,

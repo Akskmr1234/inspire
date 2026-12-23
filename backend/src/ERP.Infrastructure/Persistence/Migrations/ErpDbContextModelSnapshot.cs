@@ -2831,6 +2831,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -5536,6 +5540,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<DateOnly>("BusinessDate")
                         .HasColumnType("date")
                         .HasColumnName("business_date");
@@ -5608,9 +5616,9 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_pos_day_closes");
 
-                    b.HasIndex("FirmId", "BusinessDate")
+                    b.HasIndex("FirmId", "BusinessDate", "BranchId")
                         .IsUnique()
-                        .HasDatabaseName("ix_pos_day_closes_firm_date");
+                        .HasDatabaseName("ix_pos_day_closes_firm_date_branch");
 
                     b.ToTable("pos_day_closes", (string)null);
                 });
@@ -5620,6 +5628,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
 
                     b.Property<DateOnly>("BusinessDate")
                         .HasColumnType("date")
@@ -6606,6 +6618,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("alternate_mobile");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<string>("BrandName")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
@@ -6942,6 +6958,10 @@ namespace ERP.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
 
                     b.Property<int?>("Condition")
                         .HasColumnType("integer")

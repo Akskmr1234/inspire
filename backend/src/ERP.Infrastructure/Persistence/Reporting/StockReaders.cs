@@ -374,6 +374,7 @@ public sealed class StockDocumentReader : IStockDocumentReader
             .Where(invoice => invoice.DeliveryNoteId != null
                 && notes.Contains(invoice.DeliveryNoteId.Value)
                 && invoice.Status != Domain.Sales.SalesInvoiceStatus.Cancelled)
+            .AcrossBranches()
             .Select(invoice => new { Note = invoice.DeliveryNoteId!.Value, Id = invoice.Id.Value, invoice.Number })
             .ToListAsync(cancellationToken);
 
@@ -381,6 +382,7 @@ public sealed class StockDocumentReader : IStockDocumentReader
             .Where(invoice => invoice.ReceiptNoteId != null
                 && notes.Contains(invoice.ReceiptNoteId.Value)
                 && invoice.Status != Domain.Purchase.PurchaseInvoiceStatus.Cancelled)
+            .AcrossBranches()
             .Select(invoice => new { Note = invoice.ReceiptNoteId!.Value, Id = invoice.Id.Value, invoice.Number })
             .ToListAsync(cancellationToken);
 

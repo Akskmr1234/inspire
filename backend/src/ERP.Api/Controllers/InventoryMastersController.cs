@@ -249,6 +249,10 @@ public sealed class InventoryMastersController : ApiControllerBase
 
     /// <summary>Lists the warehouses.</summary>
     /// <param name="includeInactive">Whether to include withdrawn warehouses.</param>
+    /// <param name="everyBranch">
+    /// Whether to include the warehouses of branches the person does not work in, for the
+    /// other end of a transfer.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The warehouses, the default first, then by code.</returns>
     /// <response code="200">The warehouses.</response>
@@ -257,10 +261,11 @@ public sealed class InventoryMastersController : ApiControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetWarehousesAsync(
         [FromQuery] bool includeInactive,
+        [FromQuery] bool everyBranch,
         CancellationToken cancellationToken)
     {
         Result<IReadOnlyList<WarehouseSummary>> result = await _sender.Send(
-            new ListWarehousesQuery(includeInactive), cancellationToken);
+            new ListWarehousesQuery(includeInactive, everyBranch), cancellationToken);
 
         return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
     }
@@ -360,7 +365,7 @@ public sealed class InventoryMastersController : ApiControllerBase
 
         Result result = await _sender.Send(
             new UpdateMasterCommand(
-                kind, id, request.Name, request.NameArabic, request.Address, request.ParentId),
+                kind, id, request.Name, request.NameArabic, request.Address, request.ParentId, request.BranchId),
             cancellationToken);
 
         return result.IsSuccess ? NoContent() : Problem(result.Error);
@@ -462,7 +467,7 @@ public sealed record CreateBrandRequest(
 /// <summary>Adding a warehouse.</summary>
 /// <param name="Code">The code, unique within the firm; made from the name when left out.</param>
 /// <param name="Name">The warehouse name.</param>
-/// <param name="BranchId">The branch it belongs to, or null for a central store.</param>
+/// <param name="BranchId">The branch it belongs to, or null for one every branch shares.</param>
 /// <param name="NameArabic">The name in Arabic.</param>
 /// <param name="Address">Where it is.</param>
 public sealed record CreateWarehouseRequest(
@@ -477,11 +482,13 @@ public sealed record CreateWarehouseRequest(
 /// <param name="NameArabic">The same in Arabic.</param>
 /// <param name="Address">Where a warehouse is.</param>
 /// <param name="ParentId">The category a category sits beneath, or null for the top level.</param>
+/// <param name="BranchId">The branch a warehouse belongs to, or null for one every branch shares.</param>
 public sealed record UpdateMasterRequest(
     [property: JsonRequired] string Name,
     string? NameArabic = null,
     string? Address = null,
-    Guid? ParentId = null);
+    Guid? ParentId = null,
+    Guid? BranchId = null);
 
 /// <summary>Changing a unit of measurement.</summary>
 /// <param name="Name">The name.</param>

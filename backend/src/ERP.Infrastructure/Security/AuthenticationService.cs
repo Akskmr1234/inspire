@@ -825,11 +825,9 @@ public sealed partial class AuthenticationService : IAuthenticationService
             .Select(link => link.RoleId)
             .ToListAsync(cancellationToken);
 
-        await RoleLevels.GiveEveryBranchTheyAdministerAsync(
-            _context,
-            user,
-            RoleLevels.Of(held, await RoleLevels.ReadAsync(_context, cancellationToken)),
-            cancellationToken);
+        RoleLevel level = RoleLevels.Of(held, await RoleLevels.ReadAsync(_context, cancellationToken));
+
+        await RoleLevels.GiveEveryBranchTheyAdministerAsync(_context, user, level, cancellationToken);
 
         (string rawRefresh, string refreshHash) = _tokenService.CreateRefreshToken();
         TimeSpan lifetime = _tokenService.RefreshTokenLifetime;
@@ -854,7 +852,8 @@ public sealed partial class AuthenticationService : IAuthenticationService
             roleNames,
             user.MustChangePassword,
             refresh.FamilyId,
-            user.MustCompleteProfile));
+            user.MustCompleteProfile,
+            await RoleLevels.FirmsSeenWholeAsync(_context, user, level, cancellationToken)));
 
         return new AuthenticationResponse(
             accessToken.Value,

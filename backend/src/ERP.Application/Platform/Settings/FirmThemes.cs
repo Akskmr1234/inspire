@@ -365,7 +365,7 @@ public sealed record GetMyThemeQuery : IQuery<EffectiveTheme>;
 
 /// <summary>Replaces the current firm's themes.</summary>
 /// <param name="Themes">The themes, whole.</param>
-public sealed record SaveFirmThemesCommand(FirmThemes Themes) : ICommand;
+public sealed record SaveFirmThemesCommand(FirmThemes Themes) : ICommand, IWholeFirm;
 
 /// <summary>Validates <see cref="SaveFirmThemesCommand"/>.</summary>
 public sealed class SaveFirmThemesCommandValidator : AbstractValidator<SaveFirmThemesCommand>

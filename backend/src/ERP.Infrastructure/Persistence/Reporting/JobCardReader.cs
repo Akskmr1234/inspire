@@ -316,6 +316,7 @@ public sealed class JobCardReader : IJobCardReader
             ? []
             : (await _context.SalesInvoices
                 .Where(invoice => invoices.Contains(invoice.Id))
+                .AcrossBranches()
                 .Select(invoice => new { invoice.Id, invoice.Number, invoice.Status })
                 .ToListAsync(cancellationToken))
                 .ToDictionary(invoice => invoice.Id, invoice => (invoice.Number, invoice.Status));

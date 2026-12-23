@@ -167,6 +167,13 @@ public sealed class OutstandingBillsReader : IOutstandingBillsReader
             })
             .ToDictionaryAsync(row => row.LedgerId, row => row.Signed, cancellationToken);
 
+        foreach (SettlementBetweenBranches settlement in await SettlementsBetweenBranches.ReadAsync(
+            _context, firmId, ledgerId, asAt, cancellationToken))
+        {
+            posted[settlement.LedgerId] =
+                posted.GetValueOrDefault(settlement.LedgerId) + settlement.Difference;
+        }
+
         var ledgers = await parties
             .Select(ledger => new
             {

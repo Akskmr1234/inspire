@@ -15,9 +15,12 @@ namespace ERP.Application.Accounting.Reports;
 /// The reading half of the business's answer of 2026-08-10: a credit limit warns rather
 /// than blocks. Nothing here refuses anything - it says where the party stands, and the
 /// document that asks decides what to do with the answer.
+/// <para>
+/// The limit is the firm's, so it is held against what every branch has sold them.
+/// </para>
 /// </remarks>
 public sealed record GetCreditStatusQuery(Guid LedgerId, DateOnly? AsAt = null)
-    : IQuery<CreditStatus>;
+    : IQuery<CreditStatus>, IWholeFirm;
 
 /// <summary>Where a party stands against their credit limit.</summary>
 /// <param name="LedgerId">The party.</param>

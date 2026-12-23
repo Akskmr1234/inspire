@@ -2,6 +2,7 @@ using System.Reflection;
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
 using ERP.Application.Abstractions.Security;
+using ERP.Application.Abstractions.Tenancy;
 using ERP.Application.Platform.Settings;
 using ERP.SharedKernel.Results;
 using FluentValidation;
@@ -29,15 +30,18 @@ public static class DependencyInjection
 
             // Order matters and is the whole point of the pipeline. Logging wraps
             // everything so a failure is recorded whatever caused it; validation
-            // runs before the transaction so a malformed request never opens one.
+            // runs before the transaction so a malformed request never opens one, and
+            // neither does one for what belongs to a branch somebody does not work in.
             configuration.AddOpenBehavior(typeof(LoggingBehaviour<,>));
             configuration.AddOpenBehavior(typeof(ValidationBehaviour<,>));
+            configuration.AddOpenBehavior(typeof(BranchBehaviour<,>));
             configuration.AddOpenBehavior(typeof(MasterNameBehaviour<,>));
             configuration.AddOpenBehavior(typeof(TransactionBehaviour<,>));
         });
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
 
+        services.AddScoped<BranchGate>();
         services.AddScoped<IFirmPolicyReader, FirmPolicyReader>();
         services.AddScoped<IFirmThemeReader, FirmThemeReader>();
         services.AddScoped<IMasterCodes, MasterCodes>();

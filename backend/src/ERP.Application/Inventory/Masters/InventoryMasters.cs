@@ -88,9 +88,12 @@ public sealed record BrandSummary(
     bool IsActive,
     bool IsPrimary = false);
 
-/// <summary>Lists the warehouses.</summary>
+/// <summary>Lists the warehouses somebody may use: their branches', and those every branch shares.</summary>
 /// <param name="IncludeInactive">Whether to include warehouses withdrawn from use.</param>
-public sealed record ListWarehousesQuery(bool IncludeInactive = false)
+/// <param name="EveryBranch">
+/// Whether to list the other branches' too, for the other end of a transfer.
+/// </param>
+public sealed record ListWarehousesQuery(bool IncludeInactive = false, bool EveryBranch = false)
     : IQuery<IReadOnlyList<WarehouseSummary>>;
 
 /// <summary>A warehouse as a list shows it.</summary>
@@ -157,11 +160,13 @@ public interface IInventoryMasterReader
     /// <summary>Reads the warehouses.</summary>
     /// <param name="firmId">The firm.</param>
     /// <param name="includeInactive">Whether to include withdrawn warehouses.</param>
+    /// <param name="everyBranch">Whether to include those of branches not being shown.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The warehouses, the default first, then by code.</returns>
     Task<IReadOnlyList<WarehouseSummary>> ReadWarehousesAsync(
         FirmId firmId,
         bool includeInactive,
+        bool everyBranch,
         CancellationToken cancellationToken = default);
 }
 
@@ -279,7 +284,10 @@ public sealed record CreateBrandCommand(
 /// <summary>Adds a warehouse.</summary>
 /// <param name="Code">The code, unique within the firm; made from the name when left blank.</param>
 /// <param name="Name">The warehouse name.</param>
-/// <param name="BranchId">The branch it belongs to, or null for a central store.</param>
+/// <param name="BranchId">
+/// The branch it belongs to, or null for one every branch shares. Left out by somebody who
+/// works in some of the branches only, it is the one they are working in.
+/// </param>
 /// <param name="NameArabic">The name in Arabic.</param>
 /// <param name="Address">Where it is.</param>
 public sealed record CreateWarehouseCommand(
@@ -312,6 +320,10 @@ public sealed record SetDefaultWarehouseCommand(Guid WarehouseId) : ICommand;
 /// <param name="ParentId">
 /// The category a category sits beneath, or null for the top level. Ignored for the others.
 /// </param>
+/// <param name="BranchId">
+/// The branch a warehouse belongs to, or null for one every branch shares. Ignored for the
+/// others.
+/// </param>
 /// <remarks>
 /// The code is not among these, for the reason a customer's is not: it is what imports
 /// and a firm's own lists refer to the record by.
@@ -322,7 +334,8 @@ public sealed record UpdateMasterCommand(
     string Name,
     string? NameArabic = null,
     string? Address = null,
-    Guid? ParentId = null) : ICommand, INamesMaster
+    Guid? ParentId = null,
+    Guid? BranchId = null) : ICommand, INamesMaster
 {
     /// <inheritdoc />
     NamedMaster INamesMaster.Master => Kind switch
@@ -420,6 +433,11 @@ internal static class MasterContext
             : Result.Failure<FirmId>(Error.Forbidden(
                 "InventoryMaster.NoFirmSelected",
                 "A firm must be selected to work with inventory masters."));
+
+    /// <summary>The refusal to give a warehouse to a branch the firm does not have.</summary>
+    /// <returns>The error.</returns>
+    internal static Error NoSuchBranch() =>
+        Error.NotFound("Warehouse.BranchNotFound", "No such branch in the selected firm.");
 
     /// <summary>The refusal to change or withdraw a Primary record.</summary>
     /// <param name="kind">"category" or "brand".</param>

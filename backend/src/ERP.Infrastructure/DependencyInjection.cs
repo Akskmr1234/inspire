@@ -175,6 +175,7 @@ public static class DependencyInjection
         services.AddScoped<IPurchaseOrderReader, PurchaseOrderReader>();
         services.AddScoped<IStockDocumentReader, StockDocumentReader>();
         services.AddScoped<IDocumentKindReader, DocumentKindReader>();
+        services.AddScoped<IRecordBranchReader, RecordBranchReader>();
         services.AddScoped<IStockTransferReader, StockTransferReader>();
         services.AddScoped<IStockHistoryReader, StockHistoryReader>();
         services.AddScoped<IBillOfMaterialsReader, BillOfMaterialsReader>();
@@ -198,7 +199,7 @@ public static class DependencyInjection
         services.AddSingleton<StoredTotalsBackfill>();
         services.AddHostedService(sp => sp.GetRequiredService<StoredTotalsBackfill>());
         services.AddScoped<VoucherSourceInterceptor>();
-        services.AddSingleton<StockRowBranchInterceptor>();
+        services.AddSingleton<BranchStampInterceptor>();
         services.AddScoped<AuditingInterceptor>();
         services.AddScoped<TenantConnectionInterceptor>();
 
@@ -269,7 +270,7 @@ public static class DependencyInjection
             options.AddInterceptors(
                 serviceProvider.GetRequiredService<StoredTotalsInterceptor>(),
                 serviceProvider.GetRequiredService<VoucherSourceInterceptor>(),
-                serviceProvider.GetRequiredService<StockRowBranchInterceptor>(),
+                serviceProvider.GetRequiredService<BranchStampInterceptor>(),
                 serviceProvider.GetRequiredService<AuditingInterceptor>(),
                 serviceProvider.GetRequiredService<AuditTrailInterceptor>(),
                 serviceProvider.GetRequiredService<TenantConnectionInterceptor>());

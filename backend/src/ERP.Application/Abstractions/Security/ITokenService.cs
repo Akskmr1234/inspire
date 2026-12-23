@@ -60,6 +60,10 @@ public interface ITokenService
 /// Whether the client must ask the user for their email address and name before
 /// anything else.
 /// </param>
+/// <param name="WholeFirmIds">
+/// The firms whose every branch is the user's to see; in the others they are held to
+/// <paramref name="BranchIds"/>.
+/// </param>
 public sealed record AccessTokenRequest(
     UserId UserId,
     TenantId TenantId,
@@ -71,7 +75,8 @@ public sealed record AccessTokenRequest(
     IReadOnlyCollection<string> Roles,
     bool MustChangePassword,
     Guid? SessionId = null,
-    bool MustCompleteProfile = false);
+    bool MustCompleteProfile = false,
+    IReadOnlyCollection<FirmId>? WholeFirmIds = null);
 
 /// <summary>A signed access token and its expiry.</summary>
 /// <param name="Value">The encoded JWT.</param>

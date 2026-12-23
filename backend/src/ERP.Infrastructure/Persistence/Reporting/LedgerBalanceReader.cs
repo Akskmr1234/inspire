@@ -56,6 +56,9 @@ public sealed class LedgerBalanceReader : ILedgerBalanceReader
             ? opening.OpeningBalance
             : -opening.OpeningBalance;
 
-        return stored + postings;
+        List<SettlementBetweenBranches> settlements = await SettlementsBetweenBranches.ReadAsync(
+            _context, firmId, ledgerId, asAt, cancellationToken);
+
+        return stored + postings + settlements.Sum(settlement => settlement.Difference);
     }
 }

@@ -85,4 +85,44 @@ internal static class RoleLevels
 
         return user.FirmAccess.Count != before;
     }
+
+    /// <summary>
+    /// The firms a user sees the whole of: every firm they work in for those who administer
+    /// the company or its firms, and for anybody else those they work in without a branch
+    /// being named, or whose every open branch is theirs. In the rest they are shown only
+    /// their own branches' documents.
+    /// </summary>
+    /// <param name="context">The configuration database.</param>
+    /// <param name="user">The user, with their firm access loaded.</param>
+    /// <param name="level">Their level.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The firms.</returns>
+    public static async Task<IReadOnlyCollection<FirmId>> FirmsSeenWholeAsync(
+        ConfigurationDbContext context,
+        User user,
+        RoleLevel level,
+        CancellationToken cancellationToken)
+    {
+        ILookup<FirmId, BranchId?> theirs = user.FirmAccess.ToLookup(access => access.FirmId, access => access.BranchId);
+
+        if (level <= RoleLevel.Firm)
+        {
+            return [.. theirs.Select(firm => firm.Key)];
+        }
+
+        List<FirmId> worked = [.. theirs.Select(firm => firm.Key)];
+        List<Firm> firms = await context.Firms
+            .AsNoTracking()
+            .Include(firm => firm.Branches)
+            .Where(firm => worked.Contains(firm.Id))
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. firms
+                .Where(firm => theirs[firm.Id].Contains(null)
+                    || firm.Branches.Where(branch => branch.IsActive).All(branch => theirs[firm.Id].Contains(branch.Id)))
+                .Select(firm => firm.Id),
+        ];
+    }
 }

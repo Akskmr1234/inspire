@@ -95,6 +95,16 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
             openingBalance = storedOpening + priorPostings;
         }
 
+        // What was paid between the branches somebody is held to and the others, against a
+        // party's bills. The list of what moved cash is of vouchers, not of an account.
+        List<SettlementBetweenBranches> settlements = cashOnly
+            ? []
+            : await SettlementsBetweenBranches.ReadAsync(_context, firmId, ledgerId, to, cancellationToken);
+
+        openingBalance += settlements
+            .Where(settlement => settlement.Date < from)
+            .Sum(settlement => settlement.Difference);
+
         IQueryable<Voucher> vouchers = _context.Vouchers.Where(v =>
             v.FirmId == firmId
             && v.Status == VoucherStatus.Posted
@@ -152,7 +162,13 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
         // to a single uuid column, so reaching into .Value inside an expression asks
         // EF Core to navigate inside a scalar and fails to translate - the same trap
         // documented on ErpDbContext.CurrentTenant.
-        List<VoucherId> voucherIds = [.. postings.Select(p => p.Id).Distinct()];
+        List<SettlementBetweenBranches> within = settlements.FindAll(settlement => settlement.Date >= from);
+        List<VoucherId> voucherIds =
+        [
+            .. postings.Select(p => p.Id)
+                .Concat(within.Select(settlement => settlement.VoucherId))
+                .Distinct(),
+        ];
 
         var contras = await _context.VoucherLines
             .Where(line => voucherIds.Contains(line.VoucherId) && line.LedgerId != ledgerId)
@@ -172,19 +188,37 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
             .GroupBy(c => c.VoucherId)
             .ToDictionary(g => g.Key, g => g.Select(c => (c.Side, c.Name)).ToList());
 
+        // Only the opposite side counts as a contra. On a multi-line voucher the same-side
+        // entries are siblings, not the counterpart, and listing them would make the
+        // particulars column misleading.
+        IReadOnlyList<string> ContrasOf(VoucherId voucher, EntrySide side) =>
+            contrasByVoucher.TryGetValue(voucher, out var all)
+                ? [.. all.Where(c => c.Side != side).Select(c => c.Name).Distinct()]
+                : [];
+
+        // What of each payment settled another branch's bill, which is that branch's to show.
+        Dictionary<(VoucherId Voucher, EntrySide Side), decimal> elsewhere = within
+            .Where(settlement => settlement.IsPaidHere)
+            .GroupBy(settlement => (settlement.VoucherId, settlement.Side))
+            .ToDictionary(group => group.Key, group => group.Sum(settlement => settlement.Amount));
+
         List<LedgerPosting> result = new(postings.Count);
 
         foreach (var posting in postings)
         {
-            // Only the opposite side counts as a contra. On a multi-line voucher the
-            // same-side entries are siblings, not the counterpart, and listing them
-            // would make the particulars column misleading.
-            IReadOnlyList<string> contraNames =
-                contrasByVoucher.TryGetValue(posting.Id, out var all)
-                    ? [.. all.Where(c => c.Side != posting.Side)
-                             .Select(c => c.Name)
-                             .Distinct()]
-                    : [];
+            decimal amount = posting.Amount;
+
+            if (elsewhere.TryGetValue((posting.Id, posting.Side), out decimal settled) && settled > 0m)
+            {
+                decimal taken = Math.Min(settled, amount);
+                elsewhere[(posting.Id, posting.Side)] = settled - taken;
+                amount -= taken;
+
+                if (amount == 0m)
+                {
+                    continue;
+                }
+            }
 
             result.Add(new LedgerPosting(
                 posting.Date,
@@ -193,10 +227,27 @@ public sealed class LedgerStatementReader : ILedgerStatementReader
                 posting.Type,
                 posting.ReferenceNumber,
                 posting.LineNarration ?? posting.VoucherNarration,
-                contraNames,
+                ContrasOf(posting.Id, posting.Side),
                 posting.Side,
-                posting.Amount));
+                amount));
         }
+
+        IEnumerable<LedgerPosting> paidElsewhere = within
+            .Where(settlement => !settlement.IsPaidHere)
+            .GroupBy(settlement => (settlement.VoucherId, settlement.Side))
+            .Select(group => new LedgerPosting(
+                group.First().Date,
+                group.Key.VoucherId.Value,
+                group.First().VoucherNumber,
+                group.First().VoucherType,
+                group.First().ReferenceNumber,
+                group.First().Narration,
+                ContrasOf(group.Key.VoucherId, group.Key.Side),
+                group.Key.Side,
+                group.Sum(settlement => settlement.Amount)));
+
+        // Sorted again only by date, so the rows already in order keep it.
+        result = [.. result.Concat(paidElsewhere).OrderBy(posting => posting.Date)];
 
         return new LedgerStatementData(
             ledger.Code,

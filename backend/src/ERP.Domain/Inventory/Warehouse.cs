@@ -222,6 +222,22 @@ public sealed class Warehouse : AggregateRoot<WarehouseId>, IFirmScoped, IAudita
         return Result.Success();
     }
 
+    /// <summary>Gives the warehouse to a branch, or to every branch of the firm.</summary>
+    /// <param name="branchId">The branch, or <see langword="null"/> for one they all share.</param>
+    /// <returns>Success, or the reason it was refused.</returns>
+    public Result AssignTo(BranchId? branchId)
+    {
+        if (IsTransit && branchId is not null)
+        {
+            return Result.Failure(Error.BusinessRule(
+                "Warehouse.TransitBelongsToNoBranch",
+                "Goods in transit are between branches and belong to none of them."));
+        }
+
+        BranchId = branchId;
+        return Result.Success();
+    }
+
     /// <summary>Makes this the warehouse new documents default to.</summary>
     /// <returns>Success, or the reason it was refused.</returns>
     /// <remarks>

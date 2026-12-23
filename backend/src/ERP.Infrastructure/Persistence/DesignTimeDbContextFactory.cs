@@ -61,13 +61,23 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<Erp
 
         public BranchId? BranchId => null;
 
+        public IReadOnlyCollection<BranchId>? Branches => null;
+
+        public IReadOnlyCollection<BranchId>? Showing => null;
+
         public bool IsResolved => false;
 
         public IDisposable BeginScope(
             TenantId tenantId,
             FirmId? firmId = null,
-            BranchId? branchId = null) =>
-            throw new NotSupportedException(
-                "Tenant scopes cannot be established at design time.");
+            BranchId? branchId = null,
+            IReadOnlyCollection<BranchId>? branches = null) => throw NoScopes();
+
+        public IDisposable InBranch(BranchId branchId) => throw NoScopes();
+
+        public IDisposable Show(IReadOnlyCollection<BranchId>? branches) => throw NoScopes();
+
+        private static NotSupportedException NoScopes() =>
+            new("Tenant scopes cannot be established at design time.");
     }
 }

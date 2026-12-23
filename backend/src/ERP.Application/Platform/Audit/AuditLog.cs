@@ -148,6 +148,11 @@ public sealed class AuditLogHandlers
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure<AuditLogPage>(CoversTheFirm());
+        }
+
         ListAuditLogQuery bounded = request with
         {
             Page = Math.Max(1, request.Page),
@@ -162,7 +167,9 @@ public sealed class AuditLogHandlers
     public async Task<Result<AuditLogFilters>> Handle(
         GetAuditLogFiltersQuery request,
         CancellationToken cancellationToken) =>
-        Result.Success(await _reader.FiltersAsync(_tenantContext.TenantId, cancellationToken));
+        _tenantContext.Branches is null
+            ? Result.Success(await _reader.FiltersAsync(_tenantContext.TenantId, cancellationToken))
+            : Result.Failure<AuditLogFilters>(CoversTheFirm());
 
     /// <inheritdoc />
     public async Task<Result<IReadOnlyDictionary<Guid, string>>> Handle(
@@ -170,6 +177,11 @@ public sealed class AuditLogHandlers
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure<IReadOnlyDictionary<Guid, string>>(CoversTheFirm());
+        }
 
         IReadOnlyDictionary<Guid, string>? names = await _reader.NamesAsync(
             _tenantContext.TenantId, _tenantContext.FirmId, request.EntryId, cancellationToken);
@@ -180,4 +192,7 @@ public sealed class AuditLogHandlers
                 "The audit log has no such entry."))
             : Result.Success(names);
     }
+
+    /// <summary>An entry says what was changed and not in which branch, so nothing can hold it to some.</summary>
+    private static Error CoversTheFirm() => BranchErrors.WholeFirmOnly("The audit log");
 }
