@@ -46,13 +46,18 @@ vi.mock('@/lib/api', async () => {
           { id: 'mall', code: 'MALL', name: 'Mall store', isDefault: false },
         ].map((entry) => ({ ...entry, isActive: true, address: null, branchId: null }));
       }
+      if (path.startsWith('/accounting/vouchers')) {
+        return { vouchers: [], voucherCount: 0, totalBaseAmount: 0 };
+      }
       return fixtureFor(path) ?? [];
     }),
   };
 });
 
 const { InventorySettings } = await import('@/components/settings/SettingsSections');
+const { ServiceSalesPage } = await import('@/pages/ServiceSalesPage');
 const { StockEntry } = await import('@/pages/StockOperationsPage');
+const { ReceiptListPage } = await import('@/pages/VoucherListPage');
 
 const before = useSettings.getState();
 
@@ -112,6 +117,16 @@ describe('a report', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByText(/Town/)).toBeNull();
   });
+});
+
+it.each([
+  ['receipts', <ReceiptListPage key="r" />],
+  ['service sales', <ServiceSalesPage key="s" />],
+])('the list of %s names the branches it covers too', async (_list, page) => {
+  whole = false;
+  renderPage(page);
+
+  expect(await screen.findByText('Town, Mall')).toBeTruthy();
 });
 
 describe('the warehouse a branch starts with', () => {

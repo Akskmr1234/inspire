@@ -11,6 +11,7 @@ import { VoucherLink, VoucherReference } from '@/components/VoucherView';
 import { LoadFailed } from '@/components/LoadFailed';
 import type { ApiError } from '@/lib/api';
 import { moneyAlways as money } from '@/lib/money';
+import { useBranchesSeen } from '@/lib/myFirm';
 import {
   isOpenToChange,
   KIND_PATH,
@@ -73,6 +74,7 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
   const queryClient = useQueryClient();
   const can = useSession((s) => s.can);
   const [params, setParams] = useSearchParams();
+  const branches = useBranchesSeen();
   const words = WORDS[kind];
 
   const [from, setFrom] = useState(startOfMonth());
@@ -207,7 +209,7 @@ function VoucherListPage({ kind }: { readonly kind: VoucherKind }): React.JSX.El
 
   return (
     <section className="page">
-      <PageHeading title={t(words.title)} />
+      <PageHeading title={t(words.title)} subtitle={branches ?? undefined} />
 
       {saved !== null && (
         <p className="alert-success flex flex-wrap items-center gap-x-3 gap-y-1">

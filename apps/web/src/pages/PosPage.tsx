@@ -25,6 +25,7 @@ import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { lineAmounts, moneyAlways } from '@/lib/money';
 import { useWorkingBranch } from '@/lib/myFirm';
 import { useBookCurrency } from '@/lib/bookCurrency';
+import { useOnHand } from '@/lib/onHand';
 import { fetchProductThumbnails } from '@/lib/photos';
 import {
   closePosDay,
@@ -180,6 +181,7 @@ export function PosPage(): React.JSX.Element {
   const startingId = useStartingGodown(warehouses.data ?? []);
   const warehouseId =
     startingId || warehouses.data?.find((warehouse) => !warehouse.isTransit)?.id || '';
+  const onHand = useOnHand(warehouseId, warehouseId !== '');
 
   const shift = status.data?.shift ?? null;
   const today = status.data?.today ?? currentDay();
@@ -522,6 +524,8 @@ export function PosPage(): React.JSX.Element {
       // Apart from the payment, which is made: were a bill that cannot be fetched to
       // print to fail it, the goods would stay on the screen to be paid for again.
       if (settings.posAutoPrint && mayPrint) void reprint(bill.salesInvoiceId);
+      // What is left on the shelf is not waited for: the next bill can be started already.
+      void queryClient.invalidateQueries({ queryKey: ['stock-valuation'] });
       await queryClient.invalidateQueries({ queryKey: ['pos-status'] });
       await queryClient.invalidateQueries({ queryKey: ['pos-history'] });
       await queryClient.invalidateQueries({ queryKey: ['product-batches'] });
@@ -721,6 +725,7 @@ export function PosPage(): React.JSX.Element {
                 quantitiesInCart={
                   new Map(lines.map((line) => [line.productId, line.quantity]))
                 }
+                onHand={onHand}
                 thumbnails={thumbnails.data ?? {}}
                 className="min-h-[20rem] flex-1"
               />
