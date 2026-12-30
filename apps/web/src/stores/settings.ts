@@ -73,6 +73,17 @@ export type MasterForm = (typeof MASTER_FORMS)[number];
 /** The field a new record's form starts on. */
 export type MasterCursor = 'code' | 'name';
 
+/** What a person chooses files for, each of which may have a largest size of its own. */
+export const UPLOAD_PLACES = [
+  'productPhotos',
+  'partyPhotos',
+  'returnPhotos',
+  'logos',
+  'countSheets',
+  'importFiles',
+] as const;
+export type UploadPlace = (typeof UPLOAD_PLACES)[number];
+
 export interface AppSettings {
   /**
    * Whether an Arabic name is filled in automatically from the English one.
@@ -262,6 +273,10 @@ export interface AppSettings {
    * Description (the name). A form not listed starts on its Code.
    */
   readonly masterCursor: Readonly<Partial<Record<MasterForm, MasterCursor>>>;
+  /** The largest file anybody may choose, in megabytes, wherever one is asked for. */
+  readonly maxUploadSize: number;
+  /** The largest for one purpose, in megabytes, where it is not the same as for the rest. */
+  readonly maxUploadSizeFor: Readonly<Partial<Record<UploadPlace, number>>>;
   /**
    * Whether the firm charges tax at all. Off, every tax field and column - the tax
    * mode, the rate on a line, the tax on a bill, the tax rate on a product - stays out
@@ -389,10 +404,14 @@ export const GST_RATES: readonly number[] = [0, 0.25, 3, 5, 12, 18, 28, 40];
 /** The Gulf's VAT rates. Two, and one of them is zero. */
 export const VAT_RATES: readonly number[] = [0, 5];
 
-const DEFAULTS: AppSettings = {
+/** How each setting begins, until a firm chooses. */
+export const DEFAULTS: AppSettings = {
   autoTranslateArabic: false,
   showFirmNameInMenu: false,
   masterCursor: {},
+  // Above what a phone's camera makes. A firm's whole books come in one file, a larger one.
+  maxUploadSize: 20,
+  maxUploadSizeFor: { importFiles: 100 },
   translationApiKey: '',
   taxRegime: TaxRegime.gccVat,
   taxEnabled: true,

@@ -1548,6 +1548,7 @@ const en = {
       fillBillsOnReceipts: 'Receipts: fill selected bills',
       fixedChargeSetups: 'No other ledgers added on',
       hiddenChargeSetups: 'Additional ledgers hidden on',
+      maxUploadSize: 'Maximum file upload size (MB)',
     },
     lists: {
       lines: 'Lines',
@@ -3104,6 +3105,23 @@ const en = {
     percentageInvalid: '0–100 only.',
     duplicate: 'Already used by {{name}}.',
     none: 'No tax rate',
+  },
+  uploads: {
+    title: 'Maximum file upload size',
+    everyModule: 'Every module',
+    places: {
+      productPhotos: 'Product photos',
+      partyPhotos: 'Customer and employee photos',
+      returnPhotos: 'Photos on returns (RMA)',
+      logos: 'Logos',
+      countSheets: 'Stock count sheets',
+      importFiles: 'Import data files',
+    },
+    unit: 'MB',
+    same: 'Same ({{size}})',
+    outOfRange: 'Enter a size from {{least}} to {{most}} MB.',
+    upTo: 'Up to {{size}} MB',
+    tooLarge: '{{name}} is {{size}} MB. The largest file allowed here is {{limit}} MB.',
   },
   photos: {
     title: 'Photos',
@@ -5835,6 +5853,7 @@ const ar = {
       fillBillsOnReceipts: 'المقبوضات: تعبئة الفواتير المحددة',
       fixedChargeSetups: 'بدون إضافة حسابات أخرى في',
       hiddenChargeSetups: 'الحسابات الإضافية مخفية في',
+      maxUploadSize: 'الحد الأقصى لحجم الملفات المرفوعة (ميغابايت)',
     },
     lists: {
       lines: 'السطور',
@@ -7385,6 +7404,24 @@ const ar = {
     percentageInvalid: '0–100 فقط.',
     duplicate: 'مستخدمة في {{name}}.',
     none: 'بدون ضريبة',
+  },
+  uploads: {
+    title: 'الحد الأقصى لحجم الملفات المرفوعة',
+    everyModule: 'كل الأقسام',
+    places: {
+      productPhotos: 'صور الأصناف',
+      partyPhotos: 'صور العملاء والموظفين',
+      returnPhotos: 'صور المرتجعات (RMA)',
+      logos: 'الشعارات',
+      countSheets: 'كشوف جرد المخزون',
+      importFiles: 'ملفات استيراد البيانات',
+    },
+    unit: 'ميغابايت',
+    same: 'نفسه ({{size}})',
+    outOfRange: 'أدخل حجماً من {{least}} إلى {{most}} ميغابايت.',
+    upTo: 'حتى {{size}} ميغابايت',
+    tooLarge:
+      'حجم {{name}} يبلغ {{size}} ميغابايت. أكبر ملف مسموح به هنا {{limit}} ميغابايت.',
   },
   photos: {
     title: 'الصور',

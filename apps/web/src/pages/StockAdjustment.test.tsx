@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import '@/i18n';
+import { fileOf } from '@/test/files';
 import { fixtureFor } from '@/test/fixtures';
 import { renderPage } from '@/test/renderPage';
 
@@ -131,6 +132,19 @@ it('says what a difference is worth before it posts', async () => {
   // It lands on the history, and the number opens the document.
   const number = await screen.findByRole('link', { name: 'PV/2026/0002' });
   expect(number.getAttribute('href')).toBe('/inventory/stock?open=pv2');
+});
+
+it('reads no count sheet larger than the firm allows', async () => {
+  const user = userEvent.setup();
+  renderPage(<StockAdjustmentPage />, '/inventory/stock-adjustment');
+  await screen.findByText(/A4 copier paper/);
+
+  const sheet = document.querySelector<HTMLInputElement>('input[type=file]')!;
+  await user.upload(sheet, fileOf('count.csv', 22.5, 'text/csv'));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'count.csv is 22.5 MB. The largest file allowed here is 20 MB.',
+  );
 });
 
 it('is not judged against stock that could not be read', async () => {

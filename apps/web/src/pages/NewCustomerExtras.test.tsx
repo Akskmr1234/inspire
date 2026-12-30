@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
+import { fileOf } from '@/test/files';
 import { fixtureFor } from '@/test/fixtures';
 import { setMatchingMedia } from '@/test/setup';
 import { renderPage } from '@/test/renderPage';
@@ -105,6 +106,21 @@ afterEach(() => {
 });
 
 describe('a new customer', () => {
+  it('has no photo larger than the firm allows', async () => {
+    const user = userEvent.setup();
+    const dialog = await typeOne(user);
+
+    const photo = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+    await user.upload(photo, fileOf('owner.jpg', 20.5, 'image/jpeg'));
+
+    expect(
+      within(dialog).getByText(
+        'owner.jpg is 20.5 MB. The largest file allowed here is 20 MB.',
+      ),
+    ).toBeTruthy();
+    expect(dialog.querySelector('img')).toBeNull();
+  });
+
   it('is added once, though how their documents print was refused', async () => {
     const user = userEvent.setup();
     refuse.print = true;

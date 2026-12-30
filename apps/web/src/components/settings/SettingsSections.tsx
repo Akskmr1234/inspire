@@ -18,6 +18,7 @@ import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
+import { UploadSizes } from '@/components/settings/UploadSizes';
 import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
 import { currentBranchId, currentFirmId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
@@ -452,6 +453,9 @@ export function GeneralSettings(): React.JSX.Element {
           onChange={(allowSaveDraft) => settings.update({ allowSaveDraft })}
         />
         <PolicySettings only={['editsRequireApproval']} />
+      </SettingsCard>
+      <SettingsCard title={t('uploads.title')}>
+        <UploadSizes />
       </SettingsCard>
     </Cards>
   );

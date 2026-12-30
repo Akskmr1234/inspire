@@ -145,6 +145,7 @@ function EmployeePhotos({
         {t('photos.title')}
       </h3>
       <PhotoSlots
+        place="partyPhotos"
         queryKey={['ledger-photos', ledgerId]}
         load={() => getLedgerPhotos(ledgerId)}
         save={(slot, content) => setLedgerPhoto(ledgerId, slot, content)}

@@ -36,6 +36,7 @@ import { useSession } from '@/stores/session';
 import { Alert, StockOperationsPage } from '@/pages/StockOperationsPage';
 import { today as currentDay } from '@/lib/dates';
 import { quantityText } from '@/lib/quantity';
+import { useUploadLimit } from '@/lib/uploads';
 import { useSearchParams } from 'react-router-dom';
 
 /** How many rows the count grid draws at once. A shop's whole master would be thousands. */
@@ -124,6 +125,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   const seesCost = useSeesCost();
   const godownsOn = useGodownsOn();
   const fileInput = useRef<HTMLInputElement>(null);
+  const sheetLimit = useUploadLimit('countSheets');
   const thumbnails = useProductThumbnails();
 
   const today = currentDay();
@@ -416,10 +418,12 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
 
   const onFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
-    setProblem(null);
+
+    const refusal = sheetLimit.refusal(file);
+    setProblem(refusal);
 
     try {
-      applySheet(await readSpreadsheet(file));
+      if (refusal === null) applySheet(await readSpreadsheet(file));
     } catch {
       setProblem(t('adjustment.unreadable'));
     } finally {
@@ -578,6 +582,7 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
+          title={sheetLimit.note}
           className="btn-secondary max-sm:flex-1 max-sm:whitespace-nowrap"
         >
           {t('adjustment.uploadSheet')}

@@ -28,6 +28,7 @@ import { invoiceChoice, postedPurchases, postedSales } from '@/lib/loadFrom';
 import {
   addRmaPhoto,
   createRma,
+  EVIDENCE,
   getRma,
   getRmaPhoto,
   inspectRma,
@@ -38,7 +39,6 @@ import {
   RmaCondition,
   RmaDirection,
   RmaStatus,
-  shrinkEvidence,
   stepRma,
   updateRma,
   type RmaDetail,
@@ -46,7 +46,9 @@ import {
   type RmaStep,
   type RmaSummary,
 } from '@/lib/rmas';
+import { shrinkPicture } from '@/lib/photos';
 import { listSuppliers, type SupplierSummary } from '@/lib/suppliers';
+import { useUploadLimit } from '@/lib/uploads';
 import { useSession } from '@/stores/session';
 import { Alert, Labelled } from '@/pages/StockOperationsPage';
 import { usePartyOption } from '@/lib/partyLabel';
@@ -1295,19 +1297,26 @@ function Photos({
 }: {
   readonly rma: RmaDetail;
   readonly editable: boolean;
-  readonly onError: (message: string) => void;
+  /** What went wrong, or null once something else is tried. */
+  readonly onError: (message: string | null) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
   const [large, setLarge] = useState<string | null>(null);
+  const limit = useUploadLimit('returnPhotos');
 
   const add = async (file: File | undefined): Promise<void> => {
     if (!file) return;
+
+    const refusal = limit.refusal(file);
+    onError(refusal);
+    if (refusal !== null) return;
+
     setBusy(true);
     try {
-      const content = await shrinkEvidence(file);
+      const content = await shrinkPicture(file, EVIDENCE);
       await addRmaPhoto(rma.summary.id, content, blank(caption));
       setCaption('');
       await queryClient.invalidateQueries({ queryKey: ['rma', rma.summary.id] });
@@ -1320,6 +1329,7 @@ function Photos({
   };
 
   const remove = async (photoId: string): Promise<void> => {
+    onError(null);
     try {
       await removeRmaPhoto(rma.summary.id, photoId);
       await queryClient.invalidateQueries({ queryKey: ['rma', rma.summary.id] });
@@ -1368,6 +1378,7 @@ function Photos({
                 }}
               />
             </label>
+            <span className="ms-2 text-xs text-ink-muted">{limit.note}</span>
           </div>
         </div>
       )}

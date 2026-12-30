@@ -371,10 +371,34 @@ describe('settings in the audit log', () => {
     ]);
     expect(auditSummary(changed, i18n.t)).toHaveLength(5);
 
-    // What an update of the program brought, switched off, is nobody's change.
-    const brought = settings('preferences', { a: 1 }, { a: 1, newThing: false, b: '' });
+    // What an update of the program brought, as it begins, is nobody's change.
+    const brought = settings(
+      'preferences',
+      { a: 1 },
+      {
+        a: 1,
+        newThing: false,
+        b: '',
+        maxUploadSize: 20,
+        'maxUploadSizeFor.importFiles': 100,
+      },
+    );
     expect(said(read(brought))).toEqual([]);
     expect(auditSummary(brought, i18n.t)).toEqual([]);
+  });
+
+  it('says for which files the largest size changed', () => {
+    const changed = settings(
+      'preferences',
+      { maxUploadSize: 20, 'maxUploadSizeFor.importFiles': 100 },
+      { maxUploadSize: 5, 'maxUploadSizeFor.productPhotos': 2 },
+    );
+
+    expect(said(read(changed))).toEqual([
+      'Maximum file upload size (MB): 20 → 5',
+      'Maximum file upload size (MB) › Import data files: 100 → ',
+      'Maximum file upload size (MB) › Product photos:  → 2',
+    ]);
   });
 
   it('names a print setting by its document and a theme by its branch', () => {

@@ -558,6 +558,7 @@ function EditorBody({
 
         {tab === 'photos' && (
           <PhotoSlots
+            place="productPhotos"
             queryKey={['product-photos', product.id]}
             load={() => getProductPhotos(product.id)}
             save={async (slot, content) => {

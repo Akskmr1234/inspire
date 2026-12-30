@@ -1,5 +1,6 @@
 import { request } from '@/lib/api';
 import { today } from '@/lib/dates';
+import type { PictureShape } from '@/lib/photos';
 
 /** Which way the goods go back. */
 export const RmaDirection = { fromCustomer: 1, toSupplier: 2 } as const;
@@ -205,27 +206,5 @@ export function refundRma(id: string, note: string | null): Promise<RmaOutcome> 
   });
 }
 
-/**
- * Scales a photograph down to a JPEG small enough to keep, at most 1280 pixels on its
- * longer side - plenty to show a scratch or a cracked corner.
- */
-export function shrinkEvidence(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('unreadable'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('not a picture'));
-      image.onload = () => {
-        const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
+/** What a photograph kept as evidence is made into: plenty to show a scratch or a crack. */
+export const EVIDENCE: PictureShape = { width: 1280, height: 1280 };

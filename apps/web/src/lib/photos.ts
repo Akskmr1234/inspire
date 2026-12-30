@@ -4,29 +4,79 @@ import { request, type ApiError } from '@/lib/api';
 /** How many photographs a product or a person may have. */
 export const PHOTO_SLOTS = 3;
 
-/**
- * Scales a picture down to a JPEG small enough to keep - at most 800 pixels on its
- * longer side, plenty for a product card or a staff record.
- */
-export function shrinkPicture(file: File, longest = 800): Promise<string> {
+/** What a picture is made into before it is kept. */
+export interface PictureShape {
+  /** The most it measures, in pixels; a smaller picture stays the size it is. */
+  readonly width: number;
+  readonly height: number;
+  /** A PNG keeps a transparent background, which a logo needs and a photograph does not. */
+  readonly type?: 'image/jpeg' | 'image/png';
+  readonly quality?: number;
+}
+
+/** Plenty for a product card or a staff record. */
+const RECORD_PHOTO: PictureShape = { width: 800, height: 800 };
+
+/** The most of a picture the server keeps, in characters of its data URL. */
+const LONGEST_KEPT = 700_000;
+
+function openPicture(source: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onerror = () => reject(new Error('not a picture'));
+    image.onload = () => resolve(image);
+    image.src = source;
+  });
+}
+
+function readFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('unreadable'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('not a picture'));
-      image.onload = () => {
-        const scale = Math.min(1, longest / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      image.src = String(reader.result);
-    };
+    reader.onload = () => resolve(String(reader.result));
     reader.readAsDataURL(file);
   });
+}
+
+/** A picture drawn at a share of its size, as a data URL. */
+function drawn(
+  image: HTMLImageElement,
+  scale: number,
+  { type = 'image/jpeg', quality = 0.8 }: Omit<PictureShape, 'width' | 'height'>,
+): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+
+  const context = canvas.getContext('2d');
+  if (context && type === 'image/jpeg') {
+    // A JPEG shows nothing through, and what a picture leaves clear would come out black.
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  context?.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  return canvas.toDataURL(type, quality);
+}
+
+/**
+ * Makes a picture file small enough to keep: no larger than the shape asked for, and drawn
+ * smaller still while one full of detail comes to more than the server takes.
+ */
+export async function shrinkPicture(
+  file: File,
+  shape: PictureShape = RECORD_PHOTO,
+): Promise<string> {
+  const image = await openPicture(await readFile(file));
+  let scale = Math.min(1, shape.width / image.width, shape.height / image.height);
+  let picture = drawn(image, scale, shape);
+
+  while (picture.length > LONGEST_KEPT) {
+    scale *= 0.85;
+    picture = drawn(image, scale, shape);
+  }
+
+  return picture;
 }
 
 interface PhotoSet {
@@ -44,20 +94,11 @@ export async function getProductPhotos(
  * A small copy of a picture already held as a data URL - about 96 pixels on its longer
  * side, a few kilobytes - for lists that show many products at once.
  */
-export function thumbnailOf(dataUrl: string, longest = 96): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onerror = () => reject(new Error('not a picture'));
-    image.onload = () => {
-      const scale = Math.min(1, longest / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.7));
-    };
-    image.src = dataUrl;
-  });
+export async function thumbnailOf(dataUrl: string, longest = 96): Promise<string> {
+  const image = await openPicture(dataUrl);
+  const scale = Math.min(1, longest / Math.max(image.width, image.height));
+
+  return drawn(image, scale, { quality: 0.7 });
 }
 
 /**
