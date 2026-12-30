@@ -2302,6 +2302,7 @@ const en = {
     reason: 'Reason',
     askFrom: 'From warehouse',
     chooseWarehouses: 'Choose both warehouses.',
+    oneEndYours: 'One of the two warehouses has to be in a branch you work in.',
     addAProduct: 'Add a product.',
     deliverTo: 'To warehouse',
     quantityWanted: 'Quantity wanted',
@@ -2330,7 +2331,7 @@ const en = {
   },
   warehouses: {
     branch: 'Branch',
-    central: '— central —',
+    central: 'Every branch',
     address: 'Address',
     default: 'Default',
     makeDefault: 'Make default',
@@ -2963,6 +2964,8 @@ const en = {
     preferredWarehouseHint:
       'Leave unset to use whichever warehouse the master marks as the default.',
     warehouseFromMaster: 'Master default',
+    preferredWarehouseOf: 'Default warehouse of {{branch}}',
+    warehouseOfBranchUnset: 'Its own warehouse, else the default',
     masterDefault: 'default',
     defaultPaymentMode: 'Default payment mode',
     defaultPaymentModeHint:
@@ -3621,7 +3624,8 @@ const en = {
     allFirms: 'All firms',
     allBranches: 'All branches',
     branches: 'Branches',
-    branchesHint: 'The branches this user may sign in to and switch between.',
+    branchesHint:
+      'The branches this user works in. They see the documents, stock and figures of these alone. Firm administrators see every branch.',
     title: 'Users',
     hint: 'Who may sign in, and with which roles. A new user needs only a user name, a starting password and a role: at their first sign-in they give their email address and name and choose their own password. What a role may do and which menus it shows are set under Roles and menus.',
     new: 'New user',
@@ -6584,6 +6588,7 @@ const ar = {
     reason: 'السبب',
     askFrom: 'من المستودع',
     chooseWarehouses: 'اختر المستودعين.',
+    oneEndYours: 'يجب أن يكون أحد المستودعين في فرع تعمل فيه.',
     addAProduct: 'أضف منتجاً.',
     deliverTo: 'إلى المستودع',
     quantityWanted: 'الكمية المطلوبة',
@@ -6610,7 +6615,7 @@ const ar = {
   },
   warehouses: {
     branch: 'الفرع',
-    central: '— مركزي —',
+    central: 'كل الفروع',
     address: 'العنوان',
     default: 'افتراضي',
     makeDefault: 'جعله افتراضياً',
@@ -7244,6 +7249,8 @@ const ar = {
     preferredWarehouseHint:
       'اتركه فارغاً لاستخدام المستودع الافتراضي المحدد في البيانات الأساسية.',
     warehouseFromMaster: 'افتراضي البيانات',
+    preferredWarehouseOf: 'المستودع الافتراضي لفرع {{branch}}',
+    warehouseOfBranchUnset: 'مستودع الفرع، وإلا فالافتراضي',
     masterDefault: 'افتراضي',
     defaultPaymentMode: 'طريقة الدفع الافتراضية',
     defaultPaymentModeHint:
@@ -7912,7 +7919,8 @@ const ar = {
     allFirms: 'كل الشركات',
     allBranches: 'كل الفروع',
     branches: 'الفروع',
-    branchesHint: 'الفروع التي يمكن لهذا المستخدم الدخول إليها والتنقل بينها.',
+    branchesHint:
+      'الفروع التي يعمل فيها هذا المستخدم، ولا يرى إلا مستنداتها ومخزونها وأرقامها. أما مديرو المؤسسة فيرون كل الفروع.',
     title: 'المستخدمون',
     hint: 'من يمكنه تسجيل الدخول وبأي أدوار. يكفي للمستخدم الجديد اسم مستخدم وكلمة مرور أولى ودور: عند أول دخول يُدخل بريده الإلكتروني واسمه ويختار كلمة مرور خاصة به. صلاحيات الدور وقوائمه تُضبط في شاشة الأدوار والقوائم.',
     new: 'مستخدم جديد',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { branchOf, branchesOf } from '@/lib/branch';
+import { branchOf, branchesOf, wholeFirmsOf } from '@/lib/branch';
 
 /** A token whose payload carries the given claims; the signature is never read here. */
 function token(claims: Record<string, unknown>): string {
@@ -27,5 +27,17 @@ describe('branchesOf', () => {
     expect(branchesOf(null)).toEqual([]);
     expect(branchesOf(token({ sub: 'u1' }))).toEqual([]);
     expect(branchesOf('not-a-token')).toEqual([]);
+  });
+});
+
+describe('wholeFirmsOf', () => {
+  it('lists the firms seen whole, whether the token names one or several', () => {
+    expect(wholeFirmsOf(token({ whole_firm_id: 'f1' }))).toEqual(['f1']);
+    expect(wholeFirmsOf(token({ whole_firm_id: ['f1', 'f2'] }))).toEqual(['f1', 'f2']);
+  });
+
+  it('is none for somebody held to their own branches, and before signing in', () => {
+    expect(wholeFirmsOf(token({ firm_id: 'f1', branch_id: 'b1' }))).toEqual([]);
+    expect(wholeFirmsOf(null)).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ import {
   request,
   requestBlob,
   restoreSession,
+  seesWholeFirm,
   setSession,
   unanswered,
 } from '@/lib/api';
@@ -264,6 +265,29 @@ describe('a session that has run out', () => {
     fetch.mockResolvedValueOnce(answer(200, sessionOf('u1', 'r2')));
 
     expect(await renewSession()).toBe(true);
+  });
+});
+
+describe('seeing every branch of a firm', () => {
+  it('goes by the firm in hand, as the token says', () => {
+    setSession({
+      ...sessionOf('u1', 'r1'),
+      accessToken: token({
+        sub: 'u1',
+        firm_id: ['f1', 'f2'],
+        branch_id: ['b1', 'b2'],
+        whole_firm_id: 'f2',
+      }),
+    });
+
+    chooseFirm('f1', 'b1');
+    expect(seesWholeFirm()).toBe(false);
+
+    chooseFirm('f2', 'b2');
+    expect(seesWholeFirm()).toBe(true);
+
+    clearSession();
+    expect(seesWholeFirm()).toBe(false);
   });
 });
 

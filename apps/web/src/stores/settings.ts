@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { ApiError, currentFirmId, currentUserId, request, unanswered } from '@/lib/api';
+import {
+  ApiError,
+  currentBranchId,
+  currentFirmId,
+  currentUserId,
+  request,
+  unanswered,
+} from '@/lib/api';
 import { TaxRegime } from '@/lib/states';
 import { NO_DEFAULT_CHARGES, type DefaultCharge } from '@/lib/charges';
 import {
@@ -94,6 +101,8 @@ export interface AppSettings {
    * own or the user prefers another.
    */
   readonly preferredWarehouseId: string;
+  /** The warehouse a particular branch's documents start at, keyed by branch identifier. */
+  readonly preferredWarehouseByBranch: Readonly<Record<string, string>>;
   /**
    * The category and the unit of measure a new product starts at.
    *
@@ -395,6 +404,7 @@ const DEFAULTS: AppSettings = {
   taxRates: VAT_RATES,
   defaultTaxRate: 5,
   preferredWarehouseId: '',
+  preferredWarehouseByBranch: {},
   defaultCategoryId: '',
   defaultStockUnitId: '',
   defaultPaymentMode: '',
@@ -550,6 +560,7 @@ const FIRM_ONLY: readonly (keyof AppSettings)[] = [
   'defaultTaxRate',
   'firmTheme',
   'preferredWarehouseId',
+  'preferredWarehouseByBranch',
   'defaultCategoryId',
   'defaultStockUnitId',
   'defaultBrandId',
@@ -1099,13 +1110,18 @@ export function useGodownsOn(): boolean {
 
 /**
  * The godown a new document starts in: Settings › Inventory's, while the firm still has
- * it, else the master's default. Blank where there are several and nobody has said which.
+ * it, else the branch's own, else the master's default. Blank where there are several and
+ * nobody has said which.
  */
 export function useStartingGodown(warehouses: readonly WarehouseSummary[]): string {
-  const preferredId = useSettings((state) => state.preferredWarehouseId);
+  const branchId = currentBranchId();
+  const ofFirm = useSettings((state) => state.preferredWarehouseId);
+  const ofBranch = useSettings((state) =>
+    branchId === null ? '' : (state.preferredWarehouseByBranch[branchId] ?? ''),
+  );
   const godownsOn = useGodownsOn();
 
-  return startingGodown(warehouses, preferredId, godownsOn)?.id ?? '';
+  return startingGodown(warehouses, { branchId, ofBranch, ofFirm, godownsOn })?.id ?? '';
 }
 
 /** The column keys that say where stock is held. */

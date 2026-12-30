@@ -75,6 +75,11 @@ export function firmsOf(token: string | null): readonly string[] {
   return claimsOf(token, 'firm_id');
 }
 
+/** The firms the token lets its holder see whole: every branch's documents, not only their own. */
+export function wholeFirmsOf(token: string | null): readonly string[] {
+  return claimsOf(token, 'whole_firm_id');
+}
+
 /** Every value of a claim a token may hold more than once. */
 function claimsOf(token: string | null, name: string): readonly string[] {
   const payload = token?.split('.')[1];

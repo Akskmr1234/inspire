@@ -12,6 +12,7 @@ import { useSession } from '@/stores/session';
 import { Dated } from '@/components/Dated';
 import { PrintedScope } from '@/components/PrintedScope';
 import { localMoment } from '@/lib/dates';
+import { useBranchesSeen } from '@/lib/myFirm';
 import { readFilters, type PrintedFilter } from '@/lib/printedFilters';
 import { usePrinting } from '@/lib/usePrinting';
 
@@ -99,6 +100,7 @@ export function ReportFrame<TData>({
   isEmpty,
   children,
   summary,
+  firmWide = false,
 }: {
   readonly title: string;
   /** Controls beside the print button, such as "New ledger". */
@@ -122,8 +124,11 @@ export function ReportFrame<TData>({
    * totals, counts, what the period came to.
    */
   readonly summary?: (data: TData) => React.ReactNode;
+  /** A list every branch shares, such as the products: it is nobody's branch's alone. */
+  readonly firmWide?: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const branches = useBranchesSeen();
   const filters = useRef<HTMLDivElement>(null);
   const mayTakeAway = useMayTakeAway();
   const { period, applied } = useReportScope(filters, query.dataUpdatedAt);
@@ -151,7 +156,9 @@ export function ReportFrame<TData>({
       */}
       <PageHeading
         title={title}
-        subtitle={subtitle}
+        // Which branches the figures are of, for somebody who does not see them all: a
+        // sheet that reads as the firm's own is worse than none.
+        subtitle={[subtitle, firmWide ? null : branches].filter(Boolean).join(' · ')}
         actions={
           <>
             {actions}

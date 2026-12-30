@@ -7,6 +7,8 @@ import { ArabicNameField } from '@/components/ArabicNameField';
 import { TextField } from '@/components/Form';
 import type { GridColumn } from '@/components/DataGrid';
 import { ActiveBadge } from '@/components/StatusBadge';
+import { WarehouseBranchField } from '@/components/WarehouseBranchField';
+import { currentBranchId, seesWholeFirm } from '@/lib/api';
 import {
   createMaster,
   listMaster,
@@ -43,8 +45,8 @@ export function WarehousesPage(): React.JSX.Element {
     {
       key: 'branch',
       header: t('warehouses.branch'),
-      // A warehouse serving every branch is an ordinary arrangement, so the absence
-      // is labelled rather than left blank.
+      // A warehouse every branch shares is an ordinary arrangement, so it says so rather
+      // than being left blank.
       value: (row) => row.branchName ?? t('warehouses.central'),
     },
     {
@@ -72,8 +74,9 @@ export function WarehousesPage(): React.JSX.Element {
         <div className="flex justify-end gap-1 max-sm:flex-wrap">
           <RowAction label={t('common.edit')} disabled={busy} onClick={() => edit(row)} />
           {/* Offering "make default" on the one that already is, or on a withdrawn
-              one the server would refuse, would be offering an action that fails. */}
-          {!row.isDefault && row.isActive && (
+              one the server would refuse, would be offering an action that fails. The
+              default is every branch's, so it is for those who see them all. */}
+          {!row.isDefault && row.isActive && seesWholeFirm() && (
             <RowAction
               label={t('warehouses.makeDefault')}
               disabled={busy}
@@ -133,6 +136,11 @@ function AddWarehouse({
   const [name, setName] = useState('');
   const [nameArabic, setNameArabic] = useState('');
   const [address, setAddress] = useState('');
+  // For somebody held to some of the branches, the one they are in: a warehouse every
+  // branch shares is not theirs to add.
+  const [branchId, setBranchId] = useState(() =>
+    seesWholeFirm() ? '' : (currentBranchId() ?? ''),
+  );
 
   const { errors, submit } = useValidation<{ code: string; name: string }>((values) =>
     collect({
@@ -159,6 +167,7 @@ function AddWarehouse({
             name: name.trim(),
             nameArabic: nameArabic.trim() || null,
             address: address.trim() || null,
+            branchId: branchId || null,
           });
         });
       }}
@@ -191,6 +200,7 @@ function AddWarehouse({
           value={address}
           onChange={setAddress}
         />
+        <WarehouseBranchField value={branchId} onChange={setBranchId} />
       </div>
 
       <div className="form-actions">

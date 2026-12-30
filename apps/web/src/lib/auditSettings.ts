@@ -115,6 +115,7 @@ export const SETTING_WORDING: Readonly<Record<string, string>> = {
   posDefaultPayment: 'posSettings.defaultPayment',
   posShowCatalog: 'posSettings.showCatalog',
   posUpiMethod: 'posSettings.upiMethod',
+  preferredWarehouseByBranch: 'settings.preferredWarehouse',
   preferredWarehouseId: 'settings.preferredWarehouse',
   purchasesUpdateProductRates: 'policies.purchasesUpdateProductRates',
   quantityPlaces: 'settings.quantityDecimals',

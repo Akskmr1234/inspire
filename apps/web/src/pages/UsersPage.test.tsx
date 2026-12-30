@@ -11,7 +11,7 @@ import type { RoleSummary, SaveUser, UserSummary } from '@/lib/users';
 /*
   A user's branches can lie in several firms. Each firm's are listed at once, under
   its name: a tick left on in a firm out of sight is a branch the user keeps without
-  anybody having seen it - and a new user starts in every branch of every firm.
+  anybody having seen it.
 */
 
 const createUser = vi.fn<(body: SaveUser) => Promise<UserSummary>>();
@@ -21,6 +21,8 @@ const resetMfa = vi.fn<(id: string) => Promise<{ readonly removed: number }>>();
 let users: UserSummary[] = [];
 /** The firm the session is working in; null where none is known. */
 let here: string | null = null;
+/** The branch it is working in; null where none is known. */
+let hereBranch: string | null = null;
 
 vi.mock('@/lib/users', async () => {
   const actual = await vi.importActual<typeof import('@/lib/users')>('@/lib/users');
@@ -44,6 +46,7 @@ vi.mock('@/lib/api', async () => {
   return {
     ...actual,
     currentFirmId: () => here,
+    currentBranchId: () => hereBranch,
     currentUserId: () => 'me',
     getStoredTenantCode: () => 'inspire',
     renewSession: () => renewSession(),
@@ -119,6 +122,7 @@ const echo = (body: SaveUser, userId = 'new'): UserSummary =>
 beforeEach(() => {
   users = [];
   here = null;
+  hereBranch = null;
   createUser.mockReset().mockImplementation(async (body) => echo(body));
   updateUser.mockReset().mockImplementation(async (id, body) => echo(body, id));
   renewSession.mockReset().mockResolvedValue(true);
@@ -191,7 +195,24 @@ describe('UsersPage', () => {
     expect(box(/^Firm Administrator/).disabled).toBe(true);
   });
 
-  it('starts a new user in the branches of the firm being worked in, and no other firm', async () => {
+  it('starts a new user in the branch being worked in, and no other', async () => {
+    here = 'marasim';
+    hereBranch = 'mar';
+    const userEvents = userEvent.setup();
+    renderPage(<UsersPage />);
+
+    await userEvents.click(await screen.findByRole('button', { name: 'New user' }));
+
+    const ticked = within(dialog())
+      .getAllByRole('checkbox', { checked: true })
+      .map((box) => box.closest('label')?.textContent);
+    // The branch, and that the account is in use.
+    expect(ticked).toEqual(['MarasimMAR', 'May sign in']);
+    // What the ticks decide is said beside them.
+    expect(within(dialog()).getByText(/of these alone/)).toBeTruthy();
+  });
+
+  it('starts a new user in the firm’s branches where the branch worked in is not known', async () => {
     here = 'marasim';
     const userEvents = userEvent.setup();
     renderPage(<UsersPage />);

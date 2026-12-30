@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArabicNameField } from '@/components/ArabicNameField';
 import { SelectField, TextField } from '@/components/Form';
+import { WarehouseBranchField } from '@/components/WarehouseBranchField';
 import { updateMaster, type CategorySummary } from '@/lib/inventory';
 import { collect, maxLength, required, useValidation } from '@/lib/validation';
 
@@ -24,6 +25,8 @@ export function EditNamedMaster({
     readonly name: string;
     readonly nameArabic: string | null;
     readonly address?: string | null;
+    readonly branchId?: string | null;
+    readonly branchName?: string | null;
     readonly parentId?: string | null;
   };
   readonly run: (action: () => Promise<void>) => void;
@@ -35,6 +38,7 @@ export function EditNamedMaster({
   const [name, setName] = useState(record.name);
   const [nameArabic, setNameArabic] = useState(record.nameArabic ?? '');
   const [address, setAddress] = useState(record.address ?? '');
+  const [branchId, setBranchId] = useState(record.branchId ?? '');
   const [parentId, setParentId] = useState(record.parentId ?? '');
 
   // Never itself or anything beneath it: either would make the category its own
@@ -84,7 +88,9 @@ export function EditNamedMaster({
           await updateMaster(kind, record.id, {
             name: name.trim(),
             nameArabic: nameArabic.trim() || null,
-            ...(kind === 'Warehouse' ? { address: address.trim() || null } : {}),
+            ...(kind === 'Warehouse'
+              ? { address: address.trim() || null, branchId: branchId || null }
+              : {}),
             ...(kind === 'Category' ? { parentId: parentId || null } : {}),
           });
         });
@@ -126,11 +132,19 @@ export function EditNamedMaster({
           />
         )}
         {kind === 'Warehouse' && (
-          <TextField
-            label={t('warehouses.address')}
-            value={address}
-            onChange={setAddress}
-          />
+          <>
+            <TextField
+              label={t('warehouses.address')}
+              value={address}
+              onChange={setAddress}
+            />
+            <WarehouseBranchField
+              existing
+              value={branchId}
+              onChange={setBranchId}
+              branchName={record.branchName ?? null}
+            />
+          </>
         )}
       </div>
 

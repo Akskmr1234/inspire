@@ -63,7 +63,7 @@ import {
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
@@ -101,6 +101,7 @@ import {
   useDirectSave,
   useGodownsOn,
   useSettings,
+  useStartingGodown,
   useTaxOn,
 } from '@/stores/settings';
 import { orderRight, useMay } from '@/lib/rights';
@@ -674,7 +675,7 @@ function OrderEntryDialog({
   const { t } = useTranslation();
   const partyOption = usePartyOption();
   const words = useOrderWords(quotation);
-  const { taxRates, defaultTaxRate, preferredWarehouseId } = useSettings();
+  const { taxRates, defaultTaxRate } = useSettings();
   const { places: bookPlaces } = useBookCurrency();
   const taxOn = useTaxOn();
   const godownsOn = useGodownsOn();
@@ -813,17 +814,13 @@ function OrderEntryDialog({
   // The same default the purchase screen applies, and for the same reason: an order
   // in a firm with one store goes to that store, and asking every time is asking a
   // question with one answer.
+  const startingId = useStartingGodown(warehouses.data ?? []);
+
   useEffect(() => {
-    if (draft.warehouseId !== '' || !warehouses.data) {
-      return;
+    if (draft.warehouseId === '' && startingId !== '') {
+      setDraft((current) => ({ ...current, warehouseId: startingId }));
     }
-
-    const chosen = startingGodown(warehouses.data, preferredWarehouseId, godownsOn);
-
-    if (chosen) {
-      setDraft((current) => ({ ...current, warehouseId: chosen.id }));
-    }
-  }, [warehouses.data, preferredWarehouseId, draft.warehouseId, godownsOn]);
+  }, [startingId, draft.warehouseId]);
 
   const lineColumns: readonly LineColumn[] = [
     { key: 'product', label: t('orders.product'), defaultOn: true, fixed: true },

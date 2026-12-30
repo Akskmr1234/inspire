@@ -279,7 +279,7 @@ export function ProductsPage(): React.JSX.Element {
 
   return (
     <>
-      <ReportFrame title={t('nav.products')} controls={null} query={query}>
+      <ReportFrame title={t('nav.products')} controls={null} query={query} firmWide>
         {(rows) => (
           <div className="w-full space-y-3">
             {error && !adding && (

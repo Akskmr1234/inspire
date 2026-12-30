@@ -17,8 +17,8 @@ import {
   useSerialNumbersEnabled,
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
-import { useGodownsOn, useSettings } from '@/stores/settings';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import { moneyAlways } from '@/lib/money';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { downloadCsv, readSpreadsheet, type SheetRows } from '@/lib/spreadsheet';
@@ -123,7 +123,6 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   const can = useSession((state) => state.can);
   const seesCost = useSeesCost();
   const godownsOn = useGodownsOn();
-  const preferredWarehouseId = useSettings((state) => state.preferredWarehouseId);
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbnails = useProductThumbnails();
 
@@ -149,8 +148,8 @@ function CountSheet({ onPosted }: { readonly onPosted: () => void }): React.JSX.
   });
 
   const places = (warehouses.data ?? []).filter((warehouse) => !warehouse.isTransit);
-  const place =
-    warehouseId || startingGodown(places, preferredWarehouseId, godownsOn)?.id || '';
+  const startingId = useStartingGodown(places);
+  const place = warehouseId || startingId;
 
   const products = useQuery<readonly ProductSummary[], ApiError>({
     queryKey: ['products', '', '', false],

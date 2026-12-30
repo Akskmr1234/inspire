@@ -66,7 +66,7 @@ import {
 } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
@@ -75,13 +75,14 @@ import { getStockDocument, StockDocumentType } from '@/lib/stock';
 import { paidThroughBank, type PagedResult } from '@/lib/sales';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
+  purchasePaymentModeOf,
   useChargesAddable,
   useChargesInBill,
   useChargesShown,
   useDirectSave,
-  purchasePaymentModeOf,
   useGodownsOn,
   useSettings,
+  useStartingGodown,
   useTaxOn,
 } from '@/stores/settings';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
@@ -606,13 +607,7 @@ function EntryDialog({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const partyOption = usePartyOption();
-  const {
-    taxRates,
-    defaultTaxRate,
-    preferredWarehouseId,
-    defaultSupplierId,
-    allowSaveDraft,
-  } = useSettings();
+  const { taxRates, defaultTaxRate, defaultSupplierId, allowSaveDraft } = useSettings();
   const { places: bookPlaces, round: roundMoney } = useBookCurrency();
   const firmTaxes = useTaxOn();
   const godownsOn = useGodownsOn();
@@ -805,17 +800,13 @@ function EntryDialog({
     else. Applied once, and only while the field is still empty, so it never
     overwrites a choice somebody has made.
   */
+  const startingId = useStartingGodown(warehouses.data ?? []);
+
   useEffect(() => {
-    if (draft.warehouseId !== '' || !warehouses.data) {
-      return;
+    if (draft.warehouseId === '' && startingId !== '') {
+      setDraft((current) => ({ ...current, warehouseId: startingId }));
     }
-
-    const chosen = startingGodown(warehouses.data, preferredWarehouseId, godownsOn);
-
-    if (chosen) {
-      setDraft((current) => ({ ...current, warehouseId: chosen.id }));
-    }
-  }, [warehouses.data, preferredWarehouseId, draft.warehouseId, godownsOn]);
+  }, [startingId, draft.warehouseId]);
 
   const lineColumns: readonly LineColumn[] = [
     { key: 'product', label: t('purchase.product'), defaultOn: true, fixed: true },

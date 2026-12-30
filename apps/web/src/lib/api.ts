@@ -17,7 +17,14 @@
  */
 
 import i18next from 'i18next';
-import { branchOf, branchesOf, claim, displayNameOf, firmsOf } from '@/lib/branch';
+import {
+  branchOf,
+  branchesOf,
+  claim,
+  displayNameOf,
+  firmsOf,
+  wholeFirmsOf,
+} from '@/lib/branch';
 
 const REFRESH_TOKEN_KEY = 'erp.refreshToken';
 const TENANT_CODE_KEY = 'erp.tenantCode';
@@ -232,6 +239,17 @@ function settleWorkplace(): void {
 /** Every branch the session may work in, as the token lists them. */
 export function sessionBranchIds(): readonly string[] {
   return branchesOf(accessToken);
+}
+
+/**
+ * Whether the person sees every branch of the firm they are in. The others see their own
+ * branches' documents and figures, and leave alone what is the whole firm's. The server
+ * decides both: this only keeps the screens from offering what it would refuse.
+ */
+export function seesWholeFirm(): boolean {
+  const firm = currentFirmId();
+
+  return firm !== null && wholeFirmsOf(accessToken).includes(firm);
 }
 
 /**

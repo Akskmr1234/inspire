@@ -23,6 +23,7 @@ import { discardHeldSale, holdSale, takeHeldSale, useHeldSales } from '@/lib/hel
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { lineAmounts, moneyAlways } from '@/lib/money';
+import { useWorkingBranch } from '@/lib/myFirm';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { fetchProductThumbnails } from '@/lib/photos';
 import {
@@ -1399,6 +1400,7 @@ function DayCloseDialog({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const branch = useWorkingBranch();
   const [notes, setNotes] = useState('');
   const day = useQuery<PosDay, ApiError>({
     queryKey: ['pos-day', date],
@@ -1413,7 +1415,13 @@ function DayCloseDialog({
   });
 
   return (
-    <Modal title={t('pos.dayCloseTitle', { date })} size="form" onClose={onCancel}>
+    <Modal
+      title={t('pos.dayCloseTitle', { date })}
+      // The day is closed branch by branch, so it says whose.
+      {...(branch ? { subtitle: branch.name } : {})}
+      size="form"
+      onClose={onCancel}
+    >
       <LoadFailed query={day} />
       {day.data && <TakingsTable takings={day.data.takings} />}
       {day.data?.isClosed ? (

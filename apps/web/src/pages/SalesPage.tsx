@@ -74,14 +74,15 @@ import {
 import { LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { collect, numeric, required, useValidation } from '@/lib/validation';
 import {
+  type SalesRateType,
   salesPaymentModeOf,
   useChargesInBill,
   useChargesShown,
   useDirectSave,
   useGodownsOn,
   useSettings,
+  useStartingGodown,
   useTaxOn,
-  type SalesRateType,
 } from '@/stores/settings';
 import { DocumentType, useNextNumber } from '@/lib/numbering';
 import { chargeAmounts, useChargeSetup } from '@/lib/charges';
@@ -93,7 +94,7 @@ import {
 } from '@/components/SerialNumbers';
 import type { ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
-import { listMaster, startingGodown, type WarehouseSummary } from '@/lib/inventory';
+import { listMaster, type WarehouseSummary } from '@/lib/inventory';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { TouchProductGrid } from '@/components/product/TouchProductGrid';
 import { isSellable, shareAmount, shortageOf, type BatchShare } from '@/lib/batches';
@@ -889,7 +890,6 @@ function EntryDialog({
   const firmTaxes = useTaxOn();
   const godownsOn = useGodownsOn();
   const directSave = useDirectSave();
-  const preferredWarehouseId = settings.preferredWarehouseId;
 
   // What the sales screen shows: each its own switch in Settings › Sales, so a counter
   // sees what it uses and nothing else.
@@ -1468,17 +1468,11 @@ function EntryDialog({
     });
   };
 
+  const startingId = useStartingGodown(warehouses.data ?? []);
+
   useEffect(() => {
-    if (warehouseId !== '' || !warehouses.data) {
-      return;
-    }
-
-    const chosen = startingGodown(warehouses.data, preferredWarehouseId, godownsOn);
-
-    if (chosen) {
-      setWarehouseId(chosen.id);
-    }
-  }, [warehouses.data, preferredWarehouseId, warehouseId, godownsOn]);
+    if (warehouseId === '' && startingId !== '') setWarehouseId(startingId);
+  }, [startingId, warehouseId]);
 
   const chargeSetup = useChargeSetup(isReturn(kind) ? 'salesReturn' : 'sales');
 
