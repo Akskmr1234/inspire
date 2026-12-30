@@ -559,9 +559,9 @@ public sealed class StockReportReader : IStockReportReader
         }
 
         // The opening figure is the net of everything before the range rather than the
-        // balance column of the last row before it. Those agree when one warehouse is
-        // asked for and do not when several are - the balance column belongs to one
-        // position, and a ledger across three godowns has three of them.
+        // balance kept with the last movement before it. Those agree when one warehouse is
+        // asked for and do not when several are - that balance belongs to one position, and
+        // a ledger across three godowns has three of them.
         decimal opening = await entries
             .Where(entry => entry.Date < from)
             .SumAsync(entry => (decimal?)entry.Quantity, cancellationToken) ?? 0m;
@@ -581,7 +581,6 @@ public sealed class StockReportReader : IStockReportReader
                 entry.Quantity,
                 entry.UnitCost,
                 Value = entry.Value.Amount,
-                entry.BalanceQuantity,
                 entry.BalanceAverageCost,
                 entry.Narration,
             })
@@ -595,9 +594,18 @@ public sealed class StockReportReader : IStockReportReader
             .Where(unit => unit.FirmId == firmId)
             .ToDictionaryAsync(unit => unit.Id, unit => unit.Code, cancellationToken);
 
-        List<StockLedgerRow> ledger =
-        [
-            .. rows.Select(row => new StockLedgerRow(
+        // Counted on from the opening figure in the order the rows are listed, so that the
+        // last of them is the closing one. The balance kept with a movement is its own
+        // warehouse's at the moment it was posted: down a ledger of several warehouses, or
+        // past a document dated back, those jump about.
+        decimal onHand = opening;
+        List<StockLedgerRow> ledger = [];
+
+        foreach (var row in rows)
+        {
+            onHand += row.Quantity;
+
+            ledger.Add(new StockLedgerRow(
                 row.Date,
                 row.DocumentId.Value,
                 row.DocumentType,
@@ -607,10 +615,10 @@ public sealed class StockReportReader : IStockReportReader
                 row.Quantity < 0m ? -row.Quantity : 0m,
                 row.UnitCost,
                 row.Value,
-                row.BalanceQuantity,
+                onHand,
                 row.BalanceAverageCost,
-                row.Narration)),
-        ];
+                row.Narration));
+        }
 
         decimal totalIn = ledger.Sum(row => row.QuantityIn);
         decimal totalOut = ledger.Sum(row => row.QuantityOut);
