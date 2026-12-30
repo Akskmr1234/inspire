@@ -67,8 +67,7 @@ public sealed record StockValuationReport(
 /// <remarks>
 /// One product at a time, deliberately. A stock ledger across every product is a
 /// stock ledger nobody reads: the running balance column only means anything within
-/// one product and one warehouse, and a report that mixes them shows a column of
-/// numbers that appear to jump about.
+/// one product. It covers the warehouses asked for, taken together.
 /// </remarks>
 public sealed record StockLedgerQuery(
     Guid ProductId,
@@ -86,8 +85,11 @@ public sealed record StockLedgerQuery(
 /// <param name="QuantityOut">How much went out, or zero.</param>
 /// <param name="UnitCost">What one unit was valued at.</param>
 /// <param name="Value">The signed value of the movement.</param>
-/// <param name="BalanceQuantity">What was on hand afterwards.</param>
-/// <param name="BalanceAverageCost">The average cost afterwards.</param>
+/// <param name="BalanceQuantity">
+/// What was on hand afterwards in the warehouses asked for, counted on from the opening
+/// quantity in the order the movements are listed.
+/// </param>
+/// <param name="BalanceAverageCost">The average cost in its own warehouse afterwards.</param>
 /// <param name="Narration">What was written on it.</param>
 public sealed record StockLedgerRow(
     DateOnly Date,

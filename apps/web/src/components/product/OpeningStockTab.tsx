@@ -24,7 +24,7 @@ import {
   type StockLedgerReport,
   type StockLineInput,
 } from '@/lib/stock';
-import { useGodownsOn, useSettings } from '@/stores/settings';
+import { useGodownsOn, useStartingGodown } from '@/stores/settings';
 import { usePendingSave } from '@/components/product/PendingSaves';
 import { BatchNumberInput, useBatchRules } from '@/components/BatchPick';
 import {
@@ -89,7 +89,6 @@ export function OpeningStockTab({
   const mayCorrect = may('create') && may('delete');
   const named = useCurrency();
   const queryClient = useQueryClient();
-  const { preferredWarehouseId } = useSettings();
   const godownsOn = useGodownsOn();
   const serialsOn = useSerialNumbersEnabled() && product.tracksSerialNumbers;
   const batched = product.tracksBatches;
@@ -101,14 +100,10 @@ export function OpeningStockTab({
     queryKey: ['warehouses', false],
     queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
   });
-  // The preferred warehouse only while it is still one of the firm's active ones: a
-  // stale preference would otherwise be sent, unseen when godowns are off, and refused.
+  const startingId = useStartingGodown(warehouses.data ?? []);
   const defaultWarehouse =
-    (
-      warehouses.data?.find((warehouse) => warehouse.id === preferredWarehouseId) ??
-      warehouses.data?.find((warehouse) => warehouse.isDefault) ??
-      warehouses.data?.[0]
-    )?.id ?? '';
+    startingId ||
+    (warehouses.data?.find((warehouse) => warehouse.isTransit !== true)?.id ?? '');
 
   const blankRow = (): Row => ({
     key: crypto.randomUUID(),

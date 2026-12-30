@@ -273,18 +273,21 @@ public sealed class RmaReader : IRmaReader
             ? []
             : await _context.SalesInvoices
                 .Where(invoice => sales.Contains(invoice.Id))
+                .AcrossBranches()
                 .ToDictionaryAsync(invoice => invoice.Id, invoice => invoice.Number, cancellationToken);
 
         Dictionary<PurchaseInvoiceId, string> purchaseNumbers = purchases.Count == 0
             ? []
             : await _context.PurchaseInvoices
                 .Where(invoice => purchases.Contains(invoice.Id))
+                .AcrossBranches()
                 .ToDictionaryAsync(invoice => invoice.Id, invoice => invoice.Number, cancellationToken);
 
         Dictionary<StockDocumentId, string> documentNumbers = documents.Count == 0
             ? []
             : await _context.StockDocuments
                 .Where(document => documents.Contains(document.Id))
+                .AcrossBranches()
                 .ToDictionaryAsync(document => document.Id, document => document.Number, cancellationToken);
 
         return new Lookups(names, saleNumbers, purchaseNumbers, documentNumbers);

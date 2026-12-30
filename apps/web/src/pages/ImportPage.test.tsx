@@ -5,6 +5,7 @@ import '@/i18n';
 import * as api from '@/lib/api';
 import { ApiError } from '@/lib/api';
 import { ImportPage } from '@/pages/ImportPage';
+import { fileOf } from '@/test/files';
 import { fixtureFor } from '@/test/fixtures';
 import { renderPage } from '@/test/renderPage';
 
@@ -83,6 +84,27 @@ const figure = (caption: string): string | null =>
 describe('importing from EasyRetail', () => {
   beforeEach(() => {
     request.mockReset();
+  });
+
+  it('reads no file larger than the firm allows', async () => {
+    answer(0);
+    const user = userEvent.setup();
+    renderPage(<ImportPage />);
+    expect(screen.getByText('Up to 100 MB')).toBeTruthy();
+
+    const text = vi.fn();
+    const file = fileOf('easyretail-export.json', 120.4, 'application/json');
+    await user.upload(
+      await screen.findByLabelText('Choose export file'),
+      Object.assign(file, { text }),
+    );
+
+    expect(
+      await screen.findByText(
+        'easyretail-export.json is 120.4 MB. The largest file allowed here is 100 MB.',
+      ),
+    ).toBeTruthy();
+    expect(text).not.toHaveBeenCalled();
   });
 
   it('calls a profit a profit, without a minus', async () => {

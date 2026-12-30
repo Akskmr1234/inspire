@@ -156,6 +156,11 @@ public sealed class DataReset : IDataReset
                 "DataReset.NoFirmSelected", "A firm must be selected to clear its data."));
         }
 
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure<DataResetPreview>(BranchErrors.AffectsEveryBranch("Clearing data"));
+        }
+
         Firm? firm = await _context.Firms.AsNoTracking()
             .FirstOrDefaultAsync(candidate => candidate.Id == firmId, cancellationToken);
 
@@ -215,6 +220,11 @@ public sealed class DataReset : IDataReset
         {
             return Result.Failure<DataResetResult>(Error.Forbidden(
                 "DataReset.NoFirmSelected", "A firm must be selected to clear its data."));
+        }
+
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure<DataResetResult>(BranchErrors.AffectsEveryBranch("Clearing data"));
         }
 
         if (!Enum.IsDefined(scope))

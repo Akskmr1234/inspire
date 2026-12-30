@@ -17,7 +17,9 @@ export function useOnHand(warehouseId: string, enabled = true): OnHand {
   const { data } = useQuery<StockOnHand, ApiError>({
     queryKey: ['stock-valuation', 'on-hand', warehouseId],
     queryFn: () => fetchStockOnHand(warehouseId),
-    staleTime: 60 * 1000,
+    // Long enough for the lines of one window to share an answer, and no longer: what a
+    // document has just brought in has to be there in the window opened after it.
+    staleTime: 5 * 1000,
     enabled,
   });
 

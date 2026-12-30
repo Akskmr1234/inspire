@@ -43,6 +43,7 @@ import {
   type SidebarStyle,
   type ThemeMode,
 } from '@/lib/themes';
+import { useUploadLimit } from '@/lib/uploads';
 import { listRoles, type RoleSummary } from '@/lib/users';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
@@ -322,6 +323,7 @@ function LogoAndSignIn({
   const updateSettings = useSettings((state) => state.update);
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const limit = useUploadLimit('logos');
   const [copied, setCopied] = useState(false);
   const linkBox = useRef<HTMLInputElement>(null);
 
@@ -355,7 +357,10 @@ function LogoAndSignIn({
     event.target.value = '';
     if (!file) return;
 
-    setProblem(null);
+    const refusal = limit.refusal(file);
+    setProblem(refusal);
+    if (refusal !== null) return;
+
     setReading(true);
     try {
       onChange(await prepareLogo(file));
@@ -403,7 +408,9 @@ function LogoAndSignIn({
             )}
           </div>
           <div className="min-w-0 flex-1 space-y-2">
-            <p className="text-xs text-ink-muted">{t('themes.logoHint')}</p>
+            <p className="text-xs text-ink-muted">
+              {t('themes.logoHint')} {limit.note}
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               <label
                 className={clsx(

@@ -7,20 +7,21 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace ERP.Infrastructure.Persistence.Interceptors;
 
 /// <summary>
-/// Puts on each new stock movement the branch it was made in.
+/// Puts on each new record that keeps its branch beside it - see <see cref="BranchStamp"/> -
+/// the branch it was made in.
 /// </summary>
 /// <remarks>
-/// The database then prefers the warehouse's own branch, where the warehouse has one, and
-/// adds the batch's expiry date: a movement into a godown of another branch belongs to
-/// that branch.
+/// On a stock movement the database then prefers the warehouse's own branch, where the
+/// warehouse has one, and adds the batch's expiry date: a movement into a godown of another
+/// branch belongs to that branch.
 /// </remarks>
-public sealed class StockRowBranchInterceptor : SaveChangesInterceptor
+public sealed class BranchStampInterceptor : SaveChangesInterceptor
 {
     private readonly ITenantContext _tenantContext;
 
-    /// <summary>Initialises a new instance of the <see cref="StockRowBranchInterceptor"/> class.</summary>
+    /// <summary>Initialises a new instance of the <see cref="BranchStampInterceptor"/> class.</summary>
     /// <param name="tenantContext">The ambient tenant, firm and branch.</param>
-    public StockRowBranchInterceptor(ITenantContext tenantContext) => _tenantContext = tenantContext;
+    public BranchStampInterceptor(ITenantContext tenantContext) => _tenantContext = tenantContext;
 
     /// <inheritdoc />
     public override InterceptionResult<int> SavingChanges(
@@ -52,12 +53,17 @@ public sealed class StockRowBranchInterceptor : SaveChangesInterceptor
             return;
         }
 
-        foreach (EntityEntry<StockLedgerEntry> entry in context.ChangeTracker.Entries<StockLedgerEntry>())
+        foreach (EntityEntry entry in context.ChangeTracker.Entries())
         {
-            if (entry.State == EntityState.Added && entry.Property(StockRows.BranchId).CurrentValue is null)
+            if (entry.State != EntityState.Added
+                || entry.Metadata.FindProperty(BranchStamp.Property) is not { } kept
+                || !kept.IsShadowProperty())
             {
-                entry.Property(StockRows.BranchId).CurrentValue = branch.Value;
+                continue;
             }
+
+            PropertyEntry stamp = entry.Property(BranchStamp.Property);
+            stamp.CurrentValue ??= entry.Entity is StockLedgerEntry ? branch.Value : branch;
         }
     }
 }

@@ -22,6 +22,7 @@ public sealed class PosShiftConfiguration : IEntityTypeConfiguration<PosShift>
         builder.Property(shift => shift.CountedCash).HasPrecision(18, 4);
         builder.Property(shift => shift.Notes).HasMaxLength(PosShift.MaximumNotesLength);
         builder.Ignore(shift => shift.IsOpen);
+        BranchStamp.Keep(builder);
 
         // The counter asks for the cashier's open shift on every visit.
         builder.HasIndex(shift => new { shift.FirmId, shift.UserId, shift.ClosedAtUtc })
@@ -68,10 +69,12 @@ public sealed class PosDayCloseConfiguration : IEntityTypeConfiguration<PosDayCl
 
         builder.Property(close => close.Notes).HasMaxLength(PosDayClose.MaximumNotesLength);
 
-        // A day is closed once.
-        builder.HasIndex(close => new { close.FirmId, close.BusinessDate })
+        // A day is closed once in each branch: one that shuts early does not stop another's
+        // tills. A close from before branches were kept covers the whole firm.
+        BranchStamp.Keep(builder);
+        builder.HasIndex(nameof(PosDayClose.FirmId), nameof(PosDayClose.BusinessDate), BranchStamp.Property)
             .IsUnique()
-            .HasDatabaseName("ix_pos_day_closes_firm_date");
+            .HasDatabaseName("ix_pos_day_closes_firm_date_branch");
 
         ConfigurationConventions.ApplyAggregateConventions(builder);
     }

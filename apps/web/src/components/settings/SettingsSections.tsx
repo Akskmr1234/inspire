@@ -18,6 +18,7 @@ import { PolicySettings } from '@/components/PolicySettings';
 import { DefaultSelectionSettings } from '@/components/settings/DefaultSelectionSettings';
 import { SearchSelect } from '@/components/SearchSelect';
 import { FinancialYearsSettings } from '@/components/settings/FinancialYearsSettings';
+import { UploadSizes } from '@/components/settings/UploadSizes';
 import { IconCheck, IconClose, IconPlus, IconSparkles } from '@/components/icons';
 import { currentBranchId, currentFirmId, type ApiError } from '@/lib/api';
 import { listCustomers, type CustomerSummary } from '@/lib/customers';
@@ -54,7 +55,7 @@ import {
   type TaxChoice,
 } from '@/lib/firmTax';
 import { useMoney } from '@/lib/money';
-import { useMyFirm } from '@/lib/myFirm';
+import { useMyFirm, useWorkingBranch } from '@/lib/myFirm';
 import { useCurrency } from '@/lib/currency';
 import { COUNTRY_CURRENCIES, currencyOfCountry } from '@/lib/currencies';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
@@ -452,6 +453,9 @@ export function GeneralSettings(): React.JSX.Element {
           onChange={(allowSaveDraft) => settings.update({ allowSaveDraft })}
         />
         <PolicySettings only={['editsRequireApproval']} />
+      </SettingsCard>
+      <SettingsCard title={t('uploads.title')}>
+        <UploadSizes />
       </SettingsCard>
     </Cards>
   );
@@ -949,6 +953,16 @@ export function InventorySettings(): React.JSX.Element {
 
   const batchRules = useBatchRules();
 
+  // Asked for the branch worked in, as its decimals are: one of a firm of several, whose
+  // documents start somewhere the firm's own answer does not say.
+  const ofBranch = useWorkingBranch();
+  const godownOptions = (warehouses.data ?? [])
+    .filter((warehouse) => !warehouse.isTransit)
+    .map((warehouse) => ({
+      value: warehouse.id,
+      label: `${warehouse.code} — ${warehouse.name}`,
+    }));
+
   const coded = (
     rows: readonly { id: string; code: string; name: string }[] | undefined,
   ): readonly { value: string; label: string }[] =>
@@ -968,13 +982,24 @@ export function InventorySettings(): React.JSX.Element {
             label={t('settings.preferredWarehouse')}
             value={settings.preferredWarehouseId}
             onChange={(id) => settings.update({ preferredWarehouseId: id })}
-            options={(warehouses.data ?? [])
-              .filter((warehouse) => !warehouse.isTransit)
-              .map((warehouse) => ({
-                value: warehouse.id,
-                label: `${warehouse.code} — ${warehouse.name}`,
-              }))}
+            options={godownOptions}
             placeholder={t('settings.warehouseFromMaster')}
+          />
+        )}
+        {godownsOn && ofBranch && (
+          <DefaultPicker
+            label={t('settings.preferredWarehouseOf', { branch: ofBranch.name })}
+            value={settings.preferredWarehouseByBranch[ofBranch.branchId] ?? ''}
+            onChange={(id) => {
+              const { [ofBranch.branchId]: _replaced, ...others } =
+                settings.preferredWarehouseByBranch;
+              settings.update({
+                preferredWarehouseByBranch:
+                  id === '' ? others : { ...others, [ofBranch.branchId]: id },
+              });
+            }}
+            options={godownOptions}
+            placeholder={t('settings.warehouseOfBranchUnset')}
           />
         )}
         <CheckField

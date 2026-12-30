@@ -365,13 +365,50 @@ public sealed class StockEndpointTests
         ledger.ClosingQuantity.ShouldBe(35m);
 
         // The running column is the point of the report: it says what the position was
-        // after each movement, as the system believed it at the time.
+        // after each movement.
         ledger.Rows[0].BalanceQuantity.ShouldBe(10m);
         ledger.Rows[0].BalanceAverageCost.ShouldBe(25m);
         ledger.Rows[1].BalanceQuantity.ShouldBe(40m);
         ledger.Rows[1].BalanceAverageCost.ShouldBe(32.5m);
         ledger.Rows[2].QuantityOut.ShouldBe(5m);
         ledger.Rows[2].BalanceQuantity.ShouldBe(35m);
+    }
+
+    [Fact]
+    public async Task The_stock_ledger_runs_on_through_every_warehouse_and_a_document_dated_back()
+    {
+        HttpClient client = await _factory.CreateAuthenticatedClientAsync();
+        Fixtures fixtures = await Fixtures.CreateAsync(client);
+
+        await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 10m, rate: 25m)]);
+        await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.ShopId,
+            [Line(fixtures.ProductId, 4m, rate: 25m)]);
+
+        // Entered last, for goods that came in two days before.
+        await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 3m, rate: 25m)], date: Today.AddDays(-2));
+        await PostAsync(
+            client, StockDocumentType.MaterialReceipt, fixtures.MainId,
+            [Line(fixtures.ProductId, 2m, rate: 25m)], date: Today.AddDays(-1));
+
+        async Task<StockLedgerReport> LedgerAsync(string warehouse = "") =>
+            (await client.GetFromJsonAsync<StockLedgerReport>(
+                $"{Stock}/ledger?productId={fixtures.ProductId}{warehouse}"
+                + $"&from={Today.AddDays(-1):yyyy-MM-dd}&to={Today:yyyy-MM-dd}"))!;
+
+        StockLedgerReport whole = await LedgerAsync();
+        whole.OpeningQuantity.ShouldBe(3m);
+        whole.Rows.Select(row => row.BalanceQuantity).ShouldBe([5m, 15m, 19m]);
+        whole.ClosingQuantity.ShouldBe(19m);
+
+        StockLedgerReport main = await LedgerAsync($"&warehouseId={fixtures.MainId}");
+        main.OpeningQuantity.ShouldBe(3m);
+        main.Rows.Select(row => row.BalanceQuantity).ShouldBe([5m, 15m]);
+        main.ClosingQuantity.ShouldBe(15m);
     }
 
     [Fact]
@@ -519,13 +556,14 @@ public sealed class StockEndpointTests
         object[] lines,
         Guid? destination = null,
         string? reference = null,
-        bool post = true) =>
+        bool post = true,
+        DateOnly? date = null) =>
         client.PostAsJsonAsync(
             $"{Stock}/documents",
             new
             {
                 Type = (int)type,
-                Date = Today,
+                Date = date ?? Today,
                 WarehouseId = warehouseId,
                 DestinationWarehouseId = destination,
                 Lines = lines,
@@ -540,10 +578,11 @@ public sealed class StockEndpointTests
         object[] lines,
         Guid? destination = null,
         string? reference = null,
-        bool post = true)
+        bool post = true,
+        DateOnly? date = null)
     {
         HttpResponseMessage response = await SendAsync(
-            client, type, warehouseId, lines, destination, reference, post);
+            client, type, warehouseId, lines, destination, reference, post, date);
 
         response.StatusCode.ShouldBe(
             HttpStatusCode.Created,

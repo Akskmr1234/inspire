@@ -110,6 +110,7 @@ export async function forgetClearedDefaults(): Promise<void> {
   settings.update({
     ...ledgers,
     preferredWarehouseId: '',
+    preferredWarehouseByBranch: {},
     defaultCategoryId: '',
     defaultStockUnitId: '',
     defaultBrandId: '',

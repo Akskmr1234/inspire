@@ -148,6 +148,7 @@ public sealed class StockTransferReader : IStockTransferReader
             ? []
             : await _context.StockDocuments
                 .Where(document => documentIds.Contains(document.Id))
+                .AcrossBranches()
                 .ToDictionaryAsync(document => document.Id, document => document.Number, cancellationToken);
 
         return

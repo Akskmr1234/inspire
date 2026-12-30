@@ -55,22 +55,48 @@ export interface WarehouseSummary {
   readonly isPrimary?: boolean;
 }
 
+/** What has been said of where a document starts. */
+export interface GodownChoice {
+  /** The branch worked in, or null for none. */
+  readonly branchId: string | null;
+  /** The godown Settings starts that branch in; empty where nobody has said. */
+  readonly ofBranch: string;
+  /** The godown Settings starts the whole firm in; empty where nobody has said. */
+  readonly ofFirm: string;
+  /** Off, nobody is asked for a godown, so one is found wherever there is any. */
+  readonly godownsOn: boolean;
+}
+
 /**
- * The godown a document starts in: the one chosen in Settings, else the master's
- * default, else the only one there is. With godowns switched off nobody is asked, so the
- * first of them stands in when none is marked.
+ * The godown a document starts in: the one chosen for the branch, else the branch's own,
+ * else the firm's. Blank where there are several and nobody has said which.
+ *
+ * The firm's choice and the master's default are made once for every branch, so by
+ * themselves they would start a branch with a godown of its own in somebody else's.
  */
 export function startingGodown(
   warehouses: readonly WarehouseSummary[],
-  preferredId: string,
-  godownsOn: boolean,
+  choice: GodownChoice,
 ): WarehouseSummary | undefined {
   const usable = warehouses.filter((warehouse) => warehouse.isTransit !== true);
+  const own = usable.filter(
+    (warehouse) => warehouse.branchId && warehouse.branchId === choice.branchId,
+  );
+
+  type Godowns = readonly WarehouseSummary[];
+  const marked = (among: Godowns): WarehouseSummary | undefined =>
+    among.find((warehouse) => warehouse.id === choice.ofFirm) ??
+    among.find((warehouse) => warehouse.isDefault);
+  const only = (among: Godowns): WarehouseSummary | undefined =>
+    among.length === 1 || !choice.godownsOn ? among[0] : undefined;
 
   return (
-    usable.find((warehouse) => warehouse.id === preferredId) ??
-    usable.find((warehouse) => warehouse.isDefault) ??
-    (usable.length === 1 || !godownsOn ? usable[0] : undefined)
+    usable.find((warehouse) => warehouse.id === choice.ofBranch) ??
+    marked(own) ??
+    only(own) ??
+    (own.length > 0
+      ? marked(usable.filter((warehouse) => !warehouse.branchId))
+      : (marked(usable) ?? only(usable)))
   );
 }
 
@@ -90,6 +116,16 @@ export function listMaster<TRow>(
 ): Promise<readonly TRow[]> {
   return request<readonly TRow[]>(
     `${INVENTORY}/${path}?includeInactive=${String(includeInactive)}`,
+  );
+}
+
+/**
+ * Every branch's godowns, withdrawn ones too, for the other end of a transfer: somebody
+ * who works in one branch asks another for goods, whose godowns no other list gives them.
+ */
+export function listEveryBranchsGodowns(): Promise<readonly WarehouseSummary[]> {
+  return request<readonly WarehouseSummary[]>(
+    `${INVENTORY}/warehouses?includeInactive=true&everyBranch=true`,
   );
 }
 
@@ -149,6 +185,8 @@ export function updateMaster(
     readonly name: string;
     readonly nameArabic: string | null;
     readonly address?: string | null;
+    /** A warehouse's branch, or null for one that every branch shares. */
+    readonly branchId?: string | null;
     /** The category a category sits beneath, or null for the top level. */
     readonly parentId?: string | null;
   },

@@ -332,6 +332,7 @@ export function LedgersPage(): React.JSX.Element {
         controls={controls}
         actions={actions}
         query={query}
+        firmWide
       >
         {(data) => {
           if (viewMode === 'groups') {

@@ -15,6 +15,7 @@ import { ColumnChart } from '@/components/charts/ColumnChart';
 import { request, type ApiError } from '@/lib/api';
 import { QUANTITY_METRICS, WIDGET_KIND as KIND } from '@/lib/dashboards';
 import { today } from '@/lib/dates';
+import { useBranchesSeen } from '@/lib/myFirm';
 import { quantityText } from '@/lib/quantity';
 import { formatKey } from '@/lib/dashboardCharts';
 import { useSession } from '@/stores/session';
@@ -78,6 +79,7 @@ interface DashboardData {
 export function DashboardPage(): React.JSX.Element {
   const { t } = useTranslation();
   const { language, can } = useSession();
+  const branches = useBranchesSeen();
   const [customizing, setCustomizing] = useState(false);
   const mayCustomize = can('reporting:dashboard:create');
 
@@ -132,7 +134,7 @@ export function DashboardPage(): React.JSX.Element {
   if (!dashboard) {
     return (
       <section className="page">
-        <PageHeading title={t('nav.dashboard')} />
+        <PageHeading title={t('nav.dashboard')} subtitle={branches ?? undefined} />
         <LoadFailed query={dashboards} />
         <Shortcuts>{customizeButton}</Shortcuts>
         {/*
@@ -174,7 +176,12 @@ export function DashboardPage(): React.JSX.Element {
             ? dashboard.nameArabic
             : dashboard.name
         }
-        subtitle={data.data ? t('reports.asAtDate', { date: data.data.asAt }) : undefined}
+        subtitle={[
+          data.data ? t('reports.asAtDate', { date: data.data.asAt }) : null,
+          branches,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       />
 
       <LoadFailed query={data} />

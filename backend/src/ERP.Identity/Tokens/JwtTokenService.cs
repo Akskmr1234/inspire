@@ -22,6 +22,9 @@ public sealed class JwtTokenService : ITokenService
     /// <summary>The claim carrying a branch the user may work in. May appear several times.</summary>
     public const string BranchClaim = "branch_id";
 
+    /// <summary>The claim carrying a firm whose every branch the user may see. May appear several times.</summary>
+    public const string WholeFirmClaim = "whole_firm_id";
+
     /// <summary>The claim flagging that a password change is outstanding.</summary>
     public const string MustChangePasswordClaim = "must_change_password";
 
@@ -92,6 +95,13 @@ public sealed class JwtTokenService : ITokenService
         foreach (BranchId branchId in request.BranchIds)
         {
             claims.Add(new Claim(BranchClaim, branchId.Value.ToString()));
+        }
+
+        // Said outright rather than left to be worked out from the branches: the token does
+        // not know how many branches a firm has.
+        foreach (FirmId firmId in request.WholeFirmIds ?? [])
+        {
+            claims.Add(new Claim(WholeFirmClaim, firmId.Value.ToString()));
         }
 
         // Roles travel in the token; individual permissions deliberately do not.

@@ -37,6 +37,24 @@ public interface ITenantContext
     BranchId? BranchId { get; }
 
     /// <summary>
+    /// Gets the branches the person works in and is held to, or <see langword="null"/>
+    /// when the whole firm is theirs: whoever administers it, whoever works in every one of
+    /// its branches, and work with nobody behind it.
+    /// </summary>
+    IReadOnlyCollection<BranchId>? Branches { get; }
+
+    /// <summary>
+    /// Gets the branches whose documents may be read just now, or <see langword="null"/> for
+    /// every branch of the firm.
+    /// </summary>
+    /// <remarks>
+    /// Not the same as <see cref="Branches"/>: what somebody is shown is held to their
+    /// branches, while what the system works out to save a document - a credit limit, the
+    /// cost of goods, a number that must not be used twice - reads the whole firm.
+    /// </remarks>
+    IReadOnlyCollection<BranchId>? Showing { get; }
+
+    /// <summary>
     /// Gets a value indicating whether a tenant has been resolved. Check this
     /// before reading <see cref="TenantId"/> where absence is legitimate.
     /// </summary>
@@ -49,6 +67,7 @@ public interface ITenantContext
     /// <param name="tenantId">The tenant to act as.</param>
     /// <param name="firmId">The firm to act within, if any.</param>
     /// <param name="branchId">The branch to act within, if any.</param>
+    /// <param name="branches">The branches to be held to; null for the whole firm.</param>
     /// <returns>A handle that restores the previous scope on disposal.</returns>
     /// <remarks>
     /// For work with no HTTP request to resolve from: a scheduled Hangfire job
@@ -61,5 +80,22 @@ public interface ITenantContext
     /// site.
     /// </para>
     /// </remarks>
-    IDisposable BeginScope(TenantId tenantId, FirmId? firmId = null, BranchId? branchId = null);
+    IDisposable BeginScope(
+        TenantId tenantId,
+        FirmId? firmId = null,
+        BranchId? branchId = null,
+        IReadOnlyCollection<BranchId>? branches = null);
+
+    /// <summary>
+    /// Works in another branch of the same firm until disposed: a document's own, so what is
+    /// made from it joins it there whichever branch the person has selected.
+    /// </summary>
+    /// <param name="branchId">The branch to work in.</param>
+    /// <returns>A handle that restores the previous scope on disposal.</returns>
+    IDisposable InBranch(BranchId branchId);
+
+    /// <summary>Holds what is read to some branches' documents until disposed.</summary>
+    /// <param name="branches">The branches, or null for every branch of the firm.</param>
+    /// <returns>A handle that restores the previous scope on disposal.</returns>
+    IDisposable Show(IReadOnlyCollection<BranchId>? branches);
 }

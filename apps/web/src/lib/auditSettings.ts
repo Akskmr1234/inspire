@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { DEFAULTS } from '@/stores/settings';
 import {
   bothSides,
   countryName,
@@ -102,6 +103,8 @@ export const SETTING_WORDING: Readonly<Record<string, string>> = {
   hiddenChargeSetups: 'auditLog.settings.hiddenChargeSetups',
   indianNumbering: 'prefs.indianNumbering',
   masterCursor: 'prefs.cursorTitle',
+  maxUploadSize: 'auditLog.settings.maxUploadSize',
+  maxUploadSizeFor: 'auditLog.settings.maxUploadSize',
   namedCustomerForNonCash: 'prefs.namedCustomerForNonCash',
   negativeStock: 'policies.negativeStock',
   onlinePaymentTypes: 'prefs.onlineTypesTitle',
@@ -115,6 +118,7 @@ export const SETTING_WORDING: Readonly<Record<string, string>> = {
   posDefaultPayment: 'posSettings.defaultPayment',
   posShowCatalog: 'posSettings.showCatalog',
   posUpiMethod: 'posSettings.upiMethod',
+  preferredWarehouseByBranch: 'settings.preferredWarehouse',
   preferredWarehouseId: 'settings.preferredWarehouse',
   purchasesUpdateProductRates: 'policies.purchasesUpdateProductRates',
   quantityPlaces: 'settings.quantityDecimals',
@@ -392,9 +396,13 @@ export function namesOfChangedSettings(
     : [...new Set(changedSettings(was, now).map((path) => settingName(path, t, {})))];
 }
 
+/** How each setting begins, by where it is kept. */
+const AT_FIRST: Record<string, unknown> = {};
+layOut('', DEFAULTS, AT_FIRST);
+
 /**
- * Where the settings an entry changed are kept. One that was not there before and is off or
- * empty now came with an update of the program: nobody chose it.
+ * Where the settings an entry changed are kept. One that was not there before and is off,
+ * empty or as every firm's begins came with an update of the program: nobody chose it.
  */
 function changedSettings(was: AuditValues, now: AuditValues): readonly string[] {
   return union(was, now).filter(
@@ -402,7 +410,8 @@ function changedSettings(was: AuditValues, now: AuditValues): readonly string[] 
       !UNSAID_SETTINGS.has(path) &&
       !IDENTITIES.some((name) => path.endsWith(`.${name}`)) &&
       !sameValue(was[path], now[path]) &&
-      !(isDefault(was[path]) && isDefault(now[path])),
+      !(isDefault(was[path]) && isDefault(now[path])) &&
+      !(was[path] === undefined && sameValue(now[path], AT_FIRST[path])),
   );
 }
 
@@ -428,6 +437,7 @@ function settingName(
 
     // What the second part names depends on the list: a form, a document, a layout.
     if (index === 1 && list === 'masterCursor') return [t(`prefs.cursorForms.${part}`)];
+    if (index === 1 && list === 'maxUploadSizeFor') return [t(`uploads.places.${part}`)];
     if (index === 1 && list === 'profiles') return [t(`printing.documents.${part}`)];
     if (index === 2 && list === 'profiles') return [t(`printing.modes.${part}`)];
     if (index === 1 && list === 'templates') return [spaced(part)];

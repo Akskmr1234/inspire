@@ -231,7 +231,8 @@ public sealed class TransactionReportReader : ITransactionReportReader
             string number = query.SerialNumber.Trim();
             List<SalesInvoiceLineId> carrying = await (
                     from serial in _context.SalesInvoiceLineSerials.AsNoTracking()
-                    join known in _context.SerialNumbers.AsNoTracking() on serial.SerialNumberId equals known.Id
+                    join known in _context.SerialNumbers.AsNoTracking().AcrossBranches()
+                        on serial.SerialNumberId equals known.Id
                     where known.FirmId == firmId && known.Number == number
                     select serial.SalesInvoiceLineId)
                 .ToListAsync(cancellationToken);
@@ -539,6 +540,7 @@ public sealed class TransactionReportReader : ITransactionReportReader
 
         var entries = await _context.StockLedgerEntries.AsNoTracking()
             .Where(entry => entry.FirmId == firmId && documents.Contains(entry.DocumentId))
+            .AcrossBranches()
             .Select(entry => new { entry.DocumentId, entry.ProductId, entry.Quantity, Value = entry.Value.Amount })
             .ToListAsync(cancellationToken);
 

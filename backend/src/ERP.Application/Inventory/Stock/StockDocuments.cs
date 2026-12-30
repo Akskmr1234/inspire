@@ -1,4 +1,5 @@
 using ERP.Application.Abstractions.Messaging;
+using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Tenancy;
 using FluentValidation;
@@ -94,7 +95,17 @@ public sealed record CreateStockDocumentCommand(
     string? Narration = null,
     bool PostImmediately = true,
     Guid? PartyLedgerId = null,
-    bool AllowWithdrawn = false) : ICommand<CreateStockDocumentResponse>, ITransactional;
+    bool AllowWithdrawn = false) : ICommand<CreateStockDocumentResponse>, ITransactional, IBranchWork
+{
+    /// <inheritdoc />
+    BranchRecord IBranchWork.WorksOnKind => BranchRecord.Warehouse;
+
+    /// <summary>
+    /// Gets the warehouse, whose branch the document is made in: what moved on its shelves is
+    /// that branch's stock and that branch's books, whoever counted it.
+    /// </summary>
+    Guid IBranchWork.WorksOnId => WarehouseId;
+}
 
 /// <summary>The document that was entered.</summary>
 /// <param name="StockDocumentId">The new document.</param>

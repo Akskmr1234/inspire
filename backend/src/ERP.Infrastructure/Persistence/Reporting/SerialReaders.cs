@@ -123,6 +123,7 @@ public sealed class SerialReader : ISerialReader
         var documents = await _context.StockDocuments
             .Where(document => document.FirmId == firmId
                 && units.Any(unit => unit.LastDocumentId == document.Id))
+            .AcrossBranches()
             .Select(document => new { document.Id, document.Type, document.Number })
             .ToDictionaryAsync(document => document.Id, cancellationToken);
 

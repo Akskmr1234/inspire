@@ -184,7 +184,7 @@ export function MasterFrame<TRow>({
 
   return (
     <>
-      <ReportFrame title={title} controls={controls} query={query}>
+      <ReportFrame title={title} controls={controls} query={query} firmWide>
         {(rows) => (
           <div className="space-y-3">
             {/*

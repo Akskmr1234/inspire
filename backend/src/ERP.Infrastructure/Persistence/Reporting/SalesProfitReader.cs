@@ -67,6 +67,7 @@ public sealed class SalesProfitReader : ISalesProfitReader
 
         var entries = await _context.StockLedgerEntries.AsNoTracking()
             .Where(entry => entry.FirmId == firmId && documents.Contains(entry.DocumentId))
+            .AcrossBranches()
             .Select(entry => new
             {
                 entry.DocumentId,

@@ -32,6 +32,9 @@ public sealed partial class TenantResolutionMiddleware
     /// <summary>The claim carrying the selected branch.</summary>
     public const string BranchClaim = "branch_id";
 
+    /// <summary>The claim carrying a firm whose every branch the user may see.</summary>
+    public const string WholeFirmClaim = "whole_firm_id";
+
     /// <summary>
     /// The header a client sends to switch firm without re-issuing its token.
     /// </summary>
@@ -111,7 +114,7 @@ public sealed partial class TenantResolutionMiddleware
         BranchId? branchId = ResolveBranch(context, principal);
 
         using IDisposable tenantScope = tenantContext.BeginScope(
-            TenantId.From(tenantId), firmId, branchId);
+            TenantId.From(tenantId), firmId, branchId, HeldTo(principal, firmId));
 
         // The sign-in name, not the identity's Name: that is configured to be the subject
         // claim, which is the user's identifier rather than anything a person would read.
@@ -165,6 +168,15 @@ public sealed partial class TenantResolutionMiddleware
 
         return permitted.Count > 0 ? BranchId.From(permitted.First()) : null;
     }
+
+    /// <summary>The branches the user is held to in a firm, or null when the whole of it is theirs.</summary>
+    /// <param name="principal">The authenticated principal.</param>
+    /// <param name="firm">The firm in scope.</param>
+    /// <returns>Their branches: every firm's, which does no harm where the firm is looked at too.</returns>
+    private static IReadOnlyCollection<BranchId>? HeldTo(ClaimsPrincipal principal, FirmId? firm) =>
+        firm is null || ReadGuidClaims(principal, WholeFirmClaim).Contains(firm.Value.Value)
+            ? null
+            : [.. ReadGuidClaims(principal, BranchClaim).Select(BranchId.From)];
 
     private static UserId ResolveUserId(ClaimsPrincipal principal) =>
         TryReadGuidClaim(principal, ClaimTypes.NameIdentifier, out Guid id)

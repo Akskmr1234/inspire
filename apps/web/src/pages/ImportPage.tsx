@@ -25,6 +25,7 @@ import {
   type ImportStepResult,
 } from '@/lib/importer';
 import { today } from '@/lib/dates';
+import { useUploadLimit } from '@/lib/uploads';
 
 type Source = 'file' | 'database';
 type StepName = 'masters' | 'products' | 'balances' | 'stock';
@@ -170,6 +171,7 @@ function FileSource({
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const limit = useUploadLimit('importFiles');
 
   const exporter = useMutation<Blob, ApiError>({
     mutationFn: downloadExporter,
@@ -186,7 +188,10 @@ function FileSource({
   });
 
   const choose = (file: File): void => {
-    setError(null);
+    const refusal = limit.refusal(file);
+    setError(refusal);
+    if (refusal !== null) return;
+
     setReading(true);
     file
       .text()
@@ -246,6 +251,7 @@ function FileSource({
           }}
         />
       </label>
+      <span className="text-xs text-ink-muted sm:ms-2">{limit.note}</span>
 
       {error && (
         <p role="alert" className="alert-error">

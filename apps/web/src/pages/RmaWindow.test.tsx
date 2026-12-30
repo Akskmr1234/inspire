@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/i18n';
+import { fileOf } from '@/test/files';
 import { renderPage } from '@/test/renderPage';
 import { fixtureFor } from '@/test/fixtures';
 import { setMatchingMedia } from '@/test/setup';
@@ -126,6 +127,19 @@ describe('the window of a return', () => {
     state.batched = false;
     state.refuse = null;
     state.photos = [];
+  });
+
+  it('takes no photo larger than the firm allows, and says so until one is', async () => {
+    const window = await openTheReturn();
+    const photo = within(window).getByLabelText('Add photo');
+
+    await userEvent.upload(photo, fileOf('lid.jpg', 25, 'image/jpeg'));
+    expect((await within(window).findByRole('alert')).textContent).toBe(
+      'lid.jpg is 25 MB. The largest file allowed here is 20 MB.',
+    );
+
+    await userEvent.upload(photo, fileOf('lid.jpg', 2, 'image/jpeg'));
+    expect(within(window).queryByRole('alert')).toBeNull();
   });
 
   it('says why a photo could not be taken off', async () => {

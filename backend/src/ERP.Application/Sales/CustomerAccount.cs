@@ -107,7 +107,10 @@ public sealed class GetCustomerAccountQueryHandler
             firmId, BillType.Receivable, asAt, customer.Id, cancellationToken);
 
         decimal outstanding = open.Sum(bill => bill.OutstandingAmount);
-        decimal? available = customer.CreditLimit is { } limit ? limit - outstanding : null;
+        decimal owed = customer.CreditLimit is null || _tenantContext.Showing is null
+            ? outstanding
+            : await OwedToTheFirmAsync(firmId, customer.Id, asAt, cancellationToken);
+        decimal? available = customer.CreditLimit - owed;
 
         return Result.Success(new CustomerAccount(
             customer.Id.Value,
@@ -118,5 +121,20 @@ public sealed class GetCustomerAccountQueryHandler
             customer.CreditDays,
             available,
             available is < 0m));
+    }
+
+    /// <summary>What a customer owes on every branch's bills: their limit is the firm's.</summary>
+    private async Task<decimal> OwedToTheFirmAsync(
+        FirmId firmId,
+        LedgerId customerId,
+        DateOnly asAt,
+        CancellationToken cancellationToken)
+    {
+        using IDisposable everyBranch = _tenantContext.Show(null);
+
+        IReadOnlyList<OutstandingBillRow> open = await _bills.ReadAsync(
+            firmId, BillType.Receivable, asAt, customerId, cancellationToken);
+
+        return open.Sum(bill => bill.OutstandingAmount);
     }
 }

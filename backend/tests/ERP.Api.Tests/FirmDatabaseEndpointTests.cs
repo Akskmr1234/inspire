@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Application.Abstractions.Tenancy;
+using ERP.Application.Platform.Dashboards;
 using ERP.Application.Platform.Firms;
 using ERP.Infrastructure.Persistence;
+using ERP.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -171,6 +173,30 @@ public sealed class FirmDatabaseEndpointTests
 
         (await CountAsync(view.Database!, "SELECT count(*) FROM ledgers WHERE firm_id = @firm", firmId))
             .ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task A_firm_with_a_store_of_its_own_shows_its_dashboard_to_the_roles_it_is_for()
+    {
+        HttpClient admin = await _factory.CreateAuthenticatedClientAsync();
+        string tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        Guid firmId = await AddFirmAsync(admin, tag, FirmStorage.Schema);
+        FirmDatabaseView view = (await admin.GetFromJsonAsync<FirmDatabaseView>($"{Firms}/{firmId}/database"))!;
+        HttpClient inFirm = await _factory.CreateAuthenticatedClientAsync();
+        inFirm.DefaultRequestHeaders.Add("X-Erp-Firm", firmId.ToString());
+
+        (await ShownAsync()).ShouldNotBeEmpty("a new firm's dashboard is there from the start");
+
+        // As such a firm was left before: its dashboard given to nobody.
+        await RunAsync(view.Database!, $"DELETE FROM \"firm_fd{tag.ToLowerInvariant()}\".dashboard_roles");
+        (await ShownAsync()).ShouldBeEmpty();
+
+        // Put right when the server next starts, which brings every firm's store up to date.
+        await _factory.WithServiceAsync<FirmStoreProvisioner>(stores => stores.MigrateAllAsync());
+        (await ShownAsync()).ShouldNotBeEmpty();
+
+        async Task<IReadOnlyList<DashboardView>> ShownAsync() =>
+            (await inFirm.GetFromJsonAsync<DashboardsResponse>("/api/v1/dashboards"))!.Dashboards;
     }
 
     private async Task<long> CountAsync(string database, string sql, Guid firmId)

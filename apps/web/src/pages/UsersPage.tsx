@@ -10,6 +10,7 @@ import { CheckField, Field, TextField } from '@/components/Form';
 import { ActiveBadge } from '@/components/StatusBadge';
 import { IconEye, IconEyeOff } from '@/components/icons';
 import {
+  currentBranchId,
   currentFirmId,
   currentUserId,
   getStoredTenantCode,
@@ -601,22 +602,24 @@ function UserDialog({
   const [password, setPassword] = useState('');
   const [roleIds, setRoleIds] = useState<readonly string[]>(user?.roleIds ?? []);
   const [active, setActive] = useState(user?.isActive ?? true);
-  // A new user starts in every active branch of the firm being worked in, and no other:
-  // tick another firm's branches to give them those too. Starting in every firm made each
-  // new user free of all of them unless somebody thought to untick the rest.
+  // A new user starts in the branch being worked in, and no other: tick more to give them
+  // those too. A branch is what they may see as well as where they work, and starting in
+  // every one made each new user free of them all unless somebody thought to untick them.
   const [branchIds, setBranchIds] = useState<readonly string[] | null>(
     user?.branchIds ?? null,
   );
   const branches = firms?.flatMap((firm) => firm.branches);
   const queryClient = useQueryClient();
   const hereFirm = currentFirmId();
+  const hereBranch = currentBranchId();
+  const started = (firms ?? [])
+    .filter((firm) => firm.isActive && (hereFirm === null || firm.firmId === hereFirm))
+    .flatMap((firm) => firm.branches)
+    .filter((branch) => branch.isActive)
+    .map((branch) => branch.branchId);
   const chosenBranches =
     branchIds ??
-    (firms ?? [])
-      .filter((firm) => firm.isActive && (hereFirm === null || firm.firmId === hereFirm))
-      .flatMap((firm) => firm.branches)
-      .filter((branch) => branch.isActive)
-      .map((branch) => branch.branchId);
+    (hereBranch !== null && started.includes(hereBranch) ? [hereBranch] : started);
 
   const save = useMutation<UserSummary, ApiError>({
     mutationFn: () => {

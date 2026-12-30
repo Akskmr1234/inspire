@@ -93,7 +93,7 @@ public sealed record PermissionDefinition(
 /// <param name="IsActive">Whether they may sign in.</param>
 /// <param name="BranchIds">
 /// The branches of the firm in session they may work in, at least one; or
-/// <see langword="null"/> to leave them as they are - every branch, for a new user.
+/// <see langword="null"/> to leave them as they are - the branch in session, for a new user.
 /// </param>
 public sealed record SaveUserRequest(
     string UserName,

@@ -38,6 +38,8 @@ import { ActiveBadge } from '@/components/StatusBadge';
 import { failureText, type ApiError } from '@/lib/api';
 import { EntrySide, openingOwed } from '@/lib/ledgers';
 import { moneyAlways } from '@/lib/money';
+import { shrinkPicture, type PictureShape } from '@/lib/photos';
+import { useUploadLimit } from '@/lib/uploads';
 import {
   collect,
   maxLength,
@@ -394,27 +396,8 @@ function usualCountry(rows: readonly CustomerSummary[], firmCountry: string): st
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? firmCountry;
 }
 
-/** Scales a picture down to a small JPEG, which is all a customer card needs. */
-function shrinkPhoto(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('unreadable'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('not a picture'));
-      image.onload = () => {
-        const scale = Math.min(1, 320 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
+/** A small picture, which is all a customer card needs. */
+const CARD_PHOTO: PictureShape = { width: 320, height: 320, quality: 0.85 };
 
 /** A heading between the groups of fields in a long form. */
 function Section({ title }: { readonly title: string }): React.JSX.Element {
@@ -493,6 +476,7 @@ function CustomerForm({
   // Undefined until somebody picks or removes one.
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoLimit = useUploadLimit('partyPhotos');
   const shownPhoto = photo === undefined ? (savedPhoto.data ?? null) : photo;
 
   // A customer's state is one of their country's.
@@ -997,8 +981,11 @@ function CustomerForm({
                 event.target.value = '';
                 if (!file) return;
 
-                setPhotoError(null);
-                shrinkPhoto(file)
+                const refusal = photoLimit.refusal(file);
+                setPhotoError(refusal);
+                if (refusal !== null) return;
+
+                shrinkPicture(file, CARD_PHOTO)
                   .then(setPhoto)
                   .catch(() => setPhotoError(t('customers.photoInvalid')));
               }}
@@ -1019,7 +1006,11 @@ function CustomerForm({
                 {t('customers.removePhoto')}
               </button>
             )}
-            {photoError && <p className="field-message-error">{photoError}</p>}
+            {photoError ? (
+              <p className="field-message-error">{photoError}</p>
+            ) : (
+              <p className="text-xs text-ink-muted">{photoLimit.note}</p>
+            )}
           </div>
         </div>
       </div>

@@ -14,7 +14,7 @@ import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { productOption } from '@/components/DocumentLines';
 import { useProductThumbnails } from '@/lib/photos';
 import type { ApiError } from '@/lib/api';
-import { listMaster, type WarehouseSummary } from '@/lib/inventory';
+import { godownOption, useEveryGodown, type EveryGodown } from '@/lib/godowns';
 import { getPolicies, type FirmPolicies } from '@/lib/policies';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { addScanned, BarcodeScan } from '@/components/BarcodeScan';
@@ -83,10 +83,7 @@ export function StockTransfersPage(): React.JSX.Element {
     queryFn: () => listStockTransfers(from, to, statusFilter, warehouseFilter),
   });
 
-  const warehouses = useQuery<readonly WarehouseSummary[], ApiError>({
-    queryKey: ['warehouses', false],
-    queryFn: () => listMaster<WarehouseSummary>('warehouses', false),
-  });
+  const godowns = useEveryGodown();
 
   const policies = useQuery<FirmPolicies, ApiError>({
     queryKey: ['firm-policies'],
@@ -94,10 +91,10 @@ export function StockTransfersPage(): React.JSX.Element {
     staleTime: 60 * 1000,
   });
 
-  // Goods in transit is the road, not a place anybody asks for goods from.
+  // Where the person's own goods are. The other end of a transfer may be any branch's.
   const places = useMemo(
-    () => (warehouses.data ?? []).filter((warehouse) => !warehouse.isTransit),
-    [warehouses.data],
+    () => godowns.open.filter((warehouse) => godowns.isMine(warehouse.id)),
+    [godowns],
   );
 
   const mutation = useMutation<string | null, ApiError, () => Promise<string | null>>({
@@ -240,7 +237,7 @@ export function StockTransfersPage(): React.JSX.Element {
     return (
       <TransferView
         requestId={viewing}
-        warehouses={places}
+        godowns={godowns}
         busy={mutation.isPending}
         error={error}
         notice={notice}
@@ -303,7 +300,7 @@ export function StockTransfersPage(): React.JSX.Element {
         >
           {error && <Alert tone="error">{error}</Alert>}
           <RequestForm
-            warehouses={places}
+            godowns={godowns}
             busy={mutation.isPending}
             onCancel={() => setEntering(null)}
             onSubmit={(body) =>
@@ -349,7 +346,7 @@ export function StockTransfersPage(): React.JSX.Element {
 /** One request: what was asked, what was agreed, what went, and the next step. */
 function TransferView({
   requestId,
-  warehouses,
+  godowns,
   busy,
   error,
   notice,
@@ -357,7 +354,7 @@ function TransferView({
   onClose,
 }: {
   readonly requestId: string;
-  readonly warehouses: readonly WarehouseSummary[];
+  readonly godowns: EveryGodown;
   readonly busy: boolean;
   readonly error: string | null;
   readonly notice: string | null;
@@ -399,6 +396,11 @@ function TransferView({
   const open =
     status === StockTransferStatus.requested || status === StockTransferStatus.approved;
 
+  // Each end answers for itself: the branch the goods leave agrees to the request and
+  // sends them, and the one they go to takes them in.
+  const sends = godowns.isMine(summary.fromWarehouseId);
+  const receives = godowns.isMine(summary.toWarehouseId);
+
   // Each step closes the dialog it came from once the server has it. A failure leaves
   // the dialog open, so what was entered is not lost to a refusal about one line.
   const act = (action: () => Promise<string>): void =>
@@ -433,6 +435,7 @@ function TransferView({
               </button>
             )}
           {status === StockTransferStatus.requested &&
+            sends &&
             can('inventory:stock-transfer:approve') && (
               <button
                 type="button"
@@ -443,6 +446,7 @@ function TransferView({
               </button>
             )}
           {status === StockTransferStatus.approved &&
+            sends &&
             can('inventory:stock-transfer:edit') && (
               <button
                 type="button"
@@ -453,6 +457,7 @@ function TransferView({
               </button>
             )}
           {status === StockTransferStatus.dispatched &&
+            receives &&
             can('inventory:stock-transfer:edit') && (
               <button
                 type="button"
@@ -462,7 +467,7 @@ function TransferView({
                 {t('transfers.receive')}
               </button>
             )}
-          {open && can('inventory:stock-transfer:approve') && (
+          {open && sends && can('inventory:stock-transfer:approve') && (
             <button
               type="button"
               onClick={() => setDialog('reject')}
@@ -580,7 +585,7 @@ function TransferView({
         >
           {error && <Alert tone="error">{error}</Alert>}
           <RequestForm
-            warehouses={warehouses}
+            godowns={godowns}
             initial={detail}
             busy={busy}
             onCancel={() => setDialog(null)}
@@ -650,7 +655,7 @@ function TransferView({
           onClose={() => setDialog(null)}
         >
           <StockEntry
-            warehouses={warehouses}
+            warehouses={godowns.open}
             lockedType={StockDocumentType.stockTransfer}
             fixedWarehouseId={summary.fromWarehouseId}
             dispatching
@@ -782,13 +787,13 @@ function blankLine(): RequestLine {
 
 /** Raising or changing a request: two warehouses, a date and the products wanted. */
 function RequestForm({
-  warehouses,
+  godowns,
   initial,
   busy,
   onCancel,
   onSubmit,
 }: {
-  readonly warehouses: readonly WarehouseSummary[];
+  readonly godowns: EveryGodown;
   readonly initial?: StockTransferDetail;
   readonly busy: boolean;
   readonly onCancel: () => void;
@@ -798,7 +803,9 @@ function RequestForm({
 
   const [date, setDate] = useState(initial?.summary.date ?? currentDay());
   const [fromId, setFromId] = useState(initial?.summary.fromWarehouseId ?? '');
-  const startingId = useStartingGodown(warehouses);
+  const startingId = useStartingGodown(
+    godowns.open.filter((warehouse) => godowns.isMine(warehouse.id)),
+  );
   const [toId, setToId] = useState(initial?.summary.toWarehouseId ?? startingId);
   const [narration, setNarration] = useState(initial?.summary.narration ?? '');
   const [lines, setLines] = useState<readonly RequestLine[]>(() =>
@@ -820,8 +827,9 @@ function RequestForm({
   });
 
   // What the sending warehouse holds, beside each product: the requester is asking for
-  // what is on someone else's shelf, and should see whether it is there.
-  const onHand = useOnHand(fromId, fromId !== '');
+  // what is on another shelf, and should see whether it is there. Not for another
+  // branch's, whose stock is its own until a request says how much of it is wanted.
+  const onHand = useOnHand(fromId, fromId !== '' && godowns.isMine(fromId));
 
   const thumbnails = useProductThumbnails();
   const productOptions = useMemo(
@@ -854,6 +862,11 @@ function RequestForm({
         // Said rather than silently ignored: a Send that does nothing reads as broken.
         if (!fromId || !toId) {
           setProblem(t('transfers.chooseWarehouses'));
+          return;
+        }
+
+        if (!godowns.isMine(fromId) && !godowns.isMine(toId)) {
+          setProblem(t('transfers.oneEndYours'));
           return;
         }
 
@@ -902,9 +915,9 @@ function RequestForm({
             onChange={setFromId}
             label={t('transfers.askFrom')}
             placeholder={t('stock.choose')}
-            options={warehouses
+            options={godowns.open
               .filter((warehouse) => warehouse.id !== toId)
-              .map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
+              .map(godownOption)}
           />
         </label>
         <label className="block">
@@ -914,9 +927,9 @@ function RequestForm({
             onChange={setToId}
             label={t('transfers.deliverTo')}
             placeholder={t('stock.choose')}
-            options={warehouses
+            options={godowns.open
               .filter((warehouse) => warehouse.id !== fromId)
-              .map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
+              .map(godownOption)}
           />
         </label>
         <label className="block">

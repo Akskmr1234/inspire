@@ -38,6 +38,8 @@ public sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockD
         builder.Ignore(document => document.AllowsSignedQuantity);
         builder.Ignore(document => document.HasParty);
 
+        BranchStamp.Keep(builder);
+
         // The customer or supplier on a delivery or receipt note. Restricted for the
         // reason every party reference is: a note pointing at nobody is a delivery
         // nobody can be billed for.
@@ -249,7 +251,7 @@ public sealed class StockLedgerEntryConfiguration : IEntityTypeConfiguration<Sto
         // The branch and the batch's expiry date, kept on every movement as the common
         // stock table keeps them. The branch is the warehouse's where it has one, else the
         // branch the movement was made in; the expiry is the batch's. Both are completed by
-        // the database as each row is written (see StockRowBranchInterceptor and the
+        // the database as each row is written (see BranchStampInterceptor and the
         // StockRowBranchAndExpiry migration), so no posting path can leave them out.
         builder.Property<Guid?>(StockRows.BranchId).HasColumnName("branch_id");
         builder.Property<DateOnly?>(StockRows.ExpiresOn).HasColumnName("expires_on");

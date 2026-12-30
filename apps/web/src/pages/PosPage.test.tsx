@@ -222,6 +222,34 @@ describe('a bill at the counter', () => {
   });
 });
 
+describe('what a tile says is left', () => {
+  it('is what the store the till sells from holds, read again once a bill is paid', async () => {
+    useSettings.setState({ preferredWarehouseId: 'shop' });
+    let left = 7;
+    vi.mocked(request).mockImplementation((path, options) => {
+      if (path.startsWith('/inventory/stock/on-hand')) {
+        const store = new URLSearchParams(path.split('?')[1]).get('warehouseId');
+        return Promise.resolve({
+          rows: [
+            {
+              productId: 'p1',
+              warehouseId: store,
+              quantity: store === 'shop' ? left : 99,
+            },
+          ],
+        });
+      }
+      if (options?.method === 'POST') left -= 1;
+      return answers(path, options);
+    });
+
+    await sell();
+
+    expect(await screen.findByText('6 in stock')).toBeTruthy();
+    expect(screen.queryByText('99 in stock')).toBeNull();
+  });
+});
+
 describe('a till the server does not answer', () => {
   const words = 'Could not reach the server. Check your connection and try again.';
 

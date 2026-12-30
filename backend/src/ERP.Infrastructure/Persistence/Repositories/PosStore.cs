@@ -32,24 +32,36 @@ public sealed class PosStore : IPosStore
     /// <inheritdoc />
     public Task<int> CountOpenShiftsAsync(
         FirmId firmId,
+        BranchId? branchId,
         DateOnly date,
         CancellationToken cancellationToken = default) =>
         _context.PosShifts.CountAsync(
-            shift => shift.FirmId == firmId && shift.BusinessDate <= date && shift.ClosedAtUtc == null,
+            shift => shift.FirmId == firmId
+                && (branchId == null
+                    || EF.Property<BranchId?>(shift, BranchStamp.Property) == null
+                    || EF.Property<BranchId?>(shift, BranchStamp.Property) == branchId)
+                && shift.BusinessDate <= date
+                && shift.ClosedAtUtc == null,
             cancellationToken);
 
     /// <inheritdoc />
     public Task<PosDayClose?> FindDayCloseAsync(
         FirmId firmId,
+        BranchId? branchId,
         DateOnly date,
         CancellationToken cancellationToken = default) =>
         _context.PosDayCloses.FirstOrDefaultAsync(
-            close => close.FirmId == firmId && close.BusinessDate == date,
+            close => close.FirmId == firmId
+                && (branchId == null
+                    || EF.Property<BranchId?>(close, BranchStamp.Property) == null
+                    || EF.Property<BranchId?>(close, BranchStamp.Property) == branchId)
+                && close.BusinessDate == date,
             cancellationToken);
 
     /// <inheritdoc />
     public async Task<PosTakings> TakingsAsync(
         FirmId firmId,
+        BranchId? branchId,
         DateOnly? date,
         UserId? userId,
         DateTimeOffset? fromUtc,
@@ -58,6 +70,11 @@ public sealed class PosStore : IPosStore
     {
         IQueryable<SalesInvoice> invoices = _context.SalesInvoices.AsNoTracking()
             .Where(invoice => invoice.FirmId == firmId && invoice.Status == SalesInvoiceStatus.Posted);
+
+        if (branchId is { } branch)
+        {
+            invoices = invoices.Where(invoice => invoice.BranchId == branch);
+        }
 
         if (date is { } day)
         {

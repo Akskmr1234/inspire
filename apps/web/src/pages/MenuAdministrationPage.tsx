@@ -133,7 +133,12 @@ export function MenuAdministrationPage(): React.JSX.Element {
   ) : null;
 
   return (
-    <ReportFrame title={t('nav.menuAdministration')} controls={controls} query={query}>
+    <ReportFrame
+      title={t('nav.menuAdministration')}
+      controls={controls}
+      query={query}
+      firmWide
+    >
       {(data) => (
         <div className="space-y-4">
           {error && (

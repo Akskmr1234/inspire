@@ -154,10 +154,10 @@ public sealed class UserAdministration : IUserAdministration
             user.AssignRole(role.Id);
         }
 
-        // Unless the branches were chosen, every branch of the firm the person adding them
-        // is working in - not every firm of the company, which made each new user free of
-        // all of them until somebody thought to untick the rest. A user who could sign in
-        // but reach no firm would see an empty screen with no reason, so it is never none.
+        // Unless the branches were chosen, the one the person adding them is working in, for
+        // a branch is what somebody sees as well as where they work. Where that is not one
+        // they may give, every branch of the firm that they may: a user who could sign in but
+        // reach no firm would see an empty screen with no reason, so it is never none.
         if (request.BranchIds is null)
         {
             AdministrativeReach reach = await _reach.ReadAsync(cancellationToken);
@@ -167,9 +167,11 @@ public sealed class UserAdministration : IUserAdministration
                 .ToListAsync(cancellationToken))
             {
                 bool given = here is not { } current || firm.Id == current;
+                List<Branch> offered = [.. (given ? firm.Branches : [])
+                    .Where(candidate => reach.ReachesBranch(firm.Id, candidate.Id))];
+                Branch? working = offered.Find(branch => branch.Id == _tenantContext.BranchId);
 
-                foreach (Branch branch in (given ? firm.Branches : [])
-                    .Where(candidate => reach.ReachesBranch(firm.Id, candidate.Id)))
+                foreach (Branch branch in working is null ? offered : [working])
                 {
                     user.GrantFirmAccess(firm.Id, branch.Id);
                 }

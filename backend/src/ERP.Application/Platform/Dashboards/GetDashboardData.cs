@@ -431,6 +431,15 @@ public sealed class GetDashboardDataQueryHandler
             return new DashboardMetric(widget.Id, null, 0m, 0, [], IsPermitted: false);
         }
 
+        // Whoever wrote the query wrote it over the whole firm: nothing can hold it to
+        // some of the branches.
+        if (_tenantContext.Branches is not null)
+        {
+            return new DashboardMetric(
+                widget.Id, null, 0m, 0, [], IsPermitted: true,
+                Error: BranchErrors.WholeFirmOnly("This panel").Description);
+        }
+
         if (!queries.TryGetValue(widget.Id, out string? query))
         {
             return new DashboardMetric(

@@ -42,21 +42,45 @@ public sealed class AmbientTenantContext : ITenantContext
     public BranchId? BranchId => _current.Value?.BranchId;
 
     /// <inheritdoc />
+    public IReadOnlyCollection<BranchId>? Branches => _current.Value?.Branches;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<BranchId>? Showing => _current.Value?.Showing;
+
+    /// <inheritdoc />
     public bool IsResolved => _current.Value is not null;
 
     /// <inheritdoc />
     public IDisposable BeginScope(
         TenantId tenantId,
         FirmId? firmId = null,
-        BranchId? branchId = null)
+        BranchId? branchId = null,
+        IReadOnlyCollection<BranchId>? branches = null) =>
+        Enter(new TenantScope(tenantId, firmId, branchId, branches, Showing: null));
+
+    /// <inheritdoc />
+    public IDisposable InBranch(BranchId branchId) => Enter(Current with { BranchId = branchId });
+
+    /// <inheritdoc />
+    public IDisposable Show(IReadOnlyCollection<BranchId>? branches) => Enter(Current with { Showing = branches });
+
+    private TenantScope Current => _current.Value
+        ?? throw new InvalidOperationException("No tenant has been resolved for the current operation.");
+
+    private ScopeHandle Enter(TenantScope scope)
     {
         TenantScope? previous = _current.Value;
-        _current.Value = new TenantScope(tenantId, firmId, branchId);
+        _current.Value = scope;
 
         return new ScopeHandle(this, previous);
     }
 
-    private sealed record TenantScope(TenantId TenantId, FirmId? FirmId, BranchId? BranchId);
+    private sealed record TenantScope(
+        TenantId TenantId,
+        FirmId? FirmId,
+        BranchId? BranchId,
+        IReadOnlyCollection<BranchId>? Branches,
+        IReadOnlyCollection<BranchId>? Showing);
 
     /// <summary>
     /// Restores the enclosing scope on disposal, so scopes nest correctly - a job

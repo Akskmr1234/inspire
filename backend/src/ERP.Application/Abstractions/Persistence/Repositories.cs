@@ -523,6 +523,16 @@ public interface IInventoryMasterRepository
         WarehouseId id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Says whether a branch is one of the firm's, for a warehouse to belong to.</summary>
+    /// <param name="firmId">The firm.</param>
+    /// <param name="branchId">The branch.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether it is.</returns>
+    Task<bool> IsBranchOfAsync(
+        FirmId firmId,
+        BranchId branchId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Finds the warehouse new documents currently default to.</summary>
     /// <param name="firmId">The firm.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

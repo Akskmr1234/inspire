@@ -1,5 +1,6 @@
 using ERP.Application.Abstractions.Messaging;
 using ERP.Application.Abstractions.Persistence;
+using ERP.Application.Abstractions.Tenancy;
 using ERP.Domain.Inventory;
 using ERP.SharedKernel.Results;
 using ERP.SharedKernel.Tenancy;
@@ -60,13 +61,27 @@ public sealed record UpdateStockTransferRequestCommand(
 public sealed record ApproveStockTransferCommand(
     Guid StockTransferRequestId,
     IReadOnlyList<StockTransferApprovalInput>? Lines = null)
-    : ICommand<StockTransferResponse>, ITransactional;
+    : ICommand<StockTransferResponse>, ITransactional, IBranchWork
+{
+    /// <inheritdoc />
+    BranchRecord IBranchWork.WorksOnKind => BranchRecord.StockTransferOut;
+
+    /// <inheritdoc />
+    Guid IBranchWork.WorksOnId => StockTransferRequestId;
+}
 
 /// <summary>Turns a request down.</summary>
 /// <param name="StockTransferRequestId">The request.</param>
 /// <param name="Reason">Why.</param>
 public sealed record RejectStockTransferCommand(Guid StockTransferRequestId, string Reason)
-    : ICommand<StockTransferResponse>, ITransactional;
+    : ICommand<StockTransferResponse>, ITransactional, IBranchWork
+{
+    /// <inheritdoc />
+    BranchRecord IBranchWork.WorksOnKind => BranchRecord.StockTransferOut;
+
+    /// <inheritdoc />
+    Guid IBranchWork.WorksOnId => StockTransferRequestId;
+}
 
 /// <summary>Withdraws a request before anything has moved.</summary>
 /// <param name="StockTransferRequestId">The request.</param>
@@ -86,13 +101,27 @@ public sealed record DispatchStockTransferCommand(
     Guid StockTransferRequestId,
     DateOnly Date,
     IReadOnlyList<StockDocumentLineInput> Lines,
-    string? Narration = null) : ICommand<StockTransferResponse>, ITransactional;
+    string? Narration = null) : ICommand<StockTransferResponse>, ITransactional, IBranchWork
+{
+    /// <inheritdoc />
+    BranchRecord IBranchWork.WorksOnKind => BranchRecord.StockTransferOut;
+
+    /// <inheritdoc />
+    Guid IBranchWork.WorksOnId => StockTransferRequestId;
+}
 
 /// <summary>Takes the dispatched goods into the destination.</summary>
 /// <param name="StockTransferRequestId">The request.</param>
 /// <param name="Date">The date they arrived.</param>
 public sealed record ReceiveStockTransferCommand(Guid StockTransferRequestId, DateOnly Date)
-    : ICommand<StockTransferResponse>, ITransactional;
+    : ICommand<StockTransferResponse>, ITransactional, IBranchWork
+{
+    /// <inheritdoc />
+    BranchRecord IBranchWork.WorksOnKind => BranchRecord.StockTransferIn;
+
+    /// <inheritdoc />
+    Guid IBranchWork.WorksOnId => StockTransferRequestId;
+}
 
 /// <summary>A request as an action left it.</summary>
 /// <param name="StockTransferRequestId">The request.</param>

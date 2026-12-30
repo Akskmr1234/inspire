@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { ApiError, currentFirmId, currentUserId, request, unanswered } from '@/lib/api';
+import {
+  ApiError,
+  currentBranchId,
+  currentFirmId,
+  currentUserId,
+  request,
+  unanswered,
+} from '@/lib/api';
 import { TaxRegime } from '@/lib/states';
 import { NO_DEFAULT_CHARGES, type DefaultCharge } from '@/lib/charges';
 import {
@@ -66,6 +73,17 @@ export type MasterForm = (typeof MASTER_FORMS)[number];
 /** The field a new record's form starts on. */
 export type MasterCursor = 'code' | 'name';
 
+/** What a person chooses files for, each of which may have a largest size of its own. */
+export const UPLOAD_PLACES = [
+  'productPhotos',
+  'partyPhotos',
+  'returnPhotos',
+  'logos',
+  'countSheets',
+  'importFiles',
+] as const;
+export type UploadPlace = (typeof UPLOAD_PLACES)[number];
+
 export interface AppSettings {
   /**
    * Whether an Arabic name is filled in automatically from the English one.
@@ -94,6 +112,8 @@ export interface AppSettings {
    * own or the user prefers another.
    */
   readonly preferredWarehouseId: string;
+  /** The warehouse a particular branch's documents start at, keyed by branch identifier. */
+  readonly preferredWarehouseByBranch: Readonly<Record<string, string>>;
   /**
    * The category and the unit of measure a new product starts at.
    *
@@ -253,6 +273,10 @@ export interface AppSettings {
    * Description (the name). A form not listed starts on its Code.
    */
   readonly masterCursor: Readonly<Partial<Record<MasterForm, MasterCursor>>>;
+  /** The largest file anybody may choose, in megabytes, wherever one is asked for. */
+  readonly maxUploadSize: number;
+  /** The largest for one purpose, in megabytes, where it is not the same as for the rest. */
+  readonly maxUploadSizeFor: Readonly<Partial<Record<UploadPlace, number>>>;
   /**
    * Whether the firm charges tax at all. Off, every tax field and column - the tax
    * mode, the rate on a line, the tax on a bill, the tax rate on a product - stays out
@@ -380,10 +404,14 @@ export const GST_RATES: readonly number[] = [0, 0.25, 3, 5, 12, 18, 28, 40];
 /** The Gulf's VAT rates. Two, and one of them is zero. */
 export const VAT_RATES: readonly number[] = [0, 5];
 
-const DEFAULTS: AppSettings = {
+/** How each setting begins, until a firm chooses. */
+export const DEFAULTS: AppSettings = {
   autoTranslateArabic: false,
   showFirmNameInMenu: false,
   masterCursor: {},
+  // Above what a phone's camera makes. A firm's whole books come in one file, a larger one.
+  maxUploadSize: 20,
+  maxUploadSizeFor: { importFiles: 100 },
   translationApiKey: '',
   taxRegime: TaxRegime.gccVat,
   taxEnabled: true,
@@ -395,6 +423,7 @@ const DEFAULTS: AppSettings = {
   taxRates: VAT_RATES,
   defaultTaxRate: 5,
   preferredWarehouseId: '',
+  preferredWarehouseByBranch: {},
   defaultCategoryId: '',
   defaultStockUnitId: '',
   defaultPaymentMode: '',
@@ -550,6 +579,7 @@ const FIRM_ONLY: readonly (keyof AppSettings)[] = [
   'defaultTaxRate',
   'firmTheme',
   'preferredWarehouseId',
+  'preferredWarehouseByBranch',
   'defaultCategoryId',
   'defaultStockUnitId',
   'defaultBrandId',
@@ -1099,13 +1129,18 @@ export function useGodownsOn(): boolean {
 
 /**
  * The godown a new document starts in: Settings › Inventory's, while the firm still has
- * it, else the master's default. Blank where there are several and nobody has said which.
+ * it, else the branch's own, else the master's default. Blank where there are several and
+ * nobody has said which.
  */
 export function useStartingGodown(warehouses: readonly WarehouseSummary[]): string {
-  const preferredId = useSettings((state) => state.preferredWarehouseId);
+  const branchId = currentBranchId();
+  const ofFirm = useSettings((state) => state.preferredWarehouseId);
+  const ofBranch = useSettings((state) =>
+    branchId === null ? '' : (state.preferredWarehouseByBranch[branchId] ?? ''),
+  );
   const godownsOn = useGodownsOn();
 
-  return startingGodown(warehouses, preferredId, godownsOn)?.id ?? '';
+  return startingGodown(warehouses, { branchId, ofBranch, ofFirm, godownsOn })?.id ?? '';
 }
 
 /** The column keys that say where stock is held. */

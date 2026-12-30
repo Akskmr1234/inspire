@@ -22,6 +22,7 @@ public sealed class JobCardConfiguration : IEntityTypeConfiguration<JobCard>
         builder.Property(card => card.Id).ValueGeneratedNever();
 
         builder.Property(card => card.Number).HasMaxLength(50).IsRequired();
+        BranchStamp.Keep(builder);
         builder.Property(card => card.Status).HasConversion<int>().IsRequired();
         builder.Property(card => card.PaymentMode).HasConversion<int>().IsRequired();
 
@@ -202,6 +203,7 @@ public sealed class RmaConfiguration : IEntityTypeConfiguration<Rma>
         builder.Property(rma => rma.Id).ValueGeneratedNever();
 
         builder.Property(rma => rma.Number).HasMaxLength(50).IsRequired();
+        BranchStamp.Keep(builder);
         builder.Property(rma => rma.Direction).HasConversion<int>().IsRequired();
         builder.Property(rma => rma.Status).HasConversion<int>().IsRequired();
         builder.Property(rma => rma.Condition).HasConversion<int?>();

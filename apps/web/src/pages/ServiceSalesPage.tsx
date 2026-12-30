@@ -44,6 +44,7 @@ import {
 import { isCashOrBank, LedgerKind, listLedgers, type LedgerSummary } from '@/lib/ledgers';
 import { useBookCurrency } from '@/lib/bookCurrency';
 import { lineAmounts, moneyAlways as money } from '@/lib/money';
+import { useBranchesSeen } from '@/lib/myFirm';
 import { quantityText } from '@/lib/quantity';
 import { listProducts, type ProductSummary } from '@/lib/products';
 import { postSalesInvoice, SalesPaymentMode, TaxMode } from '@/lib/sales';
@@ -109,6 +110,7 @@ export function ServiceSalesPage(): React.JSX.Element {
   const can = useSession((s) => s.can);
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState('');
+  const branches = useBranchesSeen();
   const notice = params.get('saved');
 
   const sales = useQuery<readonly JobCardSummary[], ApiError>({
@@ -180,7 +182,7 @@ export function ServiceSalesPage(): React.JSX.Element {
 
   return (
     <section className="page">
-      <PageHeading title={t('serviceSales.title')} />
+      <PageHeading title={t('serviceSales.title')} subtitle={branches ?? undefined} />
 
       {notice !== null && (
         <p className="alert-success flex items-center gap-3">

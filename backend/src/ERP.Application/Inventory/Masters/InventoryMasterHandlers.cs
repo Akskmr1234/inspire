@@ -89,7 +89,7 @@ public sealed class ListInventoryMastersQueryHandler
         return firm.IsFailure
             ? Result.Failure<IReadOnlyList<WarehouseSummary>>(firm.Error)
             : Result.Success(await _reader.ReadWarehousesAsync(
-                firm.Value, request.IncludeInactive, cancellationToken));
+                firm.Value, request.IncludeInactive, request.EveryBranch, cancellationToken));
     }
 }
 
@@ -497,9 +497,17 @@ public sealed class CreateWarehouseCommandHandler
             return Result.Failure<Guid>(code.Error);
         }
 
+        // One that every branch shares is made by whoever works in all of them.
+        BranchId? unsaid = _tenantContext.Branches is null ? null : _tenantContext.BranchId;
+        BranchId? branch = request.BranchId is { } chosen ? BranchId.From(chosen) : unsaid;
+
+        if (branch is { } named && !await _masters.IsBranchOfAsync(firm.Value, named, cancellationToken))
+        {
+            return Result.Failure<Guid>(MasterContext.NoSuchBranch());
+        }
+
         Result<Warehouse> created = Warehouse.Create(
-            _tenantContext.TenantId, firm.Value, code.Value, request.Name,
-            request.BranchId is { } branchId ? BranchId.From(branchId) : null);
+            _tenantContext.TenantId, firm.Value, code.Value, request.Name, branch);
 
         if (created.IsFailure)
         {
@@ -576,6 +584,11 @@ public sealed class SetDefaultWarehouseCommandHandler
         {
             return Result.Failure(Error.NotFound(
                 "Warehouse.NotFound", "No such warehouse in the selected firm."));
+        }
+
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure(BranchErrors.AffectsEveryBranch("The default warehouse"));
         }
 
         // Demoted before the new one is promoted, and in the same transaction. The
@@ -982,6 +995,38 @@ public sealed class UpdateMasterCommandHandler : ICommandHandler<UpdateMasterCom
 
         warehouse.SetArabicName(request.NameArabic);
 
-        return warehouse.SetAddress(request.Address);
+        Result addressed = warehouse.SetAddress(request.Address);
+
+        return addressed.IsFailure
+            ? addressed
+            : await AssignAsync(warehouse, request.BranchId, firmId, cancellationToken);
+    }
+
+    /// <summary>Gives a warehouse to another branch, where it is not already theirs.</summary>
+    private async Task<Result> AssignAsync(
+        Warehouse warehouse,
+        Guid? branchId,
+        FirmId firmId,
+        CancellationToken cancellationToken)
+    {
+        if (branchId == warehouse.BranchId?.Value)
+        {
+            return Result.Success();
+        }
+
+        // Its stock goes out of one branch's sight and into another's.
+        if (_tenantContext.Branches is not null)
+        {
+            return Result.Failure(BranchErrors.AffectsEveryBranch("Giving a warehouse to a branch"));
+        }
+
+        if (branchId is not { } chosen)
+        {
+            return warehouse.AssignTo(null);
+        }
+
+        return await _masters.IsBranchOfAsync(firmId, BranchId.From(chosen), cancellationToken)
+            ? warehouse.AssignTo(BranchId.From(chosen))
+            : Result.Failure(MasterContext.NoSuchBranch());
     }
 }

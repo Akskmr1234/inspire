@@ -25,6 +25,8 @@ import {
   type PrintableDocument,
 } from '@/lib/printing';
 import { today } from '@/lib/dates';
+import { shrinkPicture, type PictureShape } from '@/lib/photos';
+import { useUploadLimit } from '@/lib/uploads';
 import { useSession } from '@/stores/session';
 
 /** What it takes to change a layout. */
@@ -123,27 +125,8 @@ function sampleDocument(
   };
 }
 
-/** Shrinks a logo so it travels inside the settings rather than as a file of its own. */
-function shrinkLogo(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('unreadable'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('not an image'));
-      image.onload = () => {
-        const scale = Math.min(1, 400 / image.width, 160 / image.height);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
+/** Small enough to travel inside the settings rather than as a file of its own. */
+const PRINTED_LOGO: PictureShape = { width: 400, height: 160, type: 'image/png' };
 
 /**
  * Designs the layouts documents print on.
@@ -379,6 +362,7 @@ function TemplateForm({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [logoError, setLogoError] = useState<string | null>(null);
+  const logoLimit = useUploadLimit('logos');
 
   const set = <K extends keyof PrintTemplate>(key: K, value: PrintTemplate[K]): void =>
     onChange({ ...template, [key]: value });
@@ -499,8 +483,12 @@ function TemplateForm({
                       // Cleared, so choosing the same picture again still counts.
                       event.target.value = '';
                       if (!file) return;
-                      setLogoError(null);
-                      shrinkLogo(file)
+
+                      const refusal = logoLimit.refusal(file);
+                      setLogoError(refusal);
+                      if (refusal !== null) return;
+
+                      shrinkPicture(file, PRINTED_LOGO)
                         .then((logo) => set('company', { ...template.company, logo }))
                         .catch(() => setLogoError(t('printing.logoUnreadable')));
                     }}
@@ -516,10 +504,12 @@ function TemplateForm({
                   </button>
                 )}
               </div>
-              {logoError && (
-                <span className="text-xs text-red-600 dark:text-red-400">
+              {logoError ? (
+                <span role="alert" className="text-xs text-red-600 dark:text-red-400">
                   {logoError}
                 </span>
+              ) : (
+                <span className="text-xs text-ink-muted">{logoLimit.note}</span>
               )}
             </div>
           </>

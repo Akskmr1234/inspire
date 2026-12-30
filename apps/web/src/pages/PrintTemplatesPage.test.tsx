@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '@/i18n';
+import { fileOf } from '@/test/files';
 
 /*
   A bill has to say who it is from. A layout started with no name on it, so a new firm's
@@ -79,6 +80,18 @@ it('heads a layout nobody has filled in with the firm and the branch in hand', a
   expect(printed()).toContain('4444 1111');
   expect(printed()).toContain('TRN-1');
   expect(screen.queryByLabelText('Company name')).toBeNull();
+});
+
+it('prints no logo from a file larger than the firm allows', async () => {
+  await waitFor(() => expect(printed()).toContain('Inspire Trading'));
+  fireEvent.click(screen.getByLabelText('Use the firm’s own details'));
+
+  const logo = document.querySelector<HTMLInputElement>('input[type=file]')!;
+  fireEvent.change(logo, { target: { files: [fileOf('sign.png', 32, 'image/png')] } });
+
+  expect(screen.getByRole('alert').textContent).toBe(
+    'sign.png is 32 MB. The largest file allowed here is 20 MB.',
+  );
 });
 
 it('starts a layout’s own details from the firm’s, and saves them', async () => {

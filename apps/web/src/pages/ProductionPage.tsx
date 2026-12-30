@@ -183,7 +183,7 @@ export function BomsPage(): React.JSX.Element {
 
   return (
     <>
-      <ReportFrame title={t('nav.boms')} query={query}>
+      <ReportFrame title={t('nav.boms')} query={query} firmWide>
         {(rows) => (
           <div className="space-y-3">
             {error && !editing && <Alert tone="error">{error}</Alert>}

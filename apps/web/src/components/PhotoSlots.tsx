@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { ApiError } from '@/lib/api';
 import { PHOTO_SLOTS, shrinkPicture } from '@/lib/photos';
+import { useUploadLimit } from '@/lib/uploads';
+import type { UploadPlace } from '@/stores/settings';
 
 /**
  * Up to three photographs of a record, each saved the moment it is chosen.
@@ -12,11 +14,14 @@ import { PHOTO_SLOTS, shrinkPicture } from '@/lib/photos';
  * a card or a list shows.
  */
 export function PhotoSlots({
+  place,
   queryKey,
   load,
   save,
   canEdit,
 }: {
+  /** Whose photographs these are, for how large each may be. */
+  readonly place: UploadPlace;
   readonly queryKey: readonly unknown[];
   readonly load: () => Promise<readonly (string | null)[]>;
   readonly save: (slot: number, content: string | null) => Promise<void>;
@@ -24,6 +29,7 @@ export function PhotoSlots({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const limit = useUploadLimit(place);
   const [problem, setProblem] = useState<string | null>(null);
 
   const photos = useQuery<readonly (string | null)[], ApiError>({
@@ -53,7 +59,10 @@ export function PhotoSlots({
             busy={store.isPending}
             canEdit={canEdit}
             onPick={(file) => {
-              setProblem(null);
+              const refusal = limit.refusal(file);
+              setProblem(refusal);
+              if (refusal !== null) return;
+
               shrinkPicture(file)
                 .then((content) => store.mutate({ slot: index + 1, content }))
                 .catch(() => setProblem(t('photos.invalid')));
@@ -62,6 +71,7 @@ export function PhotoSlots({
           />
         ))}
       </div>
+      {canEdit && <p className="text-xs text-ink-muted">{limit.note}</p>}
     </div>
   );
 }

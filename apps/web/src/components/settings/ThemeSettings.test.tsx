@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileOf } from '@/test/files';
 import { renderPage } from '@/test/renderPage';
 import type { FirmThemes } from '@/lib/themes';
 
@@ -87,6 +88,22 @@ describe('the firm’s logo', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(saves().at(-1)?.logo).toBeNull());
+  });
+
+  it('is no larger than the firm allows', async () => {
+    renderPage(<ThemeSettings />);
+    const user = userEvent.setup();
+
+    const input = (await screen.findByLabelText('Upload logo')) as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    await user.upload(input, fileOf('banner.png', 21, 'image/png'));
+
+    expect(
+      await screen.findByText(
+        'banner.png is 21 MB. The largest file allowed here is 20 MB.',
+      ),
+    ).toBeTruthy();
+    expect(saves()).toEqual([]);
   });
 
   it('stays when something else about the theme is changed', async () => {

@@ -67,6 +67,7 @@ import {
   useStartingGodown,
 } from '@/stores/settings';
 import { listMaster, type WarehouseSummary } from '@/lib/inventory';
+import { godownOption, useEveryGodown } from '@/lib/godowns';
 import { ItemType, listProducts, type ProductSummary } from '@/lib/products';
 import {
   cancelStockDocument,
@@ -831,6 +832,8 @@ export function StockEntry({
 
   const showRate = carriesRate(type);
   const transfer = isTransfer(type) && !dispatching;
+  // Goods can be sent to any branch, from a godown of one's own.
+  const destinations = useEveryGodown(transfer);
   const counting = isCount(type);
   const quantityLabel = counting ? t('stock.counted') : t('stock.quantity');
 
@@ -1153,9 +1156,9 @@ export function StockEntry({
                   onChange={setDestinationId}
                   label={t('stock.toWarehouse')}
                   placeholder={t('stock.choose')}
-                  options={warehouses
+                  options={destinations.open
                     .filter((warehouse) => warehouse.id !== warehouseId)
-                    .map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
+                    .map(godownOption)}
                 />
               </Field>
             )}
