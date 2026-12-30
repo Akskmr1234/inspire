@@ -271,7 +271,7 @@ internal sealed class TwoBranches
         string body = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, $"{because}: {body}");
-        JsonDocument.Parse(body).RootElement.GetProperty("title").GetString()
+        JsonElement.Parse(body).GetProperty("title").GetString()
             .ShouldBe("Branch.NotYours", because);
     }
 
