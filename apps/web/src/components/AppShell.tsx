@@ -568,8 +568,8 @@ export function AppShell(): React.JSX.Element {
               </button>
               <ThemeSwitch theme={theme} onChange={setTheme} />
 
-              {/* Also in the profile's own panel, so on a small laptop its room goes to the
-                  names of the firm and the branch. */}
+              {/* On a small laptop its room goes to the names of the firm and the branch, and
+                  the profile's panel has it instead. */}
               <div className="hidden @[70rem]/bar:block">
                 <Switch<Language>
                   value={language}
@@ -783,12 +783,13 @@ function UserProfileDropdown({
           </div>
 
           {/*
-            The switches the bar shows beside the avatar where it is wide enough. Below
-            that the bar is the screen's title and its button, and these are rows here with a
-            word each, which a thumb finds more easily than two glyphs anyway.
+            The switches the bar shows beside the avatar where it is wide enough - the
+            language's a little later than the theme's. Below that the bar is the screen's
+            title and its button, and these are rows here with a word each, which a thumb
+            finds more easily than two glyphs anyway.
           */}
-          <div className="space-y-2 border-t border-line px-2.5 py-2.5 @[62rem]/bar:hidden">
-            <div className="flex items-center justify-between gap-3">
+          <div className="space-y-2 border-t border-line px-2.5 py-2.5 @[70rem]/bar:hidden">
+            <div className="flex items-center justify-between gap-3 @[62rem]/bar:hidden">
               <span className="text-sm font-medium text-ink">{t('common.theme')}</span>
               <Switch<Theme>
                 value={theme}

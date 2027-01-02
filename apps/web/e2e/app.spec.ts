@@ -192,6 +192,31 @@ test('the chosen theme and language are marked in full', async ({ page }) => {
   }
 });
 
+// In the bar where it has room for them, and in the profile's panel where it has not:
+// never in neither, as the language was on a small laptop, and never in both.
+test('the theme and the language can be chosen at every width', async ({ page }) => {
+  await mockSession(page);
+  await page.goto('/inventory/units');
+  await expect(page.getByText('A master record', { exact: true })).toBeVisible();
+  const person = page.locator('.app-profile > button');
+
+  for (const width of [320, 390, 768, 1024, 1180, 1280, 1366, 1440, 1536, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    await person.click();
+    await expect(person).toHaveAttribute('aria-expanded', 'true');
+
+    for (const choice of [/^(Theme|Dark)$/, /^(ع|العربية)$/]) {
+      await expect(
+        page.getByRole('button', { name: choice }),
+        `${width}px, ${choice}`,
+      ).toHaveCount(1);
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(person).toHaveAttribute('aria-expanded', 'false');
+  }
+});
+
 test('a tap on the page closes the panel of where the user works, and nothing else', async ({
   page,
 }) => {
