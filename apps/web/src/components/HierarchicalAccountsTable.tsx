@@ -412,7 +412,7 @@ export function HierarchicalAccountsTable({
           <div
             role="group"
             aria-label={t('reports.hierarchyLevels')}
-            className="inline-flex rounded-lg bg-surface-2 p-1 border border-line"
+            className="inline-flex max-w-full rounded-lg bg-surface-2 p-1 border border-line"
           >
             {levels.map((option) => (
               <button
@@ -421,7 +421,7 @@ export function HierarchicalAccountsTable({
                 aria-pressed={level === option.level}
                 onClick={() => setLevel(option.level)}
                 className={clsx(
-                  'rounded-md px-2.5 py-1 text-xs font-semibold transition',
+                  'rounded-md px-2.5 py-1 text-xs font-semibold transition max-[22.5rem]:px-1',
                   level === option.level
                     ? 'bg-surface text-ink shadow-2xs'
                     : 'text-ink-muted hover:bg-surface hover:text-ink',

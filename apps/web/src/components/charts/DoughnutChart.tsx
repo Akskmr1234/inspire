@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef } from 'react';
 import clsx from 'clsx';
-import { stepWithKeys } from '@/components/charts/ChartParts';
+import { stepWithKeys, usePickedMark } from '@/components/charts/ChartParts';
 
 /** One slice: who or what it is, its share of the whole, and how it is written. */
 export interface DoughnutSlice {
@@ -46,7 +46,8 @@ export function DoughnutChart({
   readonly total: string;
   readonly totalNote: string;
 }): React.JSX.Element {
-  const [active, setActive] = useState<number | null>(null);
+  const chart = useRef<HTMLDivElement>(null);
+  const { active, setActive, letGo } = usePickedMark(chart);
   const drawn = slices.map((slice) => Math.max(0, slice.value));
   const whole = drawn.reduce((sum, value) => sum + value, 0);
   const shareOf = (index: number): number | null =>
@@ -74,7 +75,7 @@ export function DoughnutChart({
   return (
     // Side by side only where the card is wide enough for the names beside the ring;
     // in a narrow card the list goes under it at full width, so no name is cut short.
-    <div className="@container">
+    <div ref={chart} className="@container">
       <div className="flex flex-col items-center gap-4 @md:flex-row @md:items-start">
         <div className="relative shrink-0" style={{ width: SIZE, height: SIZE }}>
           <svg
@@ -87,7 +88,7 @@ export function DoughnutChart({
             className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-500"
             onKeyDown={(event) => stepWithKeys(event, active, slices.length, setActive)}
             onBlur={() => setActive(null)}
-            onMouseLeave={() => setActive(null)}
+            {...letGo}
           >
             {whole <= 0 ? (
               <circle
@@ -111,7 +112,7 @@ export function DoughnutChart({
                   strokeLinejoin="round"
                   opacity={active === null || active === arc.index ? 1 : 0.3}
                   className="cursor-pointer transition-opacity duration-150"
-                  onMouseEnter={() => setActive(arc.index)}
+                  onPointerEnter={() => setActive(arc.index)}
                 />
               ))
             )}
@@ -145,8 +146,10 @@ export function DoughnutChart({
           {slices.map((slice, index) => (
             <li
               key={slice.key}
-              onMouseEnter={() => setActive(index)}
-              onMouseLeave={() => setActive(null)}
+              onPointerEnter={() => setActive(index)}
+              // Again once pressed: the press takes the ring's focus, and with it the pick.
+              onClick={() => setActive(index)}
+              {...letGo}
               className={clsx(
                 'flex items-center gap-2 rounded-md px-2 py-1 text-sm transition-colors',
                 active === index && 'bg-surface-2',

@@ -154,15 +154,16 @@ export function TouchProductGrid({
         </div>
       )}
 
-      {/* Product Tiles Grid */}
-      <div className="flex-1 min-h-0 overflow-y-auto pe-1">
+      {/* As many tiles to a row as the grid's own width has room for, never the window's:
+          beside a bill on a tablet three to a row left each too narrow for its name. */}
+      <div className="@container/tiles flex-1 min-h-0 overflow-y-auto pe-1">
         {filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-8 text-center text-xs text-ink-muted">
             <p className="font-medium text-ink">{t('sales.noProductsFound')}</p>
             <p className="mt-1 text-[11px]">{t('sales.noProductsCategory')}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 @[15rem]/tiles:grid-cols-2 @[30rem]/tiles:grid-cols-3 @[50rem]/tiles:grid-cols-4 gap-2">
             {filteredProducts.map((product) => {
               const inCart = quantitiesInCart.get(product.id) ?? 0;
               const stock = onHand?.(product.id) ?? product.stockQuantity;

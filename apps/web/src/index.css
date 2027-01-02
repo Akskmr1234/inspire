@@ -954,7 +954,11 @@
     because a ledger named in Arabic and English is longer than any bar.
   */
   .topbar-heading {
-    @apply flex min-w-0 flex-1 flex-col gap-x-2 sm:flex-row sm:items-baseline;
+    @apply flex flex-1 flex-col gap-x-2 sm:flex-row sm:items-baseline;
+    /* What the name of the screen is always left: the bar's controls go on to a second
+       line before it gets less. Contained, or a long name would ask for all its width. */
+    min-width: 7rem;
+    contain: inline-size;
   }
 
   .topbar-title {
@@ -2610,6 +2614,24 @@
        one fell short of the 4.5:1 that small text needs. */
     color: var(--color-ink-muted);
     pointer-events: none;
+    /* One line, whatever its words: a second would lie over the value. */
+    overflow-x: clip;
+    white-space: nowrap;
+  }
+
+  /* The words give way, and the star that marks the field mandatory stays. Cut at their
+     end alone, as an Arabic name keeps its marks above the line and its tails below. */
+  .field-label > .field-label-text {
+    min-width: 0;
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+  }
+
+  /* So do words that are the caption's only content, with no span of their own. */
+  .field-label:not(:has(> *)) {
+    display: block;
+    text-overflow: ellipsis;
   }
 
   /* Many to a row along the top of a document, the boxes give their words what they can

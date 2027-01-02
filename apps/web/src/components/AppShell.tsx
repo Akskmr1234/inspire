@@ -15,7 +15,7 @@ import { currentDisplayName, type ApiError } from '@/lib/api';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { HeadingSlotProvider, useHeadingSlot } from '@/components/PageHeading';
 import { CommandPalette, opensPalette } from '@/components/CommandPalette';
-import { NavFlyout, useNavFlyout } from '@/components/NavFlyout';
+import { NavFlyout, onMouse, useNavFlyout } from '@/components/NavFlyout';
 import { KeyboardShortcuts } from '@/components/KeyboardShortcuts';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { FirmSwitcher, useCurrentWorkplace } from '@/components/FirmSwitcher';
@@ -491,11 +491,13 @@ export function AppShell(): React.JSX.Element {
           */}
           <div
             ref={setElement}
-            className="app-heading-slot flex min-w-0 flex-1 items-center gap-2 max-sm:hidden"
+            className="app-heading-slot flex flex-1 items-center gap-2 max-sm:hidden"
           />
 
-          <div className="app-topbar-controls flex min-w-0 items-center gap-1.5 max-sm:flex-1 max-sm:justify-end sm:flex-wrap sm:gap-2">
-            <WorkplaceSwitcher className="flex-1 sm:hidden" />
+          <div className="app-topbar-controls flex min-w-0 items-center gap-1.5 max-sm:flex-1 max-sm:justify-end sm:ms-auto sm:flex-wrap sm:gap-2">
+            {/* One button where two pickers would leave the title no room, and the two
+                themselves from a laptop's bar up. */}
+            <WorkplaceSwitcher className="max-sm:flex-1 sm:w-36 @[46rem]/bar:w-44 @[62rem]/bar:hidden" />
 
             {/*
               The palette's own doorway. A shortcut nobody is told about is a
@@ -539,7 +541,7 @@ export function AppShell(): React.JSX.Element {
               tablet they cut every title to a few letters and sat on top of the screen's
               own button. A laptop's holds them, but not the user's name as well.
             */}
-            <div className="app-context-switchers contents max-sm:hidden">
+            <div className="app-context-switchers hidden @[62rem]/bar:contents">
               <FirmSwitcher />
               <BranchSwitcher />
             </div>
@@ -566,15 +568,19 @@ export function AppShell(): React.JSX.Element {
               </button>
               <ThemeSwitch theme={theme} onChange={setTheme} />
 
-              <Switch<Language>
-                value={language}
-                options={[
-                  ['en', 'EN'],
-                  ['ar', 'ع'],
-                ]}
-                onChange={(next) => void changeLanguage(next)}
-                label={t('common.language')}
-              />
+              {/* Also in the profile's own panel, so on a small laptop its room goes to the
+                  names of the firm and the branch. */}
+              <div className="hidden @[70rem]/bar:block">
+                <Switch<Language>
+                  value={language}
+                  options={[
+                    ['en', 'EN'],
+                    ['ar', 'ع'],
+                  ]}
+                  onChange={(next) => void changeLanguage(next)}
+                  label={t('common.language')}
+                />
+              </div>
 
               {/*
                 Flex rather than the grid `.btn-icon` uses: that class centres a single
@@ -905,8 +911,11 @@ function NavDrawer({
         >
           <Dialog.Title className="sr-only">{t('nav.menu')}</Dialog.Title>
 
-          <div className="flex items-center justify-between gap-2 border-b border-line pe-2">
-            <Brand collapsed={false} />
+          {/* The brand takes the room the button leaves it, whatever the logo's shape. */}
+          <div className="flex items-center border-b border-line pe-2">
+            <div className="min-w-0 flex-1">
+              <Brand collapsed={false} />
+            </div>
             <Dialog.Close className="btn-icon" aria-label={t('nav.closeMenu')}>
               <IconClose />
             </Dialog.Close>
@@ -953,8 +962,11 @@ function PrintedFirm(): React.JSX.Element | null {
   ) : null;
 }
 
-/** The tallest the logo stands at the top of the menu when it has the width to itself. */
-const MENU_LOGO_HEIGHT = 80;
+/**
+ * The tallest the logo stands at the top of the menu when it has the width to itself, in
+ * `rem` so it follows the text size. The same as `max-h-20`.
+ */
+const MENU_LOGO_HEIGHT = 5;
 
 function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1028,7 +1040,7 @@ function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Elemen
             ratio
               ? {
                   aspectRatio: String(ratio),
-                  width: `min(100%, ${Math.round(MENU_LOGO_HEIGHT * ratio)}px)`,
+                  width: `min(100%, ${(MENU_LOGO_HEIGHT * ratio).toFixed(2)}rem)`,
                 }
               : undefined
           }
@@ -1040,8 +1052,9 @@ function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Elemen
 
   const wide = ratio !== null && ratio > 1.25;
 
+  // The name goes under a logo that leaves it too little room beside it.
   return (
-    <div className="app-brand flex min-h-[4.5rem] shrink-0 items-center gap-3 px-4 py-3">
+    <div className="app-brand flex min-h-[4.5rem] shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3">
       {hasLogo ? (
         <img
           src={logo}
@@ -1053,7 +1066,7 @@ function Brand({ collapsed }: { readonly collapsed: boolean }): React.JSX.Elemen
       ) : (
         monogram('size-12 text-base')
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[5.5rem] flex-1">
         <p className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight break-words text-ink">
           {named ? (firmName ?? '') : t('app.name')}
         </p>
@@ -1235,8 +1248,7 @@ function CollapsedGroup({
       aria-label={label}
       aria-haspopup="true"
       aria-expanded={flown}
-      onMouseEnter={(event) => onHover(event.currentTarget)}
-      onMouseLeave={onLeave}
+      {...onMouse(onHover, onLeave)}
       onClick={(event) => onShow(event.currentTarget)}
       className={clsx(
         'nav-group justify-center px-0',
@@ -1286,8 +1298,7 @@ function SidebarGroup({
       <button
         type="button"
         onClick={onToggle}
-        onMouseEnter={(event) => onHover(event.currentTarget)}
-        onMouseLeave={onLeave}
+        {...onMouse(onHover, onLeave)}
         aria-expanded={open}
         className={clsx(
           'nav-group',
@@ -1541,7 +1552,8 @@ function ThemeSwitch({
  * A segmented control.
  *
  * The selected segment is marked by a panel that slides between positions rather than
- * by recolouring each button, so the selection reads as one thing moving.
+ * by recolouring each button, so the selection reads as one thing moving. The segments are
+ * all as wide as the longest, which is what lets one panel cover any of them.
  */
 function Switch<T extends string>({
   value,
@@ -1563,7 +1575,7 @@ function Switch<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="relative flex rounded-lg border border-line bg-surface-2 p-0.5"
+      className="relative grid auto-cols-fr grid-flow-col rounded-lg border border-line bg-surface-2 p-0.5"
     >
       <span
         aria-hidden="true"

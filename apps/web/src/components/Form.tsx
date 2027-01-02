@@ -65,7 +65,7 @@ export function Field({
   return (
     <div className={clsx('field', className)}>
       <label htmlFor={controlId} className="field-label">
-        {label}
+        <span className="field-label-text">{label}</span>
         {required && (
           <span aria-hidden="true" className="field-required">
             *

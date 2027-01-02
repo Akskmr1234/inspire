@@ -740,7 +740,7 @@ export function DataGrid<TRow>({
           screens agreed on where it was. The add button leads, filled; the view
           controls follow as one group, in one order, on every screen.
         */}
-        <div className="order-2 ms-auto flex shrink-0 items-center gap-1.5 sm:order-none">
+        <div className="order-2 ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 sm:order-none">
           {saved && <span className="badge-success animate-pop">{saved}</span>}
 
           {actions}

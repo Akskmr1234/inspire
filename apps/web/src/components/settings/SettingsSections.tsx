@@ -252,43 +252,46 @@ function MasterCursorSettings(): React.JSX.Element {
 
   return (
     <SettingsCard title={t('prefs.cursorTitle')}>
-      <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-        {MASTER_FORMS.map((form) => {
-          const current = chosen?.[form] ?? 'code';
-          const label = t(`prefs.cursorForms.${form}`);
-          return (
-            <li key={form} className="flex min-w-0 items-center justify-between gap-3">
-              <span className="truncate text-sm text-ink">{label}</span>
-              <div
-                role="radiogroup"
-                aria-label={label}
-                className="flex shrink-0 gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
-              >
-                {choices.map((choice) => (
-                  <button
-                    key={choice}
-                    type="button"
-                    role="radio"
-                    aria-checked={current === choice}
-                    onClick={() =>
-                      update({ masterCursor: { ...chosen, [form]: choice } })
-                    }
-                    className={clsx(
-                      'rounded-md px-2 py-0.5 text-xs font-medium transition',
-                      'disabled:pointer-events-none disabled:opacity-50',
-                      current === choice
-                        ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
-                        : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
-                    )}
-                  >
-                    {choice === 'code' ? t('prefs.cursorCode') : t('prefs.cursorName')}
-                  </button>
-                ))}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {/* Two to a row where the box itself has room for two names and their choices. */}
+      <div className="@container">
+        <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 @[32rem]:grid-cols-2">
+          {MASTER_FORMS.map((form) => {
+            const current = chosen?.[form] ?? 'code';
+            const label = t(`prefs.cursorForms.${form}`);
+            return (
+              <li key={form} className="flex min-w-0 items-center justify-between gap-3">
+                <span className="truncate text-sm text-ink">{label}</span>
+                <div
+                  role="radiogroup"
+                  aria-label={label}
+                  className="flex shrink-0 gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+                >
+                  {choices.map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      role="radio"
+                      aria-checked={current === choice}
+                      onClick={() =>
+                        update({ masterCursor: { ...chosen, [form]: choice } })
+                      }
+                      className={clsx(
+                        'rounded-md px-2 py-0.5 text-xs font-medium transition',
+                        'disabled:pointer-events-none disabled:opacity-50',
+                        current === choice
+                          ? 'bg-surface text-ink shadow-sm ring-1 ring-line'
+                          : 'text-ink-muted hover:bg-surface/50 hover:text-ink',
+                      )}
+                    >
+                      {choice === 'code' ? t('prefs.cursorCode') : t('prefs.cursorName')}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </SettingsCard>
   );
 }

@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { renderPage } from '@/test/renderPage';
 
 /*
-  The phone's one button for where the session works: the branch named in full where
-  two pickers side by side showed four letters each, and the two choices in a panel.
+  The one button for where the session works, on a phone or a tablet: the branch named
+  in full where two pickers side by side showed four letters each, and the two choices in
+  a panel.
 */
 
 let branches: { branchId: string; name: string }[] = [];
@@ -61,7 +62,7 @@ describe('WorkplaceSwitcher', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   it('shows the firm above the branch where there is more than one', async () => {

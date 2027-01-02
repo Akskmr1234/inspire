@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { axisFormatter, niceTicks } from '@/lib/dashboardCharts';
 import {
   BAR_GAP,
@@ -7,6 +6,7 @@ import {
   axisWidth,
   barPath,
   stepWithKeys,
+  usePickedMark,
   useWidth,
 } from '@/components/charts/ChartParts';
 
@@ -64,7 +64,7 @@ export function ColumnChart({
   readonly label: string;
 }): React.JSX.Element {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const [active, setActive] = useState<number | null>(null);
+  const { active, setActive, letGo } = usePickedMark(ref);
 
   const count = labels.length;
   const values = series.flatMap((one) =>
@@ -121,7 +121,7 @@ export function ColumnChart({
       tabIndex={0}
       onKeyDown={(event) => stepWithKeys(event, active, count, setActive)}
       onBlur={() => setActive(null)}
-      onPointerLeave={() => setActive(null)}
+      {...letGo}
       className="relative rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
     >
       <svg

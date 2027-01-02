@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
@@ -163,5 +163,50 @@ describe('a product named in a table', () => {
     await vi.waitFor(() =>
       expect(large.getAttribute('src')).toBe('https://files.test/full.jpg'),
     );
+  });
+
+  it('opens for a mouse that rests on it, and closes behind it', async () => {
+    const user = userEvent.setup();
+    render(
+      wrapped(
+        <ProductPictureLabel
+          productId="p1"
+          name="A4 copier paper"
+          thumbnails={thumbnails}
+        />,
+      ),
+    );
+    const picture = screen.getByRole('button', { name: 'Picture of A4 copier paper' });
+
+    await user.hover(picture);
+    await screen.findByRole('img', { name: 'A4 copier paper' });
+
+    await user.unhover(picture);
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('img', { name: 'A4 copier paper' })).toBeNull(),
+    );
+  });
+
+  // After a finger's tap a browser makes up a mouse's events for old pages, the leaving
+  // included: on a tablet or a phone it took the picture away as soon as it opened.
+  it('stays open after a tap, whatever is made up of a mouse', async () => {
+    render(
+      wrapped(
+        <ProductPictureLabel
+          productId="p1"
+          name="A4 copier paper"
+          thumbnails={thumbnails}
+        />,
+      ),
+    );
+    const picture = screen.getByRole('button', { name: 'Picture of A4 copier paper' });
+
+    fireEvent.click(picture);
+    await screen.findByRole('img', { name: 'A4 copier paper' });
+    fireEvent.mouseLeave(picture);
+
+    // Longer than the picture waits once a mouse has left it.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByRole('img', { name: 'A4 copier paper' })).not.toBeNull();
   });
 });

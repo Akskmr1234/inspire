@@ -77,6 +77,12 @@ export function ProductThumbnail({
     timer.current = window.setTimeout(() => setOpen(next), next ? 250 : 120);
   };
 
+  // A mouse's alone. A finger's tap opens the picture by itself, and the browser follows it
+  // with the same events made up for old pages - one of which closed it again at once.
+  const hover = (event: React.PointerEvent, next: boolean): void => {
+    if (event.pointerType === 'mouse') later(next);
+  };
+
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
@@ -87,8 +93,8 @@ export function ProductThumbnail({
           // without it is missing; the name is beside it.
           tabIndex={-1}
           aria-label={t('products.photoOf', { name })}
-          onMouseEnter={() => later(true)}
-          onMouseLeave={() => later(false)}
+          onPointerEnter={(event) => hover(event, true)}
+          onPointerLeave={(event) => hover(event, false)}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
             event.stopPropagation();
@@ -114,9 +120,11 @@ export function ProductThumbnail({
           collisionPadding={12}
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
-          onMouseEnter={() => window.clearTimeout(timer.current)}
-          onMouseLeave={() => later(false)}
-          className="animate-drop z-[80] rounded-2xl border border-line/80 bg-surface p-2 shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10"
+          onPointerEnter={() => window.clearTimeout(timer.current)}
+          onPointerLeave={(event) => hover(event, false)}
+          // No wider than the room beside the line: on a small phone that is less than the
+          // picture's own size.
+          className="animate-drop z-[80] max-w-(--radix-popover-content-available-width) rounded-2xl border border-line/80 bg-surface p-2 shadow-2xl ring-1 ring-black/10 dark:border-white/10 dark:ring-white/10"
         >
           <Preview productId={productId} small={src} name={name} />
         </Popover.Content>
@@ -180,7 +188,7 @@ function Preview({
   const main = photos.data?.find((photo): photo is string => Boolean(photo));
 
   return (
-    <figure className="w-56 space-y-1.5">
+    <figure className="w-56 max-w-full space-y-1.5">
       <img
         src={main ?? small}
         alt={name}

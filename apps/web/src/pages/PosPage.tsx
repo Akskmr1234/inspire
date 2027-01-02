@@ -673,7 +673,7 @@ export function PosPage(): React.JSX.Element {
       )}
 
       {shift && (
-        <div className="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+        <div className="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
           {/* Left: what is being sold - scan, or tap. */}
           <div className="flex min-w-0 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3">

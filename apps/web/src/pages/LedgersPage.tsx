@@ -310,7 +310,9 @@ export function LedgersPage(): React.JSX.Element {
       {canAddGroups && (
         <button
           type="button"
-          className="btn-secondary btn-sm hidden sm:inline-flex"
+          // Beside New ledger where the bar has room for both and the screen's name; on
+          // anything narrower it is with the groups themselves.
+          className="btn-secondary btn-sm hidden xl:inline-flex"
           onClick={() => setGroupEditing('new')}
         >
           {t('ledgerMaster.newGroup')}
@@ -472,7 +474,7 @@ function GroupsTable({
   return (
     <div className="space-y-3">
       {canCreate && (
-        <div className="flex justify-end sm:hidden">
+        <div className="flex justify-end xl:hidden">
           <button type="button" className="btn-secondary btn-sm" onClick={onNew}>
             {t('ledgerMaster.newGroup')}
           </button>

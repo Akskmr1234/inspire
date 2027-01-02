@@ -43,7 +43,8 @@ export function BranchSwitcher({
         className={
           wide
             ? 'field-input w-full'
-            : 'field-input-sm max-w-24 truncate sm:max-w-44 py-1 text-xs font-medium'
+            : // As the firm's beside it, a little narrower.
+              'field-input-sm max-w-[clamp(9.5rem,40cqi-18.5rem,11rem)] truncate py-1 text-xs font-medium'
         }
       >
         {usable.map((branch) => (

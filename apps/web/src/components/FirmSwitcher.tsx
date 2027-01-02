@@ -51,7 +51,9 @@ export function FirmSwitcher({
         className={
           wide
             ? 'field-input w-full'
-            : 'field-input-sm max-w-24 truncate sm:max-w-48 py-1 text-xs font-semibold'
+            : // As much of a long name as the bar can spare: 10rem on a small laptop's,
+              // all of 12rem from about 74rem.
+              'field-input-sm max-w-[clamp(10rem,45cqi-21.5rem,12rem)] truncate py-1 text-xs font-semibold'
         }
       >
         {usable.map((firm) => (

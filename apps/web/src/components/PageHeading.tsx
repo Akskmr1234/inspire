@@ -145,8 +145,8 @@ export function PageHeading({
       {/*
         Grouped rather than loose: `.page-header` justifies its children apart, which
         would leave two buttons at opposite ends of the row with the heading between them.
-        In the bar they stay on its one line and it is the title that gives way; on the
-        page they go on to the next.
+        In the bar they stay on its one line and the title gives way, down to the share it
+        always keeps (`.topbar-heading`); on the page they go on to the next.
       */}
       {actions && (
         <div

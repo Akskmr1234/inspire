@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { axisFormatter, niceTicks } from '@/lib/dashboardCharts';
 import {
   ChartTooltip,
   axisWidth,
   stepWithKeys,
+  usePickedMark,
   useWidth,
 } from '@/components/charts/ChartParts';
 
@@ -44,7 +44,7 @@ export function AreaChart({
   readonly label: string;
 }): React.JSX.Element {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const [active, setActive] = useState<number | null>(null);
+  const { active, setActive, letGo } = usePickedMark(ref);
 
   const count = points.length;
   const ticks = niceTicks(
@@ -97,7 +97,7 @@ export function AreaChart({
       tabIndex={0}
       onKeyDown={(event) => stepWithKeys(event, active, count, setActive)}
       onBlur={() => setActive(null)}
-      onPointerLeave={() => setActive(null)}
+      {...letGo}
       className="relative rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
     >
       <svg

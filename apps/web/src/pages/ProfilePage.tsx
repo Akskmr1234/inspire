@@ -142,16 +142,21 @@ function ProfileHeader({
           two stack, because beside an 80px avatar the name would have to start on
           the banner to line up with its foot.
         */}
-        <div className="-mt-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
+        {/* The buttons go under a name they leave too little room beside them. */}
+        <div className="-mt-10 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+          <div className="flex max-w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
             <span className="grid size-20 shrink-0 place-items-center rounded-2xl border-4 border-surface bg-gradient-to-br from-brand-500 to-indigo-700 text-2xl font-bold text-white shadow-raised sm:size-24 sm:text-3xl">
               {initialsOf(account.displayName)}
             </span>
             <div className="min-w-0 sm:pb-1">
-              <h2 className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+              <h2
+                dir="auto"
+                className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl rtl:text-right"
+              >
                 {account.displayName}
               </h2>
-              <p className="truncate text-sm text-ink-muted">
+              {/* Written in Latin letters whatever the language, so the @ stays before it. */}
+              <p dir="ltr" className="truncate text-sm text-ink-muted rtl:text-right">
                 @{account.userName}
                 {account.email && (
                   <span className="hidden sm:inline"> · {account.email}</span>

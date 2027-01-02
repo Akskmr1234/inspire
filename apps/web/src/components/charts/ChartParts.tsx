@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 
@@ -48,6 +48,48 @@ export function useWidth<T extends HTMLElement>(
   }, [fallback]);
 
   return [ref, width] as const;
+}
+
+/**
+ * The mark a chart has picked out, whose figures it shows, and the handlers that let go
+ * of it again.
+ *
+ * A mouse lets go by leaving. A finger leaves the moment it is lifted, which took the
+ * figures away before they could be read: what it picked stays until the next press
+ * outside the chart, or until the press turns out to be the start of a scroll.
+ */
+export function usePickedMark(chart: React.RefObject<Element | null>): {
+  readonly active: number | null;
+  readonly setActive: (index: number | null) => void;
+  readonly letGo: {
+    readonly onPointerLeave: (event: React.PointerEvent) => void;
+    readonly onPointerCancel: () => void;
+  };
+} {
+  const [active, setActive] = useState<number | null>(null);
+  const picked = active !== null;
+
+  useEffect(() => {
+    if (!picked) return undefined;
+
+    const onPress = (event: PointerEvent): void => {
+      if (!chart.current?.contains(event.target as Node)) setActive(null);
+    };
+
+    window.addEventListener('pointerdown', onPress);
+    return () => window.removeEventListener('pointerdown', onPress);
+  }, [chart, picked]);
+
+  return {
+    active,
+    setActive,
+    letGo: {
+      onPointerLeave: (event) => {
+        if (event.pointerType !== 'touch') setActive(null);
+      },
+      onPointerCancel: () => setActive(null),
+    },
+  };
 }
 
 /**

@@ -14,8 +14,9 @@ import { useSession } from '@/stores/session';
   screen under it out in columns to the right, each a link, so a screen two levels down
   is one movement and one click away without unfolding anything.
 
-  Only where there is a pointer that hovers - a mouse or trackpad. A finger has no hover,
-  and on a phone or tablet the sections still open as they always have.
+  Only for a pointer that hovers - a mouse or trackpad. A finger has no hover: on a phone
+  or tablet the sections still open as they always have, and beside a folded sidebar a tap
+  opens the panel and a tap anywhere else puts it away.
 */
 
 /** Where the panel opens: beside the entry pointed at. */
@@ -42,6 +43,28 @@ function canHover(): boolean {
     typeof window !== 'undefined' &&
     window.matchMedia('(hover: hover) and (pointer: fine)').matches
   );
+}
+
+/**
+ * Handlers for a mouse coming and going, and no others. A browser follows a finger's tap
+ * with a mouse's events made up for old pages, and the last of them - the mouse leaving -
+ * put away the panel the tap had just opened.
+ */
+export function onMouse<T extends Element>(
+  enter: (element: T) => void,
+  leave: () => void,
+): {
+  readonly onPointerEnter: (event: React.PointerEvent<T>) => void;
+  readonly onPointerLeave: (event: React.PointerEvent<T>) => void;
+} {
+  return {
+    onPointerEnter: (event) => {
+      if (event.pointerType === 'mouse') enter(event.currentTarget);
+    },
+    onPointerLeave: (event) => {
+      if (event.pointerType === 'mouse') leave();
+    },
+  };
 }
 
 /** The panel's state and the handlers the sidebar's entries and the panel itself call. */
@@ -110,16 +133,25 @@ export function useNavFlyout(): {
     closing.current = window.setTimeout(() => setAnchor(null), CLOSE_AFTER_MS);
   }, []);
 
-  // Escape puts it away, as it does every other panel.
+  // Escape puts it away, as it does every other panel, and so does a press on anything but
+  // the panel and the sections themselves: a finger cannot move off it as a mouse does.
   useEffect(() => {
     if (!anchor) return;
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') close();
     };
+    const onPress = (event: PointerEvent): void => {
+      const pressed = event.target instanceof Element ? event.target : null;
+      if (!pressed?.closest('.nav-flyout, .nav-group')) close();
+    };
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPress);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPress);
+    };
   }, [anchor, close]);
 
   useEffect(
@@ -217,8 +249,7 @@ export function NavFlyout({
         insetInlineStart: anchor.edge + 8,
         gridTemplateColumns: `repeat(${Math.max(1, Math.min(3, columns.length))}, minmax(11rem, 1fr))`,
       }}
-      onMouseEnter={onKeep}
-      onMouseLeave={onLeave}
+      {...onMouse(onKeep, onLeave)}
     >
       <p className="nav-flyout-title">{label}</p>
       {columns.map((column) => (

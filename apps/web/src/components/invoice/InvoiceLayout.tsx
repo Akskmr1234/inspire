@@ -352,7 +352,7 @@ export function InvoiceActions({
       title={action.shortcut ? shortcutFor(action.shortcut) : undefined}
       className={clsx(
         main ? 'btn-primary' : 'btn-secondary',
-        'flex-1 px-3 whitespace-nowrap sm:flex-none sm:px-4',
+        'flex-1 px-3 whitespace-nowrap max-[22.5rem]:px-2 sm:flex-none sm:px-4',
       )}
     >
       {action.icon && <span className="hidden sm:inline-flex">{action.icon}</span>}
@@ -360,7 +360,7 @@ export function InvoiceActions({
       {action.shortcut && (
         <kbd
           className={clsx(
-            'hidden rounded px-1.5 py-px font-mono text-[10px] font-medium md:inline',
+            'hidden rounded px-1.5 py-px font-mono text-[10px] font-medium @[62rem]/actions:inline',
             main ? 'bg-black/20 text-white' : 'bg-surface-3 text-ink-muted',
           )}
         >
@@ -375,39 +375,45 @@ export function InvoiceActions({
       ref={bar}
       className="sticky bottom-0 z-20 border-t border-line/70 bg-canvas shadow-[0_-4px_12px_-8px_rgb(15_23_42/0.15)]"
     >
-      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:flex-nowrap sm:px-4">
-        {start && <div className="flex shrink-0 items-center gap-2">{start}</div>}
-        {total && (
-          <div
-            className={clsx(
-              'flex min-w-0 items-baseline justify-between gap-2 sm:basis-auto sm:flex-col sm:items-start sm:gap-0',
-              // Beside the buttons at the start on a phone, rather than a row of its own.
-              start ? 'flex-1 sm:flex-none' : 'basis-full',
-              billInView && 'lg:hidden',
-            )}
-          >
-            <span className="text-xs text-ink-muted">{total.label}</span>
-            <span className="text-lg leading-tight font-bold text-brand-600 tabular-nums dark:text-brand-300">
-              {total.amount}
-            </span>
+      {/* By the bar's own width, as the sidebar beside it takes a share of the window's.
+          The keys' names stand on the buttons only where every button fits with them, and
+          the buttons go on to a second line before the last of them goes over the edge.
+          The prompt below is outside: fixed to the window, it cannot be in a container. */}
+      <div className="@container/actions">
+        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
+          {start && <div className="flex shrink-0 items-center gap-2">{start}</div>}
+          {total && (
+            <div
+              className={clsx(
+                'flex min-w-0 items-baseline justify-between gap-2 sm:basis-auto sm:flex-col sm:items-start sm:gap-0',
+                // Beside the buttons at the start on a phone, rather than a row of its own.
+                start ? 'flex-1 sm:flex-none' : 'basis-full',
+                billInView && 'lg:hidden',
+              )}
+            >
+              <span className="text-xs text-ink-muted">{total.label}</span>
+              <span className="text-lg leading-tight font-bold text-brand-600 tabular-nums dark:text-brand-300">
+                {total.amount}
+              </span>
+            </div>
+          )}
+          {hints && <div className="hidden min-w-0 flex-1 lg:flex">{hints}</div>}
+          <div className="flex w-full flex-wrap items-center gap-2 sm:ms-auto sm:w-auto">
+            {/* Where a phone has three ways to save, this one is left to the cross at the
+                head of the window: four across, two of them ran onto a second line. */}
+            <button
+              type="button"
+              onClick={onCancel}
+              className={clsx(
+                'btn-secondary px-3 sm:px-4',
+                secondary.length > 1 && 'max-sm:hidden',
+              )}
+            >
+              {t('common.cancel')}
+            </button>
+            {secondary.map((action) => button(action, false))}
+            {button(primary, true)}
           </div>
-        )}
-        {hints && <div className="hidden min-w-0 flex-1 lg:flex">{hints}</div>}
-        <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
-          {/* Where a phone has three ways to save, this one is left to the cross at the
-              head of the window: four across, two of them ran onto a second line. */}
-          <button
-            type="button"
-            onClick={onCancel}
-            className={clsx(
-              'btn-secondary px-3 sm:px-4',
-              secondary.length > 1 && 'max-sm:hidden',
-            )}
-          >
-            {t('common.cancel')}
-          </button>
-          {secondary.map((action) => button(action, false))}
-          {button(primary, true)}
         </div>
       </div>
       {asking && (

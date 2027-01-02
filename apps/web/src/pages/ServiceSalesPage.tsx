@@ -1038,45 +1038,49 @@ function ServiceSaleForm({
         </div>
 
         {/* Where the job stands: each stage ticked with the day it was reached. */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {JOB_CARD_STAGES.map(({ key }) => {
-            const on = stages[key];
+        <div className="@container">
+          <div className="grid grid-cols-2 gap-3 @md:grid-cols-3 @3xl:grid-cols-6">
+            {JOB_CARD_STAGES.map(({ key }) => {
+              const on = stages[key];
 
-            return (
-              <div key={key} className="space-y-1">
-                <label
-                  className={clsx(
-                    'flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[13px] leading-4 font-medium transition',
-                    on !== null ? STAGE_COLOUR[key] : 'bg-surface-3 text-ink-muted',
+              return (
+                <div key={key} className="space-y-1">
+                  <label
+                    className={clsx(
+                      'flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[13px] leading-4 font-medium transition',
+                      on !== null ? STAGE_COLOUR[key] : 'bg-surface-3 text-ink-muted',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on !== null}
+                      disabled={card?.summary.status === JobCardStatus.cancelled}
+                      onChange={(event) =>
+                        setStages({
+                          ...stages,
+                          [key]: event.target.checked ? today() : null,
+                        })
+                      }
+                    />
+                    {key === 'dead'
+                      ? t('serviceSales.isDead')
+                      : t(`service.stage.${key}`)}
+                  </label>
+                  {on !== null && (
+                    <input
+                      type="date"
+                      aria-label={`${t(`service.stage.${key}`)} · ${t('service.date')}`}
+                      value={on}
+                      onChange={(event) =>
+                        setStages({ ...stages, [key]: event.target.value || null })
+                      }
+                      className="field-input-sm w-full"
+                    />
                   )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={on !== null}
-                    disabled={card?.summary.status === JobCardStatus.cancelled}
-                    onChange={(event) =>
-                      setStages({
-                        ...stages,
-                        [key]: event.target.checked ? today() : null,
-                      })
-                    }
-                  />
-                  {key === 'dead' ? t('serviceSales.isDead') : t(`service.stage.${key}`)}
-                </label>
-                {on !== null && (
-                  <input
-                    type="date"
-                    aria-label={`${t(`service.stage.${key}`)} · ${t('service.date')}`}
-                    value={on}
-                    onChange={(event) =>
-                      setStages({ ...stages, [key]: event.target.value || null })
-                    }
-                    className="field-input-sm w-full"
-                  />
-                )}
-              </div>
-            );
-          })}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* The bill: parts and labour beside the additional ledgers and the total. */}

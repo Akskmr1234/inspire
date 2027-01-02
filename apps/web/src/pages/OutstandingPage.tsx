@@ -332,7 +332,7 @@ function BillWise({
                             {/* On a phone the dates go two to a column, or they break
                                 in half and push what is owed off the screen. */}
                             <td>
-                              <span className="font-mono [overflow-wrap:anywhere]">
+                              <span className="font-mono whitespace-nowrap max-sm:[overflow-wrap:anywhere] max-sm:whitespace-normal">
                                 {bill.billNumber}
                               </span>
                               <span className="block text-xs whitespace-nowrap text-ink-muted sm:hidden">
